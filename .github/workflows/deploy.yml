@@ -26,20 +26,6 @@ jobs:
       - name: Build
         run: npm run build
 
-
-      - name: Install lftp
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y lftp
-
-      - name: Clear old files FTP
-        run: |
-          lftp -u ${{ secrets.SFTP_USER }},${{ secrets.SFTP_PASS }} ftp://${{ secrets.SFTP_HOST }}<<EOF
-          cd /
-          rm -rf .
-          quit
-          EOF
-
       - name: Deploy via FTP
         uses: pressidium/lftp-mirror-action@v1
         with:
@@ -56,4 +42,6 @@ jobs:
           remoteDir: '/'
           reverse: true
           ignoreFile: '.lftp_ignore'
-          options: '--verbose'
+          # --delete removes remote files that are no longer in the build,
+          # replacing the separate wipe step so the site is never left empty
+          options: '--verbose --delete'
