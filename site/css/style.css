@@ -1,0 +1,350 @@
+/* Poppins, self-hosted (SIL Open Font License, files from @fontsource/poppins) */
+
+@font-face {
+    font-family: Poppins;
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url("/fonts/poppins-latin-ext-400-normal.woff2") format("woff2");
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+    font-family: Poppins;
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url("/fonts/poppins-latin-400-normal.woff2") format("woff2");
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+    font-family: Poppins;
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url("/fonts/poppins-latin-ext-700-normal.woff2") format("woff2");
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+    font-family: Poppins;
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url("/fonts/poppins-latin-700-normal.woff2") format("woff2");
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Base */
+
+:root {
+    --col-text: #CCCCCC;
+    --col-background: #333333;
+    --col-background-light: #2A2A2A;
+    --col-accent: #4d898a;
+    --col-accent-light: #4CC9D0;
+    --col-link: #00FFFF;
+    --col-button: #2F4F4F;
+
+    --font-mono: monospace;
+    --font-text: Poppins, Helvetica, sans-serif;
+    --font-size-std: 20px;
+    --font-size-md-screen: 18px;
+    --font-size-small-screen: 16px;
+}
+
+html {
+    scroll-behavior: smooth;
+}
+
+body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
+        'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
+        sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    background-color: var(--col-background);
+}
+
+.root {
+    display: flex;
+    flex-direction: column;
+    background-color: var(--col-background);
+    color: var(--col-text);
+    font-size: var(--font-size-small-screen);
+}
+
+.root-content {
+    width: 100%;
+}
+
+a {
+    color: var(--col-link);
+}
+
+h1 {
+    color: var(--col-text);
+}
+
+/* Hero header */
+
+.hero-header {
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    font-family: var(--font-text);
+}
+
+.hero-header-content {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-content: center;
+    margin-left: 15px;
+    margin-right: 15px;
+}
+
+.hero-header-content h1 {
+    font-size: 50px;
+    font-weight: 700;
+    background: linear-gradient(to bottom right, var(--col-text), var(--col-accent));
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    font-family: var(--font-text);
+}
+
+.hero-header-content h2 {
+    font-size: 25px;
+    color: var(--col-accent);
+    font-family: var(--font-mono);
+}
+
+.hero-header-social-icons {
+    display: flex;
+    flex-direction: row;
+    gap: 8px;
+}
+
+.clickable-icon {
+    background-color: var(--col-text);
+    height: 25px;
+    width: 25px;
+}
+
+.clickable-icon:hover {
+    background-color: var(--col-accent);
+}
+
+.linkedin-icon {
+    -webkit-mask-image: url("/static/img/linkedin-logo.svg");
+    mask-image: url("/static/img/linkedin-logo.svg");
+}
+
+.github-icon {
+    -webkit-mask-image: url("/static/img/github-icon.svg");
+    mask-image: url("/static/img/github-icon.svg");
+}
+
+/* Scroll-down indicator: a plain anchor to #content, smooth via scroll-behavior */
+
+.scroll-down-indicator {
+    color: white;
+    position: absolute;
+    left: 50%;
+    bottom: 20px;
+    width: 30px;
+    cursor: pointer;
+}
+
+.scroll-down-indicator .scroll-down-container {
+    display: flex;
+    flex-direction: column;
+    color: var(--col-accent);
+}
+
+.scroll-down-arrows {
+    display: flex;
+    justify-content: center;
+}
+
+.arrows path {
+    stroke: var(--col-accent);
+    fill: transparent;
+    stroke-width: 3px;
+    animation: arrow 2s infinite;
+}
+
+.arrows path.a1 {
+    animation-delay: -1s;
+}
+
+.arrows path.a2 {
+    animation-delay: -0.5s;
+}
+
+.arrows path.a3 {
+    animation-delay: 0s;
+}
+
+@keyframes arrow {
+    0% { opacity: 0; }
+    40% { opacity: 1; }
+    80% { opacity: 0; }
+    100% { opacity: 0; }
+}
+
+/* Page sections */
+
+.page-section h1 {
+    font-family: var(--font-mono);
+}
+
+.page-section h2 {
+    font-family: var(--font-mono);
+}
+
+.page-section {
+    width: 100%;
+    box-sizing: border-box;
+    max-width: 800px;
+    margin-bottom: 5em;
+    text-align: justify;
+    padding-left: 15px;
+    padding-right: 15px;
+}
+
+.page-container {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100vw;
+}
+
+/* Resume timeline */
+
+.resume {
+    display: flex;
+    flex-direction: column;
+}
+
+.resume h3 {
+    margin: 0;
+}
+
+.resume .role {
+    position: relative;
+    padding-left: 30px;
+    padding-bottom: 30px;
+    display: flex;
+    flex-direction: row;
+    gap: 10px;
+}
+
+.resume .role .dot {
+    position: absolute;
+    top: 10px;
+    left: 0;
+    width: 12px;
+    height: 12px;
+    border-color: var(--col-accent-light);
+    border-style: solid;
+    border-width: 3px;
+    border-radius: 50%;
+}
+
+.resume .role::after {
+    content: '';
+    position: absolute;
+    top: 25px;
+    left: 8px;
+    width: 2px;
+}
+
+.resume .role .content {
+    padding-top: 5px;
+}
+
+.resume .role:not(:last-child)::after {
+    height: calc(100% - 14px);
+    background-color: var(--col-accent-light);
+}
+
+.resume .role:last-child::after {
+    height: 60%;
+    background: linear-gradient(to bottom, var(--col-accent-light), transparent);
+}
+
+.resume .role .skill-list {
+    display: flex;
+    flex-direction: row;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.resume .role .content .skill-list .skill-pill {
+    background-color: var(--col-accent);
+    color: white;
+    white-space: nowrap;
+    padding: 5px 10px;
+    border-radius: var(--font-size-std);
+    font-size: var(--font-size-small-screen);
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+.resume .role .content .skill-list .skill-pill:hover {
+    background-color: var(--col-accent-light);
+}
+
+/* Footer */
+
+.footer {
+    display: flex;
+    justify-content: center;
+    padding: 5em;
+}
+
+/* Breakpoints */
+
+@media screen and (min-width: 600px) {
+    .root {
+        font-size: var(--font-size-md-screen);
+    }
+
+    .clickable-icon {
+        height: 50px;
+        width: 50px;
+    }
+
+    .scroll-down-indicator {
+        width: 40px;
+    }
+
+    .hero-header-content h1 {
+        font-size: 65px;
+    }
+
+    .hero-header-content h2 {
+        font-size: 30px;
+    }
+}
+
+@media screen and (min-width: 1000px) {
+    .root {
+        font-size: var(--font-size-std);
+    }
+
+    .hero-header-content h1 {
+        font-size: 90px;
+    }
+
+    .hero-header-content h2 {
+        font-size: 50px;
+    }
+}
