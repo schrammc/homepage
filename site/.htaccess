@@ -1,0 +1,3 @@
+# Static site: real files for every page, so no rewrite to index.html.
+# Unknown paths get the 404 page. /legal is redirected to /legal/ by mod_dir.
+ErrorDocument 404 /404.html

@@ -12,19 +12,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          
-      - name: Setup node
-        uses: actions/setup-node@v4
-        with:
-          node-version: '21.x'
-
-      - name: Install dependencies
-        run: npm install
-
-      - name: Build
-        run: npm run build
 
       - name: Deploy via FTP
         uses: pressidium/lftp-mirror-action@v1
@@ -38,7 +25,7 @@ jobs:
           onlyNewer: true
           settings: 'sftp:auto-confirm=yes'
           # Mirror command options
-          localDir: './build/'
+          localDir: './site/'
           remoteDir: '/'
           reverse: true
           ignoreFile: '.lftp_ignore'
