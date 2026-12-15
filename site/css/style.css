@@ -171,6 +171,16 @@ h1 {
 
 /* Typing subtitle (js/typing-subtitle.js): "Software Engineer // <phrase>" */
 
+/* Name and role sit close together, so they read as one unit */
+.hero-header-content h1 {
+    margin-bottom: 0;
+}
+
+.hero-header-content h2.subtitle {
+    margin-top: 0.6em;
+    font-weight: 400;
+}
+
 .visually-hidden {
     position: absolute;
     width: 1px;
