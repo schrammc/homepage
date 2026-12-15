@@ -43,8 +43,8 @@
     --col-background: #333333;
     --col-background-light: #2A2A2A;
     --col-accent: #5CC8CC;
-    --col-accent-hover: #8EDDE0;
-    --col-text-on-accent: #12292A;
+    --col-accent-faint: rgba(92, 200, 204, 0.12);
+    --col-accent-faint-hover: rgba(92, 200, 204, 0.22);
     --col-accent-light: #4CC9D0;
     --col-link: #00FFFF;
     --col-button: #2F4F4F;
@@ -302,23 +302,23 @@ h1 {
 .resume .role .skill-list {
     display: flex;
     flex-direction: row;
-    gap: 10px;
+    gap: 6px;
     flex-wrap: wrap;
 }
 
 .resume .role .content .skill-list .skill-pill {
-    background-color: var(--col-accent);
-    color: var(--col-text-on-accent);
+    background-color: var(--col-accent-faint);
+    color: var(--col-accent);
     white-space: nowrap;
-    padding: 5px 10px;
-    border-radius: var(--font-size-std);
-    font-size: var(--font-size-small-screen);
+    padding: 3px 9px;
+    border-radius: 4px;
+    font-size: 14px;
     -webkit-user-select: none;
     user-select: none;
 }
 
 .resume .role .content .skill-list .skill-pill:hover {
-    background-color: var(--col-accent-hover);
+    background-color: var(--col-accent-faint-hover);
 }
 
 /* Footer */
