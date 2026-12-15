@@ -45,7 +45,7 @@
     --col-accent: #5CC8CC;
     --col-accent-faint: rgba(92, 200, 204, 0.12);
     --col-accent-faint-hover: rgba(92, 200, 204, 0.22);
-    --col-link: #00FFFF;
+    --col-link: var(--col-accent);
     --col-button: #2F4F4F;
 
     --font-mono: monospace;
@@ -81,6 +81,12 @@ body {
 
 a {
     color: var(--col-link);
+    text-decoration-color: rgba(92, 200, 204, 0.4);
+    text-underline-offset: 3px;
+}
+
+a:hover {
+    text-decoration-color: var(--col-link);
 }
 
 h1 {
@@ -311,6 +317,11 @@ h1 {
 
 .resume .role .content {
     padding-top: 5px;
+}
+
+/* Company name in regular weight, so the job title is the clear anchor of each entry */
+.resume .role .content b {
+    font-weight: 400;
 }
 
 .resume .role:not(:last-child)::after {
