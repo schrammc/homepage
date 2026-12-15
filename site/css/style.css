@@ -45,7 +45,6 @@
     --col-accent: #5CC8CC;
     --col-accent-faint: rgba(92, 200, 204, 0.12);
     --col-accent-faint-hover: rgba(92, 200, 204, 0.22);
-    --col-accent-light: #4CC9D0;
     --col-link: #00FFFF;
     --col-button: #2F4F4F;
 
@@ -267,22 +266,47 @@ h1 {
 
 .resume .role .dot {
     position: absolute;
-    top: 10px;
-    left: 0;
-    width: 12px;
-    height: 12px;
-    border-color: var(--col-accent-light);
-    border-style: solid;
-    border-width: 3px;
+    top: 15px;
+    left: 4px;
+    z-index: 1;
+    width: 9px;
+    height: 9px;
     border-radius: 50%;
+    background-color: var(--col-accent);
+}
+
+/* The current role (first entry) glows and pulses gently, like a live indicator */
+.resume .role:first-child .dot {
+    box-shadow: 0 0 0 4px var(--col-accent-faint), 0 0 12px rgba(92, 200, 204, 0.5);
+}
+
+.resume .role:first-child .dot::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background-color: var(--col-accent);
+    animation: current-role-pulse 2s ease-out infinite;
+}
+
+@keyframes current-role-pulse {
+    0% { transform: scale(1); opacity: 0.45; }
+    100% { transform: scale(3); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .resume .role:first-child .dot::before {
+        animation: none;
+        opacity: 0;
+    }
 }
 
 .resume .role::after {
     content: '';
     position: absolute;
-    top: 25px;
+    top: 19px;
     left: 8px;
-    width: 2px;
+    width: 1px;
 }
 
 .resume .role .content {
@@ -290,13 +314,13 @@ h1 {
 }
 
 .resume .role:not(:last-child)::after {
-    height: calc(100% - 14px);
-    background-color: var(--col-accent-light);
+    height: 100%;
+    background-color: rgba(92, 200, 204, 0.35);
 }
 
 .resume .role:last-child::after {
     height: 60%;
-    background: linear-gradient(to bottom, var(--col-accent-light), transparent);
+    background: linear-gradient(to bottom, rgba(92, 200, 204, 0.35), transparent);
 }
 
 .resume .role .skill-list {
