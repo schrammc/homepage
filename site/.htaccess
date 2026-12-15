@@ -1,3 +1,11 @@
 # Static site: real files for every page, so no rewrite to index.html.
 # Unknown paths get the 404 page. /legal is redirected to /legal/ by mod_dir.
 ErrorDocument 404 /404.html
+
+# Pages are always revalidated, so a deploy shows up right away; stylesheets
+# and scripts carry a version in their URL and can be cached
+<IfModule mod_headers.c>
+    <FilesMatch "\.html$">
+        Header set Cache-Control "no-cache"
+    </FilesMatch>
+</IfModule>

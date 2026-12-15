@@ -13,6 +13,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # Cache busting: give stylesheet and script URLs the commit hash, so
+      # browsers load the new files on every deploy instead of a cached copy
+      - name: Version asset URLs
+        run: find site -name '*.html' -exec sed -i "s/ASSET_VERSION/${GITHUB_SHA::8}/g" {} +
+
       - name: Deploy via FTP
         uses: pressidium/lftp-mirror-action@v1
         with:
