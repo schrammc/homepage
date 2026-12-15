@@ -214,7 +214,7 @@ h1 {
     box-sizing: border-box;
     max-width: 800px;
     margin-bottom: 5em;
-    text-align: justify;
+    text-align: left;
     padding-left: 15px;
     padding-right: 15px;
 }
@@ -338,6 +338,10 @@ h1 {
 @media screen and (min-width: 1000px) {
     .root {
         font-size: var(--font-size-std);
+    }
+
+    .page-section {
+        text-align: justify;
     }
 
     .hero-header-content h1 {
