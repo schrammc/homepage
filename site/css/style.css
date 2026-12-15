@@ -169,6 +169,56 @@ h1 {
     touch-action: pan-y;
 }
 
+/* Typing subtitle (js/typing-subtitle.js): "Software Engineer // <phrase>" */
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+/* The phrase gets its own line; its width is reserved for the longest phrase
+   (27 characters plus the cursor), so the centred hero never shifts while typing */
+.subtitle-line {
+    display: block;
+    min-width: calc(27ch + 0.5em + 5px);
+    min-height: 1.2em;
+    margin-top: 0.1em;
+    white-space: nowrap;
+}
+
+/* Drawn block cursor: sits on the baseline like the letters */
+.cursor {
+    display: inline-block;
+    width: 0.5em;
+    height: 0.8em;
+    margin-left: 3px;
+    background-color: currentColor;
+    vertical-align: baseline;
+    opacity: 0.8;
+    animation: cursor-blink 1.1s steps(1) infinite;
+}
+
+@keyframes cursor-blink {
+    50% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cursor {
+        animation: none;
+    }
+}
+
+@media screen and (max-width: 599px) {
+    /* Small enough that the longest phrase fits on one line */
+    .hero-header-content h2.subtitle {
+        font-size: min(21px, calc((100vw - 34px) / 16.5));
+    }
+}
+
 /* Scroll-down indicator: a plain anchor to #content, smooth via scroll-behavior */
 
 .scroll-down-indicator {
@@ -490,5 +540,15 @@ h1 {
 
     .hero-header-content h2 {
         font-size: 50px;
+    }
+
+    /* Wide screens: one terminal-like line, smaller than the name */
+    .hero-header-content h2.subtitle {
+        font-size: 30px;
+    }
+
+    .subtitle-line {
+        display: inline-block;
+        margin-top: 0;
     }
 }
