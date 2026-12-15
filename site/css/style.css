@@ -518,10 +518,28 @@ h1 {
     padding: 0 0 4em;
 }
 
+.enso a {
+    display: block;
+    line-height: 0;
+    border-radius: 50%;
+}
+
 .enso img {
     width: 64px;
     height: 64px;
     opacity: 0.15;
+    transition: opacity 0.6s ease;
+}
+
+/* The ensō leads to the haiku page; it only brightens a little when pointed at */
+.enso a:hover img,
+.enso a:focus-visible img {
+    opacity: 0.3;
+}
+
+.enso a:focus-visible {
+    outline: 2px solid var(--col-accent);
+    outline-offset: 6px;
 }
 
 /* Breakpoints */
