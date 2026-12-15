@@ -216,6 +216,12 @@ h1 {
 
 .page-section h1 {
     font-family: var(--font-mono);
+    /* Same grey-to-accent gradient as the name in the hero, sized to the text */
+    width: fit-content;
+    background: linear-gradient(to bottom right, var(--col-text), var(--col-accent));
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
 }
 
 .page-section h2 {
