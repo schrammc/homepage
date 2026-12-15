@@ -281,12 +281,12 @@ h1 {
     background-color: var(--col-accent);
 }
 
-/* The current role (first entry) glows and pulses gently, like a live indicator */
-.resume .role:first-child .dot {
+/* The current role (first entry of the resume, not of the folded part) glows and pulses gently, like a live indicator */
+.resume > .role:first-child .dot {
     box-shadow: 0 0 0 4px var(--col-accent-faint), 0 0 12px rgba(92, 200, 204, 0.5);
 }
 
-.resume .role:first-child .dot::before {
+.resume > .role:first-child .dot::before {
     content: '';
     position: absolute;
     inset: 0;
@@ -301,7 +301,7 @@ h1 {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .resume .role:first-child .dot::before {
+    .resume > .role:first-child .dot::before {
         animation: none;
         opacity: 0;
     }
@@ -354,6 +354,65 @@ h1 {
 
 .resume .role .content .skill-list .skill-pill:hover {
     background-color: var(--col-accent-faint-hover);
+}
+
+/* Collapsible earlier roles, styled as the last station of the timeline */
+
+.resume .earlier-roles summary {
+    list-style: none;
+    cursor: pointer;
+}
+
+.resume .earlier-roles summary::-webkit-details-marker {
+    display: none;
+}
+
+.resume .earlier-roles summary .dot {
+    box-sizing: border-box;
+    /* Filled with the page background so the timeline line does not show through the ring */
+    background-color: var(--col-background);
+    border: 1px solid var(--col-accent);
+}
+
+.resume .earlier-roles summary .content {
+    padding-top: 9px;
+}
+
+.earlier-roles-label {
+    color: var(--col-accent);
+    font-size: 0.9em;
+    text-decoration: underline;
+    text-decoration-color: rgba(92, 200, 204, 0.4);
+    text-underline-offset: 3px;
+}
+
+.earlier-roles-label::before {
+    content: '▸ ';
+    display: inline-block;
+    margin-right: 4px;
+    transition: transform 0.2s;
+}
+
+.earlier-roles[open] .earlier-roles-label::before {
+    transform: rotate(90deg);
+}
+
+.earlier-roles .when-open,
+.earlier-roles[open] .when-closed {
+    display: none;
+}
+
+.earlier-roles[open] .when-open {
+    display: inline;
+}
+
+.resume .earlier-roles:not([open]) summary::after {
+    height: 40%;
+    background: linear-gradient(to bottom, rgba(92, 200, 204, 0.35), transparent);
+}
+
+.resume .earlier-roles:not([open]) summary {
+    padding-bottom: 0;
 }
 
 /* Publications: title as link, venue and year quieter underneath */
