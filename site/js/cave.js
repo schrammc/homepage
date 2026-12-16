@@ -16,6 +16,7 @@ const SW = MAP * HALF_W * 2 + 48, SH = MAP * HALF_H * 2 + 150;
 const LIGHT_RADIUS_TILES = 4.5;
 const LIGHT_RADIUS_PIXELS = LIGHT_RADIUS_TILES * Math.hypot(HALF_W, HALF_W); // same falloff on screen and in the world
 const TENT_NEEDS_LIGHT = 0.45;
+const TENT_LENGTH = 3, TENT_DEPTH = 2;  // tiles along i and along j
 const WALL = 1, FLOOR = 0, WATER = 2;
 
 const canvas = document.querySelector('.cave');
@@ -92,7 +93,19 @@ const pitStone = rgb('#6b6670'), log = rgb('#5c3a22'), logDark = rgb('#4a2e1c');
 
 // ---------- The cave ----------
 
-let tiles, heights, spires, fungus, watchers, objects, seed;
+let tiles, heights, spires, fungus, watchers, objects, occupied, seed;
+
+// Objects are stored by their anchor tile (the one farthest back); occupied maps every tile they cover to that anchor
+const footprint = object => object.type === 'tent' ? [TENT_LENGTH, TENT_DEPTH] : [1, 1];
+
+function rebuildOccupancy() {
+  occupied = new Map();
+  for (const [key, object] of objects) {
+    const [length, depth] = footprint(object);
+    const i = Math.floor(key / MAP), j = key % MAP;
+    for (let a = 0; a < length; a++) for (let b = 0; b < depth; b++) occupied.set((i + a) * MAP + j + b, key);
+  }
+}
 
 function generate(newSeed) {
   seed = newSeed;
@@ -174,6 +187,7 @@ function generate(newSeed) {
     if (distance < bestDistance) { bestDistance = distance; start = [i, j]; }
   }
   objects.set(start[0] * MAP + start[1], { type: 'fire', phase: Math.random() * 100 });
+  rebuildOccupancy();
   buildStatic();
   centerOn(start[0], start[1]);
 }
@@ -220,13 +234,24 @@ function drawSpire(i, j) {
   polygon([[x, y], [x + width, y], [x, y - height]], spireDark);
 }
 
+// A ridge tent over 3 x 2 tiles: the ridge runs along i, the entrance faces +i
 function drawTent(i, j, variant) {
   const color = canvasColors[variant % canvasColors.length];
-  const ti = i + 0.12, tj = j + 0.18, length = 0.78, depth = 0.66, ridge = 14;
-  polygon([iso(ti, tj), iso(ti + length, tj), iso(ti + length, tj + depth / 2, ridge), iso(ti, tj + depth / 2, ridge)], shade(color, 0.8));
-  polygon([iso(ti, tj + depth / 2, ridge), iso(ti + length, tj + depth / 2, ridge), iso(ti + length, tj + depth), iso(ti, tj + depth)], color);
-  polygon([iso(ti + length, tj), iso(ti + length, tj + depth / 2, ridge), iso(ti + length, tj + depth)], shade(color, 1.12));
-  polygon([iso(ti + length, tj + depth * 0.32), iso(ti + length, tj + depth / 2, ridge * 0.6), iso(ti + length, tj + depth * 0.68)], shade(color, 0.45));
+  const ti = i + 0.15, tj = j + 0.2, length = TENT_LENGTH - 0.3, depth = TENT_DEPTH - 0.4, ridge = 24;
+  const middle = tj + depth / 2;
+  polygon([iso(ti, tj), iso(ti + length, tj), iso(ti + length, middle, ridge), iso(ti, middle, ridge)], shade(color, 0.8));
+  polygon([iso(ti, middle, ridge), iso(ti + length, middle, ridge), iso(ti + length, tj + depth), iso(ti, tj + depth)], color);
+  // Seams down the front slope, where the canvas panels meet
+  for (const at of [length / 3, length * 2 / 3]) {
+    for (let t = 0.1; t < 1; t += 0.04) dot(...iso(ti + at, middle + t * depth / 2, ridge * (1 - t)), shade(color, 0.85));
+  }
+  polygon([iso(ti + length, tj), iso(ti + length, middle, ridge), iso(ti + length, tj + depth)], shade(color, 1.12));
+  polygon([iso(ti + length, tj + depth * 0.3), iso(ti + length, middle, ridge * 0.62), iso(ti + length, tj + depth * 0.7)], shade(color, 0.42));
+  // Tent poles poking out above the ridge at both ends
+  for (const at of [0, length]) {
+    const [x, y] = iso(ti + at, middle, ridge);
+    dot(x, y - 1, logDark); dot(x, y - 2, logDark);
+  }
 }
 
 function drawFirePit(i, j) {
@@ -243,6 +268,12 @@ function drawFirePit(i, j) {
 
 function buildStatic() {
   staticBuffer.fill(pack(background));
+  // A large object is drawn once its frontmost tile comes up, after the floor beneath it
+  const drawAt = new Map();
+  for (const [key, object] of objects) {
+    const [length, depth] = footprint(object);
+    drawAt.set(key + (length - 1) * MAP + depth - 1, key);
+  }
   // Back to front, so nearer things cover farther ones
   for (let sum = 0; sum < MAP * 2 - 1; sum++) {
     for (let i = Math.max(0, sum - MAP + 1); i <= Math.min(sum, MAP - 1); i++) {
@@ -251,9 +282,11 @@ function buildStatic() {
       drawFloor(i, j);
       const key = i * MAP + j;
       if (spires.has(key)) drawSpire(i, j);
-      const object = objects.get(key);
-      if (object?.type === 'tent') drawTent(i, j, object.variant);
-      if (object?.type === 'fire') drawFirePit(i, j);
+      const anchor = drawAt.get(key);
+      if (anchor === undefined) continue;
+      const object = objects.get(anchor), ai = Math.floor(anchor / MAP), aj = anchor % MAP;
+      if (object.type === 'tent') drawTent(ai, aj, object.variant);
+      if (object.type === 'fire') drawFirePit(ai, aj);
     }
   }
 }
@@ -357,6 +390,7 @@ function render(now) {
 
   // Glowing fungus: plants that don't need the fire
   for (const patch of fungus) {
+    if (occupied.has(patch.i * MAP + patch.j)) continue;  // trampled under a tent
     for (const [a, b] of patch.dots) {
       const [x, y] = iso(patch.i + 0.1 + a * 0.8, patch.j + 0.1 + b * 0.8);
       const sx = x - camX, sy = y - camY;
@@ -369,7 +403,7 @@ function render(now) {
 
   // Watchers: eyes in the dark, gone as soon as light reaches them
   for (const watcher of watchers) {
-    if (lightAt(watcher.i, watcher.j) > 0.12) continue;
+    if (occupied.has(watcher.i * MAP + watcher.j) || lightAt(watcher.i, watcher.j) > 0.12) continue;
     const blinking = !reducedMotion && (now + watcher.phase) % 5200 < 160;
     if (blinking) continue;
     const [x, y] = iso(watcher.i + 0.5, watcher.j + 0.5);
@@ -402,14 +436,13 @@ function render(now) {
 
   // Where the next click goes
   if (hover && !dragging) {
-    const valid = canPlace(hover.i, hover.j);
-    const color = valid ? validColor : invalidColor;
-    const [x, y] = iso(hover.i, hover.j);
-    const sx = x - camX, sy = y - camY;
-    for (let k = 0; k <= HALF_W; k++) {
-      const dy = k / 2;
-      put(sx - k, sy + dy, color, 0.8); put(sx + k, sy + dy, color, 0.8);
-      put(sx - k, sy + HALF_H * 2 - dy, color, 0.8); put(sx + k, sy + HALF_H * 2 - dy, color, 0.8);
+    const target = targetOf(hover);
+    const color = canPlace(target) ? validColor : invalidColor;
+    const corners = [iso(target.i, target.j), iso(target.i + target.length, target.j), iso(target.i + target.length, target.j + target.depth), iso(target.i, target.j + target.depth)];
+    for (let k = 0; k < 4; k++) {
+      const [x0, y0] = corners[k], [x1, y1] = corners[(k + 1) % 4];
+      const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+      for (let t = 0; t <= steps; t++) put(x0 + (x1 - x0) * t / steps - camX, y0 + (y1 - y0) * t / steps - camY, color, 0.8);
     }
   }
 
@@ -420,27 +453,50 @@ function render(now) {
 
 let tool = 'fire', hover = null, dragging = false;
 
-function canPlace(i, j) {
-  if (i < 0 || j < 0 || i >= MAP || j >= MAP) return false;
-  const key = i * MAP + j;
-  if (tool === 'remove') return objects.has(key);
-  if (tiles[i][j] !== FLOOR || spires.has(key) || objects.has(key)) return false;
-  if (tool === 'tent') return lightAt(i, j) >= TENT_NEEDS_LIGHT;
+// What a click on the hovered tile would affect: a tent is centred on the cursor,
+// removing targets the whole object under it
+function targetOf(tile) {
+  if (tool === 'tent') return { i: tile.i - 1, j: tile.j, length: TENT_LENGTH, depth: TENT_DEPTH };
+  if (tool === 'remove') {
+    const anchor = occupied.get(tile.i * MAP + tile.j);
+    if (anchor !== undefined) {
+      const [length, depth] = footprint(objects.get(anchor));
+      return { i: Math.floor(anchor / MAP), j: anchor % MAP, length, depth, anchor };
+    }
+  }
+  return { i: tile.i, j: tile.j, length: 1, depth: 1 };
+}
+
+function roomFor(target) {
+  for (let a = 0; a < target.length; a++) for (let b = 0; b < target.depth; b++) {
+    const i = target.i + a, j = target.j + b;
+    if (i < 0 || j < 0 || i >= MAP || j >= MAP) return false;
+    const key = i * MAP + j;
+    if (tiles[i][j] !== FLOOR || spires.has(key) || occupied.has(key)) return false;
+  }
   return true;
 }
 
-function useTool(i, j) {
-  if (!canPlace(i, j)) {
-    if (tool === 'tent' && tiles[i]?.[j] === FLOOR && !objects.has(i * MAP + j) && !spires.has(i * MAP + j)) {
-      hint.textContent = 'Too dark here. A tent needs to stand near a fire.';
-    }
+const lit = target => lightAt(target.i + (target.length - 1) / 2, target.j + (target.depth - 1) / 2) >= TENT_NEEDS_LIGHT;
+
+function canPlace(target) {
+  if (tool === 'remove') return target.anchor !== undefined;
+  if (!roomFor(target)) return false;
+  return tool === 'tent' ? lit(target) : true;
+}
+
+function useTool(tile) {
+  const target = targetOf(tile);
+  if (!canPlace(target)) {
+    if (tool === 'tent') hint.textContent = roomFor(target) ? 'Too dark here. A tent needs to stand near a fire.' : 'Not enough room here. A tent needs 3 × 2 tiles of open floor.';
     return;
   }
-  const key = i * MAP + j;
-  if (tool === 'remove') objects.delete(key);
+  const key = target.i * MAP + target.j;
+  if (tool === 'remove') objects.delete(target.anchor);
   else if (tool === 'tent') objects.set(key, { type: 'tent', variant: Math.floor(Math.random() * 4) });
   else objects.set(key, { type: 'fire', phase: Math.random() * 100 });
   hint.textContent = 'Tents need light. Drag or use the arrow keys to look around.';
+  rebuildOccupancy();
   buildStatic();
 }
 
@@ -479,7 +535,7 @@ canvas.addEventListener('pointermove', event => {
   }
 });
 canvas.addEventListener('pointerup', event => {
-  if (press && !dragging) { const target = tileUnder(event); useTool(target.i, target.j); }
+  if (press && !dragging) useTool(tileUnder(event));
   press = null; dragging = false; canvas.classList.remove('dragging');
 });
 canvas.addEventListener('pointerleave', () => { if (!press) hover = null; });
