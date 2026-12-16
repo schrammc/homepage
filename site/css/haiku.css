@@ -1,4 +1,4 @@
-/* Haiku page: reached through the ensō below the footer */
+/* Haiku pages, reached through the ensō below the footer (/haiku/ picks one at random) */
 
 /* Cormorant Garamond, self-hosted (SIL Open Font License, files from @fontsource/cormorant-garamond) */
 @font-face {
@@ -137,5 +137,50 @@ body {
 
     .fireflies {
         display: none;
+    }
+}
+
+/* "In golden streetlight": pixel-art scene (js/haiku-snow-scene.js) */
+
+html.golden-streetlight {
+    background-color: #2a2b2e;
+}
+
+.golden-streetlight body {
+    overflow: hidden;
+}
+
+/* Drawn at low resolution and scaled up without smoothing: real pixels */
+.snow-scene {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+}
+
+/* The poem sits in the dark to the right of the lamp */
+.golden-streetlight .haiku-page {
+    position: fixed;
+    inset: 0;
+    align-items: flex-end;
+    padding: 0 9vw;
+}
+
+.golden-streetlight .poem {
+    font-size: clamp(24px, 3.4vw, 38px);
+}
+
+/* Phones: the poem in the dark upper area, lamp and village below */
+@media screen and (max-width: 700px) {
+    .golden-streetlight .haiku-page {
+        align-items: center;
+        justify-content: flex-start;
+        padding: 18vh 24px 0;
+    }
+
+    .golden-streetlight .poem {
+        font-size: clamp(22px, 6.4vw, 30px);
     }
 }

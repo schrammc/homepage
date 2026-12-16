@@ -6,24 +6,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#333333" />
   <meta name="robots" content="noindex" />
-  <title>Under a far moon – Christof Schramm</title>
+  <title>Christof Schramm</title>
   <link rel="icon" href="/static/img/favicon.ico" />
-  <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png" />
-  <link rel="preload" href="/fonts/cormorant-garamond-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="/css/haiku.css?v=ASSET_VERSION" />
+  <style>html { background-color: #333333; } a { color: #5CC8CC; } body { font-family: Georgia, serif; color: #CCCCCC; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; margin: 0; gap: 0.8em; font-size: 20px; }</style>
+  <script>
+    // The ensō leads here: one of the poems, chosen at random
+    const poems = ['/haiku/under-a-far-moon/', '/haiku/in-golden-streetlight/'];
+    location.replace(poems[Math.floor(Math.random() * poems.length)]);
+  </script>
 </head>
 
 <body>
-  <div class="moonlight" aria-hidden="true"></div>
-  <canvas class="fireflies" aria-hidden="true"></canvas>
-  <div class="original" lang="ja" aria-label="Buson's original: tsuki ni tōku oboyuru fuji no iroka kana">月に遠く<br>おぼゆる藤の<br>色香かな</div>
-
-  <main class="haiku-page">
-    <p class="poem" aria-label="Under a far moon / evening primrose blossoms open / sitting on the grass"></p>
-    <div class="credit">— after Buson</div>
-  </main>
-
-  <script type="module" src="/js/haiku.js?v=ASSET_VERSION"></script>
+  <noscript>
+    <a href="/haiku/under-a-far-moon/">Under a far moon</a>
+    <a href="/haiku/in-golden-streetlight/">In golden streetlight</a>
+  </noscript>
 </body>
 
 </html>
