@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0c0b10" />
+  <meta name="robots" content="noindex" />
+  <title>Cave – Christof Schramm</title>
+  <link rel="icon" href="/static/img/favicon.ico" />
+  <link rel="stylesheet" href="/css/cave.css?v=ASSET_VERSION" />
+</head>
+
+<body>
+  <canvas class="cave" aria-label="An isometric cave lit by campfires. Choose a tool, then click a floor tile."></canvas>
+
+  <div class="toolbar" role="toolbar" aria-label="Tools">
+    <button type="button" data-tool="fire" aria-pressed="true">Fire <kbd>1</kbd></button>
+    <button type="button" data-tool="tent" aria-pressed="false">Tent <kbd>2</kbd></button>
+    <button type="button" data-tool="remove" aria-pressed="false">Remove <kbd>3</kbd></button>
+    <button type="button" class="new-cave">New cave</button>
+  </div>
+
+  <p class="hint" aria-live="polite">Tents need light. Drag or use the arrow keys to look around.</p>
+
+  <script type="module" src="/js/cave.js?v=ASSET_VERSION"></script>
+</body>
+
+</html>
