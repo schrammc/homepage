@@ -26,6 +26,10 @@ canvas.height = VIEW_H;
 const frame = context.createImageData(VIEW_W, VIEW_H);
 const out = frame.data;
 const staticBuffer = new Uint32Array(SW * SH);
+// For every static pixel: how far forward the raised thing drawn there stands (0 for bare floor).
+// Glowing things are drawn on top later and use it to hide behind walls and tents.
+const depthBuffer = new Uint16Array(SW * SH);
+let drawingDepth = 0;
 const hint = document.querySelector('.hint');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(value => (value + 0.5) / 16);
@@ -73,12 +77,13 @@ function polygon(points, color) {
     if (left === Infinity) continue;
     const from = Math.max(0, Math.round(left)), to = Math.min(SW, Math.round(right));
     staticBuffer.fill(packed, y * SW + from, y * SW + to);
+    depthBuffer.fill(drawingDepth, y * SW + from, y * SW + to);
   }
 }
 
 function dot(x, y, color) {
   x = Math.round(x); y = Math.round(y);
-  if (x >= 0 && y >= 0 && x < SW && y < SH) staticBuffer[y * SW + x] = pack(color);
+  if (x >= 0 && y >= 0 && x < SW && y < SH) { staticBuffer[y * SW + x] = pack(color); depthBuffer[y * SW + x] = drawingDepth; }
 }
 
 // ---------- Palette ----------
@@ -266,8 +271,11 @@ function drawFirePit(i, j) {
   }
 }
 
+const depthOf = (i, j) => (i + j) * 2 + 1;
+
 function buildStatic() {
   staticBuffer.fill(pack(background));
+  depthBuffer.fill(0);
   // A large object is drawn once its frontmost tile comes up, after the floor beneath it
   const drawAt = new Map();
   for (const [key, object] of objects) {
@@ -278,8 +286,11 @@ function buildStatic() {
   for (let sum = 0; sum < MAP * 2 - 1; sum++) {
     for (let i = Math.max(0, sum - MAP + 1); i <= Math.min(sum, MAP - 1); i++) {
       const j = sum - i;
-      if (tiles[i][j] === WALL) { drawBlock(i, j, heights[i][j]); continue; }
+      const raised = depthOf(i, j);
+      if (tiles[i][j] === WALL) { drawingDepth = raised; drawBlock(i, j, heights[i][j]); continue; }
+      drawingDepth = 0;
       drawFloor(i, j);
+      drawingDepth = raised;
       const key = i * MAP + j;
       if (spires.has(key)) drawSpire(i, j);
       const anchor = drawAt.get(key);
@@ -340,22 +351,24 @@ const ember = rgb('#ffb85c'), emberBright = rgb('#ffe39a'), fireGlow = rgb('#ffb
 const fungusGlow = rgb('#5fe0cf'), fungusCap = rgb('#9ff5e8'), fungusStem = rgb('#3a8f86');
 const eyeColor = rgb('#d8432f'), validColor = rgb('#5CC8CC'), invalidColor = rgb('#d8432f');
 
-function put(x, y, color, alpha = 1) {
+// Without depth: always on top (the cursor outline). With depth: hidden behind anything standing further forward.
+function put(x, y, color, alpha = 1, depth) {
   x = Math.round(x); y = Math.round(y);
   if (x < 0 || y < 0 || x >= VIEW_W || y >= VIEW_H) return;
+  if (depth !== undefined && depthBuffer[(y + camY) * SW + x + camX] > depth) return;
   const index = (y * VIEW_W + x) * 4;
   out[index] += (color[0] - out[index]) * alpha;
   out[index + 1] += (color[1] - out[index + 1]) * alpha;
   out[index + 2] += (color[2] - out[index + 2]) * alpha;
 }
 
-function glow(x, y, color, radius, strength) {
+function glow(x, y, color, radius, strength, depth) {
   for (let yy = Math.floor(y - radius); yy <= y + radius; yy++) {
     for (let xx = Math.floor(x - radius); xx <= x + radius; xx++) {
       const distance = Math.hypot(xx - x, (yy - y) * 1.3) / radius;
       if (distance >= 1) continue;
       const level = Math.floor((1 - distance) ** 2 * strength * 4 + bayer[(yy & 3) * 4 + (xx & 3)]) / 4;
-      if (level > 0) put(xx, yy, color, level);
+      if (level > 0) put(xx, yy, color, level, depth);
     }
   }
 }
@@ -395,9 +408,10 @@ function render(now) {
       const [x, y] = iso(patch.i + 0.1 + a * 0.8, patch.j + 0.1 + b * 0.8);
       const sx = x - camX, sy = y - camY;
       if (sx < -6 || sy < -6 || sx > VIEW_W + 6 || sy > VIEW_H + 6) continue;
-      glow(sx, sy - 1, fungusGlow, 4, 0.35);
-      put(sx, sy - 1, fungusCap);
-      put(sx, sy, fungusStem);
+      const depth = depthOf(patch.i, patch.j);
+      glow(sx, sy - 1, fungusGlow, 4, 0.35, depth);
+      put(sx, sy - 1, fungusCap, 1, depth);
+      put(sx, sy, fungusStem, 1, depth);
     }
   }
 
@@ -409,8 +423,9 @@ function render(now) {
     const [x, y] = iso(watcher.i + 0.5, watcher.j + 0.5);
     const sx = x - camX, sy = y - camY - 4;
     if (sx < 0 || sy < 0 || sx > VIEW_W || sy > VIEW_H) continue;
-    put(sx - 1, sy, eyeColor); put(sx + 2, sy, eyeColor);
-    glow(sx + 0.5, sy, eyeColor, 3, 0.22);
+    const depth = depthOf(watcher.i, watcher.j);
+    put(sx - 1, sy, eyeColor, 1, depth); put(sx + 2, sy, eyeColor, 1, depth);
+    glow(sx + 0.5, sy, eyeColor, 3, 0.22, depth);
   }
 
   // Flames and embers
@@ -418,19 +433,20 @@ function render(now) {
     const [x, y] = iso(fire.i + 0.5, fire.j + 0.5);
     const sx = Math.round(x - camX), sy = Math.round(y - camY);
     if (sx < -20 || sy < -40 || sx > VIEW_W + 20 || sy > VIEW_H + 20) continue;
-    glow(sx, sy - 6, fireGlow, 16, 0.5);
+    const depth = depthOf(fire.i, fire.j);
+    glow(sx, sy - 6, fireGlow, 16, 0.5, depth);
     const sway = reducedMotion ? 0 : Math.round(Math.sin(now * 0.009 + fire.phase));
     flameRows.forEach((row, r) => {
       for (let c = 0; c < row.length; c++) {
         if (row[c] === '.') continue;
-        put(sx - 3 + c + (r < 4 ? sway : 0), sy - flameRows.length + r - 1, flameColors[row[c]]);
+        put(sx - 3 + c + (r < 4 ? sway : 0), sy - flameRows.length + r - 1, flameColors[row[c]], 1, depth);
       }
     });
     for (let k = 0; k < 6; k++) {
       const life = ((now * 0.0006 + hash(fire.i, fire.j, k) * 10) % 1);
       const ex = sx - 3 + hash(fire.i, k, 1) * 7 + Math.sin(life * 6 + k) * 2;
       const ey = sy - 10 - life * 26;
-      put(ex, ey, k % 3 ? ember : emberBright, 1 - life);
+      put(ex, ey, k % 3 ? ember : emberBright, 1 - life, depth);
     }
   }
 
