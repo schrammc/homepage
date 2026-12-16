@@ -26,12 +26,16 @@ const flies = Array.from({ length: 7 }, () => ({
 }));
 
 let last = performance.now();
+let running = false;
 function frame(now) {
-  const delta = Math.min(now - last, 100);
+  // rAF timestamps can lag performance.now() slightly, so never go negative
+  const delta = Math.max(0, Math.min(now - last, 100));
   last = now;
+  // Wander scaled to elapsed time, so 120 Hz screens don't make them twitchier
+  const wander = 0.08 * Math.sqrt(delta / (1000 / 60));
   context.clearRect(0, 0, width, height);
   for (const fly of flies) {
-    fly.angle += (Math.random() - 0.5) * 0.08;
+    fly.angle += (Math.random() - 0.5) * wander;
     fly.x += Math.cos(fly.angle) * fly.speed * delta;
     fly.y += Math.sin(fly.angle) * fly.speed * delta * 0.6;
     if (fly.x < 0.03 || fly.x > 0.97) fly.angle = Math.PI - fly.angle;
@@ -56,14 +60,21 @@ function frame(now) {
     context.arc(x, y, 1.3, 0, Math.PI * 2);
     context.fill();
   }
-  if (!document.hidden) requestAnimationFrame(frame);
+  if (document.hidden) { running = false; return; }
+  requestAnimationFrame(frame);
+}
+
+// Exactly one animation loop, also after switching tabs back and forth
+function start() {
+  if (running || document.hidden) return;
+  running = true;
+  last = performance.now();
+  requestAnimationFrame(frame);
 }
 
 if (!reducedMotion) {
   new ResizeObserver(resize).observe(canvas);
   resize();
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) { last = performance.now(); requestAnimationFrame(frame); }
-  });
-  requestAnimationFrame(frame);
+  document.addEventListener('visibilitychange', start);
+  start();
 }

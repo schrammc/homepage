@@ -223,9 +223,9 @@ function draw(now) {
   context.putImageData(frameImage, 0, 0);
 }
 
-let last = 0;
+let last = 0, running = false;
 function frame(now) {
-  if (document.hidden) return;
+  if (document.hidden) { running = false; return; }
   if (now - last >= 1000 / 30) {
     last = now;
     draw(now);
@@ -233,9 +233,16 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+// Exactly one animation loop, also after switching tabs back and forth
+function start() {
+  if (running || document.hidden) return;
+  running = true;
+  requestAnimationFrame(frame);
+}
+
 addEventListener('resize', resize);
 resize();
 if (!reducedMotion) {
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) requestAnimationFrame(frame); });
-  requestAnimationFrame(frame);
+  document.addEventListener('visibilitychange', start);
+  start();
 }
