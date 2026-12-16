@@ -197,6 +197,7 @@ function generate(newSeed) {
 
   // Start with one fire in open ground near the middle
   objects = new Map();
+  people = [];
   let start = null, bestDistance = Infinity;
   for (let i = 3; i < MAP - 3; i++) for (let j = 3; j < MAP - 3; j++) {
     if (tiles[i][j] !== FLOOR || spires.has(i * MAP + j)) continue;
@@ -485,27 +486,12 @@ function render(now) {
     glow(sx + 0.5, sy, eyeColor, 3, 0.22, depth);
   }
 
-  // Flames and embers
-  for (const fire of fires()) {
-    const [x, y] = iso(fire.i + 0.5, fire.j + 0.5);
-    const sx = Math.round(x - camX), sy = Math.round(y - camY);
-    if (sx < -20 || sy < -40 || sx > VIEW_W + 20 || sy > VIEW_H + 20) continue;
-    const depth = depthOf(fire.i, fire.j);
-    glow(sx, sy - 6, fireGlow, 16, 0.5, depth);
-    const sway = reducedMotion ? 0 : Math.round(Math.sin(now * 0.009 + fire.phase));
-    flameRows.forEach((row, r) => {
-      for (let c = 0; c < row.length; c++) {
-        if (row[c] === '.') continue;
-        put(sx - 3 + c + (r < 4 ? sway : 0), sy - flameRows.length + r - 1, flameColors[row[c]], 1, depth);
-      }
-    });
-    for (let k = 0; k < 6; k++) {
-      const life = ((now * 0.0006 + hash(fire.i, fire.j, k) * 10) % 1);
-      const ex = sx - 3 + hash(fire.i, k, 1) * 7 + Math.sin(life * 6 + k) * 2;
-      const ey = sy - 10 - life * 26;
-      put(ex, ey, k % 3 ? ember : emberBright, 1 - life, depth);
-    }
-  }
+  // Flames and people, back to front, so someone standing in front of a fire covers it and not the other way round
+  const moving = [
+    ...fires().map(fire => ({ depth: depthOf(fire.i, fire.j), draw: () => drawFlames(fire, now) })),
+    ...people.map(person => ({ depth: depthOf(Math.floor(person.i), Math.floor(person.j)) + 0.5, draw: () => drawPerson(person, now) })),
+  ].sort((a, b) => a.depth - b.depth);
+  for (const thing of moving) thing.draw();
 
   // Where the next click goes
   if (hover && !dragging) {
@@ -520,6 +506,122 @@ function render(now) {
   }
 
   context.putImageData(frame, 0, 0);
+}
+
+function drawFlames(fire, now) {
+  const [x, y] = iso(fire.i + 0.5, fire.j + 0.5);
+  const sx = Math.round(x - camX), sy = Math.round(y - camY);
+  if (sx < -20 || sy < -40 || sx > VIEW_W + 20 || sy > VIEW_H + 20) return;
+  const depth = depthOf(fire.i, fire.j);
+  glow(sx, sy - 6, fireGlow, 16, 0.5, depth);
+  const sway = reducedMotion ? 0 : Math.round(Math.sin(now * 0.009 + fire.phase));
+  flameRows.forEach((row, r) => {
+    for (let c = 0; c < row.length; c++) {
+      if (row[c] === '.') continue;
+      put(sx - 3 + c + (r < 4 ? sway : 0), sy - flameRows.length + r - 1, flameColors[row[c]], 1, depth);
+    }
+  });
+  for (let k = 0; k < 6; k++) {
+    const life = ((now * 0.0006 + hash(fire.i, fire.j, k) * 10) % 1);
+    const ex = sx - 3 + hash(fire.i, k, 1) * 7 + Math.sin(life * 6 + k) * 2;
+    const ey = sy - 10 - life * 26;
+    put(ex, ey, k % 3 ? ember : emberBright, 1 - life, depth);
+  }
+}
+
+// A person is a 3 x 7 sprite, lit by the fires like everything else
+const personRows = ['.h.', 'hsh', 'ccc', 'ccc', '.c.'];
+const walkingLegs = [['p.p', 'b.b'], ['.p.', '.b.']];
+const hairColors = ['#3b2a22', '#6b4a2a', '#2a2a2e', '#8a6a3a'].map(rgb), skinColors = ['#e8b48e', '#c48e6a', '#8a5e44'].map(rgb);
+const shirtColors = ['#3b4c5c', '#6a3b36', '#4c5c3b', '#5a4a6a', '#7a6a3a'].map(rgb), trousers = rgb('#2e3644'), boots = rgb('#1f1f24');
+
+function drawPerson(person, now) {
+  const [x, y] = iso(person.i, person.j);
+  const sx = Math.round(x - camX), sy = Math.round(y - camY);
+  if (sx < -4 || sy < 0 || sx > VIEW_W + 4 || sy > VIEW_H + 10) return;
+  const light = lightAt(person.i - 0.5, person.j - 0.5);
+  const level = Math.floor(Math.min(light, 1.1) * 6 + 0.5) / 6;
+  const shadeByLight = color => color.map((channel, k) => Math.min(255, channel * (ambient[k] + level * 1.35 * warm[k])));
+  const palette = { h: shadeByLight(person.hair), s: shadeByLight(person.skin), c: shadeByLight(person.shirt), p: shadeByLight(trousers), b: shadeByLight(boots) };
+  const depth = depthOf(Math.floor(person.i), Math.floor(person.j)) + 1;
+  const step = person.target && !reducedMotion ? Math.floor(now / 180) % 2 : 0;
+  const rows = [...personRows, ...walkingLegs[step]];
+  put(sx - 1, sy, [0, 0, 0], 0.35, depth); put(sx, sy, [0, 0, 0], 0.35, depth); put(sx + 1, sy, [0, 0, 0], 0.35, depth);
+  rows.forEach((row, r) => {
+    for (let c = 0; c < 3; c++) if (row[c] !== '.') put(sx - 1 + c, sy - rows.length + r, palette[row[c]], 1, depth);
+  });
+}
+
+// ---------- People: up to three per tent, out in the light, back inside when it gets dark ----------
+
+const PEOPLE_PER_TENT = 3, WALKING_SPEED = 0.0009;  // tiles per millisecond
+let people = [], simulationTime = 0;
+
+const walkable = (i, j) => i >= 0 && j >= 0 && i < MAP && j < MAP && tiles[i][j] === FLOOR && !spires.has(i * MAP + j) && !occupied.has(i * MAP + j);
+
+// The open tile in front of the tent's entrance, or any open tile next to the tent
+function doorOf(anchor) {
+  const i = Math.floor(anchor / MAP), j = anchor % MAP;
+  const candidates = [[i + TENT_LENGTH, j + 1], [i + TENT_LENGTH, j], [i + 1, j + TENT_DEPTH], [i + 1, j - 1], [i - 1, j]];
+  return candidates.find(([a, b]) => walkable(a, b)) ?? null;
+}
+
+function clearPath(i0, j0, i1, j1) {
+  const steps = Math.ceil(Math.hypot(i1 - i0, j1 - j0) * 3);
+  for (let k = 1; k <= steps; k++) {
+    if (!walkable(Math.floor(i0 + (i1 - i0) * k / steps), Math.floor(j0 + (j1 - j0) * k / steps))) return false;
+  }
+  return true;
+}
+
+function updatePeople(delta) {
+  simulationTime += delta;
+  // New people come out of lit tents, one at a time
+  for (const [key, object] of objects) {
+    if (object.type !== 'tent') continue;
+    const tent = { i: Math.floor(key / MAP), j: key % MAP, length: TENT_LENGTH, depth: TENT_DEPTH };
+    if (simulationTime < object.nextSpawn || people.filter(person => person.tent === key).length >= PEOPLE_PER_TENT || !lit(tent)) continue;
+    object.nextSpawn = simulationTime + 8000 + Math.random() * 8000;
+    const door = doorOf(key);
+    if (!door) continue;
+    people.push({
+      tent: key, i: door[0] + 0.5, j: door[1] + 0.5, target: null, wait: 800 + Math.random() * 1500,
+      hair: hairColors[Math.floor(Math.random() * hairColors.length)], skin: skinColors[Math.floor(Math.random() * skinColors.length)],
+      shirt: shirtColors[Math.floor(Math.random() * shirtColors.length)],
+    });
+  }
+  people = people.filter(person => {
+    if (objects.get(person.tent)?.type !== 'tent') return false;  // the tent is gone, and its people with it
+    const ti = Math.floor(person.tent / MAP), tj = person.tent % MAP;
+    // In the dark, head home and go inside
+    if (lightAt(person.i - 0.5, person.j - 0.5) < 0.2 && !person.goingHome) {
+      const door = doorOf(person.tent);
+      if (!door) return false;
+      person.target = { i: door[0] + 0.5, j: door[1] + 0.5 }; person.goingHome = true; person.wait = 0;
+    }
+    if (person.wait > 0) { person.wait -= delta; return true; }
+    if (!person.target) {
+      // Wander to a lit, open spot near the tent
+      for (let tries = 0; tries < 8; tries++) {
+        const i = Math.floor(ti + 1 - 4 + Math.random() * 9), j = Math.floor(tj + 0.5 - 4 + Math.random() * 9);
+        if (!walkable(i, j) || lightAt(i, j) < 0.3 || !clearPath(person.i, person.j, i + 0.5, j + 0.5)) continue;
+        person.target = { i: i + 0.2 + Math.random() * 0.6, j: j + 0.2 + Math.random() * 0.6 };
+        break;
+      }
+      if (!person.target) person.wait = 1500;
+      return true;
+    }
+    const di = person.target.i - person.i, dj = person.target.j - person.j, distance = Math.hypot(di, dj);
+    const step = WALKING_SPEED * delta;
+    if (distance <= step) {
+      person.i = person.target.i; person.j = person.target.j; person.target = null;
+      if (person.goingHome) return false;  // inside the tent again
+      person.wait = 1500 + Math.random() * 4500;
+    } else {
+      person.i += di / distance * step; person.j += dj / distance * step;
+    }
+    return true;
+  });
 }
 
 // ---------- Tools ----------
@@ -566,7 +668,7 @@ function useTool(tile) {
   }
   const key = target.i * MAP + target.j;
   if (tool === 'remove') objects.delete(target.anchor);
-  else if (tool === 'tent') objects.set(key, { type: 'tent', variant: Math.floor(Math.random() * 4) });
+  else if (tool === 'tent') objects.set(key, { type: 'tent', variant: Math.floor(Math.random() * 4), nextSpawn: simulationTime + 2500 });
   else objects.set(key, { type: 'fire', phase: Math.random() * 100 });
   hint.textContent = 'Tents need light. Drag or use the arrow keys to look around.';
   rebuildOccupancy();
@@ -637,6 +739,7 @@ function tick(now) {
   if (keys.has('ArrowUp') || keys.has('w')) camY -= speed;
   if (keys.has('ArrowDown') || keys.has('s')) camY += speed;
   if (keys.size) clampCamera();
+  updatePeople(delta);
   sinceGrowth += delta;
   if (sinceGrowth >= 1000) { growGrass(sinceGrowth / 1000); sinceGrowth = 0; }
   sinceDraw += delta;
