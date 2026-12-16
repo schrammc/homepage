@@ -30,6 +30,8 @@ const staticBuffer = new Uint32Array(SW * SH);
 // Glowing things are drawn on top later and use it to hide behind walls and tents.
 const depthBuffer = new Uint16Array(SW * SH);
 let drawingDepth = 0;
+// While repainting a single tile later on, only bare floor may be touched, so nothing standing in front is erased
+let floorOnly = false;
 const hint = document.querySelector('.hint');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(value => (value + 0.5) / 16);
@@ -76,6 +78,10 @@ function polygon(points, color) {
     }
     if (left === Infinity) continue;
     const from = Math.max(0, Math.round(left)), to = Math.min(SW, Math.round(right));
+    if (floorOnly) {
+      for (let index = y * SW + from; index < y * SW + to; index++) if (depthBuffer[index] === 0) staticBuffer[index] = packed;
+      continue;
+    }
     staticBuffer.fill(packed, y * SW + from, y * SW + to);
     depthBuffer.fill(drawingDepth, y * SW + from, y * SW + to);
   }
@@ -83,7 +89,10 @@ function polygon(points, color) {
 
 function dot(x, y, color) {
   x = Math.round(x); y = Math.round(y);
-  if (x >= 0 && y >= 0 && x < SW && y < SH) { staticBuffer[y * SW + x] = pack(color); depthBuffer[y * SW + x] = drawingDepth; }
+  if (x < 0 || y < 0 || x >= SW || y >= SH) return;
+  if (floorOnly && depthBuffer[y * SW + x] !== 0) return;
+  staticBuffer[y * SW + x] = pack(color);
+  if (!floorOnly) depthBuffer[y * SW + x] = drawingDepth;
 }
 
 // ---------- Palette ----------
@@ -95,10 +104,14 @@ const water = rgb('#1c3442'), waterLight = rgb('#2c4d5e');
 const spireLight = rgb('#57525d'), spireDark = rgb('#45414b');
 const canvasColors = ['#8c7656', '#7a6f5b', '#86604c', '#7d7a62'].map(rgb);
 const pitStone = rgb('#6b6670'), log = rgb('#5c3a22'), logDark = rgb('#4a2e1c');
+const grassStem = rgb('#5d7a37'), grassBlade = rgb('#789a44'), grassTip = rgb('#9cba58'), moss = rgb('#566b3a');
 
 // ---------- The cave ----------
 
 let tiles, heights, spires, fungus, watchers, objects, occupied, seed;
+// Grass on every floor tile: an amount from 0 to 1 that grows in the light and dies in the dark,
+// and the visible stage (0 to 4) it was last drawn at
+let grass, grassStage;
 
 // Objects are stored by their anchor tile (the one farthest back); occupied maps every tile they cover to that anchor
 const footprint = object => object.type === 'tent' ? [TENT_LENGTH, TENT_DEPTH] : [1, 1];
@@ -173,6 +186,7 @@ function generate(newSeed) {
 
   // Stalagmites, glowing fungus and watchers near the cave walls
   spires = new Set(); fungus = []; watchers = [];
+  grass = new Float32Array(MAP * MAP); grassStage = new Uint8Array(MAP * MAP);
   for (let i = 1; i < MAP - 1; i++) for (let j = 1; j < MAP - 1; j++) {
     if (tiles[i][j] !== FLOOR) continue;
     const byWall = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => tiles[i + a][j + b] === WALL);
@@ -213,6 +227,29 @@ function drawBlock(i, j, height) {
     const [x0, y0] = iso(i + 0.25, j + 1, height * 0.6);
     for (let k = 0; k < 5; k++) dot(x0 + k, y0 - k * 0.5, shade(stoneLeft, 0.75));
   }
+}
+
+// Blades stay in the lower part of the tile, so they never poke into the tile behind
+function drawGrass(i, j, stage) {
+  if (stage >= 2) {
+    for (let k = 0; k < stage; k++) {
+      const [x, y] = iso(i + 0.25 + hash(i, j, 200 + k) * 0.6, j + 0.25 + hash(i, j, 210 + k) * 0.6);
+      dot(x, y, moss); dot(x + 1, y, moss);
+    }
+  }
+  for (let k = 0; k < stage * 3; k++) {
+    const [x, y] = iso(i + 0.28 + hash(i, j, 100 + k) * 0.6, j + 0.28 + hash(i, j, 120 + k) * 0.6);
+    const height = 1 + Math.min(2, Math.floor(hash(i, j, 140 + k) * (stage + 1) / 2));
+    for (let h = 0; h < height; h++) dot(x, y - h, h === height - 1 ? grassTip : h === 0 ? grassStem : grassBlade);
+  }
+}
+
+// Repaint one floor tile in place, for when its grass changes
+function repaintTile(i, j) {
+  floorOnly = true;
+  drawFloor(i, j);
+  if (grassStage[i * MAP + j]) drawGrass(i, j, grassStage[i * MAP + j]);
+  floorOnly = false;
 }
 
 function drawFloor(i, j) {
@@ -290,6 +327,7 @@ function buildStatic() {
       if (tiles[i][j] === WALL) { drawingDepth = raised; drawBlock(i, j, heights[i][j]); continue; }
       drawingDepth = 0;
       drawFloor(i, j);
+      if (grassStage[i * MAP + j]) drawGrass(i, j, grassStage[i * MAP + j]);
       drawingDepth = raised;
       const key = i * MAP + j;
       if (spires.has(key)) drawSpire(i, j);
@@ -318,6 +356,25 @@ function lightAt(i, j) {
     light += 1 / (1 + d2 * d2);
   }
   return light;
+}
+
+// ---------- Grass: grows slowly in the light, dies in the dark ----------
+
+const GRASS_GROWS_ABOVE = 0.35, GRASS_DIES_BELOW = 0.15;
+
+function growGrass(seconds) {
+  for (let i = 1; i < MAP - 1; i++) for (let j = 1; j < MAP - 1; j++) {
+    const key = i * MAP + j;
+    if (tiles[i][j] !== FLOOR || spires.has(key)) continue;
+    const light = lightAt(i, j);
+    let amount = grass[key];
+    if (occupied.has(key) || light < GRASS_DIES_BELOW) amount -= 0.04 * seconds;
+    else if (light >= GRASS_GROWS_ABOVE) amount += 0.008 * (0.6 + 0.8 * hash(i, j, seed + 77)) * Math.min(light, 1) * seconds;
+    amount = Math.max(0, Math.min(1, amount));
+    grass[key] = amount;
+    const stage = amount < 0.1 ? 0 : 1 + Math.min(3, Math.floor((amount - 0.1) / 0.9 * 4));
+    if (stage !== grassStage[key]) { grassStage[key] = stage; repaintTile(i, j); }
+  }
 }
 
 // ---------- Camera and view scale ----------
@@ -569,7 +626,7 @@ addEventListener('keyup', event => keys.delete(event.key));
 
 // ---------- Main loop: 30 fps, exactly one loop, paused in hidden tabs ----------
 
-let last = performance.now(), sinceDraw = 0, running = false;
+let last = performance.now(), sinceDraw = 0, sinceGrowth = 0, running = false;
 function tick(now) {
   if (document.hidden) { running = false; return; }
   const delta = Math.max(0, Math.min(now - last, 100));
@@ -580,6 +637,8 @@ function tick(now) {
   if (keys.has('ArrowUp') || keys.has('w')) camY -= speed;
   if (keys.has('ArrowDown') || keys.has('s')) camY += speed;
   if (keys.size) clampCamera();
+  sinceGrowth += delta;
+  if (sinceGrowth >= 1000) { growGrass(sinceGrowth / 1000); sinceGrowth = 0; }
   sinceDraw += delta;
   if (sinceDraw >= 1000 / 30) { sinceDraw = 0; render(now); }
   requestAnimationFrame(tick);
