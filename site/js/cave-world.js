@@ -1,0 +1,166 @@
+// The cave itself: the tiles, what grows and stands on them, and the people.
+// No drawing and no input here. Everything that changes during a game lives in `world`,
+// so the other modules share one state rather than a dozen loose variables.
+
+export const MAP = 56;
+export const WALL = 1, FLOOR = 0, WATER = 2;
+export const TENT_LENGTH = 3, TENT_DEPTH = 2;  // tiles along i and along j
+
+export function seededRandom(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6D2B79F5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function hash(a, b, salt = 0) {
+  let h = Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) + Math.imul(salt | 0, 362437);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+export const world = {
+  seed: 0,
+  tiles: null,      // tiles[i][j]: WALL, FLOOR or WATER
+  heights: null,    // heights[i][j]: how tall a wall stands, in pixels
+  spires: null,     // keys of tiles with a stalagmite
+  fungus: null,     // glowing patches: { i, j, dots }
+  watchers: null,   // eyes in the dark: { i, j, phase }
+  // Objects are stored by their anchor tile (the one farthest back); occupied maps every tile they cover to that anchor
+  objects: null,
+  occupied: null,
+  // Grass on every floor tile: an amount from 0 to 1 that grows in the light and dies in the dark,
+  // and the visible stage (0 to 4) it was last drawn at
+  grass: null,
+  grassStage: null,
+  people: [],
+  time: 0,          // milliseconds of simulation so far
+};
+
+export const keyOf = (i, j) => i * MAP + j;
+export const tileOf = key => [Math.floor(key / MAP), key % MAP];
+
+export const footprint = object => object.type === 'tent' ? [TENT_LENGTH, TENT_DEPTH] : [1, 1];
+
+export function rebuildOccupancy() {
+  world.occupied = new Map();
+  for (const [key, object] of world.objects) {
+    const [length, depth] = footprint(object);
+    const [i, j] = tileOf(key);
+    for (let a = 0; a < length; a++) for (let b = 0; b < depth; b++) world.occupied.set(keyOf(i + a, j + b), key);
+  }
+}
+
+export function fires() {
+  const list = [];
+  for (const [key, object] of world.objects) {
+    if (object.type === 'fire') { const [i, j] = tileOf(key); list.push({ i, j, phase: object.phase }); }
+  }
+  return list;
+}
+
+export const walkable = (i, j) => i >= 0 && j >= 0 && i < MAP && j < MAP && world.tiles[i][j] === FLOOR
+  && !world.spires.has(keyOf(i, j)) && !world.occupied.has(keyOf(i, j));
+
+// Open floor under every tile of a footprint
+export function roomFor(target) {
+  for (let a = 0; a < target.length; a++) for (let b = 0; b < target.depth; b++) {
+    const i = target.i + a, j = target.j + b;
+    if (i < 0 || j < 0 || i >= MAP || j >= MAP) return false;
+    const key = keyOf(i, j);
+    if (world.tiles[i][j] !== FLOOR || world.spires.has(key) || world.occupied.has(key)) return false;
+  }
+  return true;
+}
+
+// A new cave from a seed. Returns the tile of the first fire, for the camera to start on.
+export function generate(seed) {
+  world.seed = seed;
+  const random = seededRandom(seed);
+  for (let attempt = 0; attempt < 20; attempt++) {
+    // Cellular automaton: random rock, smoothed into caverns
+    let grid = Array.from({ length: MAP }, (_, i) => Array.from({ length: MAP }, (_, j) =>
+      i < 2 || j < 2 || i >= MAP - 2 || j >= MAP - 2 || random() < 0.46 ? WALL : FLOOR));
+    for (let step = 0; step < 5; step++) {
+      grid = grid.map((row, i) => row.map((_, j) => {
+        if (i < 2 || j < 2 || i >= MAP - 2 || j >= MAP - 2) return WALL;
+        let walls = 0;
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) walls += grid[i + a][j + b] === WALL ? 1 : 0;
+        return walls >= 5 ? WALL : FLOOR;
+      }));
+    }
+    // Keep only the largest connected cavern
+    const region = new Int32Array(MAP * MAP).fill(-1);
+    let best = -1, bestSize = 0, regions = 0;
+    for (let i = 0; i < MAP; i++) for (let j = 0; j < MAP; j++) {
+      if (grid[i][j] !== FLOOR || region[keyOf(i, j)] >= 0) continue;
+      const stack = [[i, j]]; region[keyOf(i, j)] = regions; let size = 0;
+      while (stack.length) {
+        const [ci, cj] = stack.pop(); size++;
+        for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const ni = ci + a, nj = cj + b;
+          if (grid[ni][nj] === FLOOR && region[keyOf(ni, nj)] < 0) { region[keyOf(ni, nj)] = regions; stack.push([ni, nj]); }
+        }
+      }
+      if (size > bestSize) { bestSize = size; best = regions; }
+      regions++;
+    }
+    if (bestSize < MAP * MAP * 0.28) continue;
+    for (let i = 0; i < MAP; i++) for (let j = 0; j < MAP; j++) if (region[keyOf(i, j)] !== best) grid[i][j] = WALL;
+    world.tiles = grid;
+    break;
+  }
+  const tiles = world.tiles;
+
+  // One or two ponds in open ground
+  for (let pond = 0; pond < 1 + Math.floor(random() * 2); pond++) {
+    for (let tries = 0; tries < 200; tries++) {
+      const ci = 4 + Math.floor(random() * (MAP - 8)), cj = 4 + Math.floor(random() * (MAP - 8));
+      let open = true;
+      for (let a = -3; a <= 3 && open; a++) for (let b = -3; b <= 3; b++) if (tiles[ci + a][cj + b] !== FLOOR) { open = false; break; }
+      if (!open) continue;
+      const ri = 1.6 + random() * 1.4, rj = 1.4 + random() * 1.2;
+      for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) {
+        if ((a / ri) ** 2 + (b / rj) ** 2 < 1 + 0.25 * (hash(ci + a, cj + b, seed) - 0.5)) tiles[ci + a][cj + b] = WATER;
+      }
+      break;
+    }
+  }
+
+  // Walls behind the floor stand tall; walls in front of it are cut down so you can see in
+  world.heights = tiles.map((row, i) => row.map((tile, j) => {
+    if (tile !== WALL) return 0;
+    const hidesFloor = [[-1, 0], [0, -1], [-1, -1]].some(([a, b]) => tiles[i + a]?.[j + b] !== undefined && tiles[i + a][j + b] !== WALL);
+    return hidesFloor ? 4 + Math.floor(hash(i, j, seed + 1) * 4) : 30 + Math.floor(hash(i, j, seed + 2) * 22);
+  }));
+
+  // Stalagmites, glowing fungus and watchers near the cave walls
+  const spires = world.spires = new Set(), fungus = world.fungus = [], watchers = world.watchers = [];
+  world.grass = new Float32Array(MAP * MAP); world.grassStage = new Uint8Array(MAP * MAP);
+  for (let i = 1; i < MAP - 1; i++) for (let j = 1; j < MAP - 1; j++) {
+    if (tiles[i][j] !== FLOOR) continue;
+    const byWall = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => tiles[i + a][j + b] === WALL);
+    if (byWall && hash(i, j, seed + 3) < 0.12) spires.add(keyOf(i, j));
+    else if (byWall && hash(i, j, seed + 4) < 0.1) fungus.push({ i, j, dots: Array.from({ length: 3 + Math.floor(hash(i, j, seed + 5) * 3) }, (_, k) => [hash(i, k, seed + 6), hash(j, k, seed + 7)]) });
+    if (hash(i, j, seed + 8) < 0.03) watchers.push({ i, j, phase: hash(i, j, seed + 9) * 6000 });
+  }
+
+  // Start with one fire in open ground near the middle
+  world.objects = new Map();
+  world.people = [];
+  let start = null, bestDistance = Infinity;
+  for (let i = 3; i < MAP - 3; i++) for (let j = 3; j < MAP - 3; j++) {
+    if (tiles[i][j] !== FLOOR || spires.has(keyOf(i, j))) continue;
+    let open = 0;
+    for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) open += tiles[i + a][j + b] === FLOOR ? 1 : 0;
+    const distance = Math.hypot(i - MAP / 2, j - MAP / 2) - open * 0.4;
+    if (distance < bestDistance) { bestDistance = distance; start = [i, j]; }
+  }
+  world.objects.set(keyOf(start[0], start[1]), { type: 'fire', phase: Math.random() * 100 });
+  rebuildOccupancy();
+  return start;
+}

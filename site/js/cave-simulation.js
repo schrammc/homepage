@@ -1,0 +1,101 @@
+// What happens on its own: grass grows in the light and dies in the dark, and people
+// come out of lit tents, wander in the light and go home when it gets dark.
+
+import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, hash, keyOf, tileOf, walkable } from './cave-world.js?v=ASSET_VERSION';
+import { lightAt, lit } from './cave-light.js?v=ASSET_VERSION';
+
+// ---------- Grass: grows slowly in the light, dies in the dark ----------
+
+const GRASS_GROWS_ABOVE = 0.35, GRASS_DIES_BELOW = 0.15;
+
+// Returns the keys of tiles whose visible stage changed, in order, for the renderer to repaint
+export function growGrass(seconds) {
+  const changed = [];
+  const { tiles, spires, occupied, grass, grassStage, seed } = world;
+  for (let i = 1; i < MAP - 1; i++) for (let j = 1; j < MAP - 1; j++) {
+    const key = keyOf(i, j);
+    if (tiles[i][j] !== FLOOR || spires.has(key)) continue;
+    const light = lightAt(i, j);
+    let amount = grass[key];
+    if (occupied.has(key) || light < GRASS_DIES_BELOW) amount -= 0.04 * seconds;
+    else if (light >= GRASS_GROWS_ABOVE) amount += 0.008 * (0.6 + 0.8 * hash(i, j, seed + 77)) * Math.min(light, 1) * seconds;
+    amount = Math.max(0, Math.min(1, amount));
+    grass[key] = amount;
+    const stage = amount < 0.1 ? 0 : 1 + Math.min(3, Math.floor((amount - 0.1) / 0.9 * 4));
+    if (stage !== grassStage[key]) { grassStage[key] = stage; changed.push(key); }
+  }
+  return changed;
+}
+
+// ---------- People: up to three per tent, out in the light, back inside when it gets dark ----------
+
+const PEOPLE_PER_TENT = 3, WALKING_SPEED = 0.0009;  // tiles per millisecond
+const hairColors = ['#3b2a22', '#6b4a2a', '#2a2a2e', '#8a6a3a'];
+const skinColors = ['#e8b48e', '#c48e6a', '#8a5e44'];
+const shirtColors = ['#3b4c5c', '#6a3b36', '#4c5c3b', '#5a4a6a', '#7a6a3a'];
+const pick = list => list[Math.floor(Math.random() * list.length)];
+
+// The open tile in front of the tent's entrance, or any open tile next to the tent
+function doorOf(anchor) {
+  const [i, j] = tileOf(anchor);
+  const candidates = [[i + TENT_LENGTH, j + 1], [i + TENT_LENGTH, j], [i + 1, j + TENT_DEPTH], [i + 1, j - 1], [i - 1, j]];
+  return candidates.find(([a, b]) => walkable(a, b)) ?? null;
+}
+
+function clearPath(i0, j0, i1, j1) {
+  const steps = Math.ceil(Math.hypot(i1 - i0, j1 - j0) * 3);
+  for (let k = 1; k <= steps; k++) {
+    if (!walkable(Math.floor(i0 + (i1 - i0) * k / steps), Math.floor(j0 + (j1 - j0) * k / steps))) return false;
+  }
+  return true;
+}
+
+export function updatePeople(delta) {
+  world.time += delta;
+  // New people come out of lit tents, one at a time
+  for (const [key, object] of world.objects) {
+    if (object.type !== 'tent') continue;
+    const [i, j] = tileOf(key);
+    const tent = { i, j, length: TENT_LENGTH, depth: TENT_DEPTH };
+    if (world.time < object.nextSpawn || world.people.filter(person => person.tent === key).length >= PEOPLE_PER_TENT || !lit(tent)) continue;
+    object.nextSpawn = world.time + 8000 + Math.random() * 8000;
+    const door = doorOf(key);
+    if (!door) continue;
+    world.people.push({
+      tent: key, i: door[0] + 0.5, j: door[1] + 0.5, target: null, wait: 800 + Math.random() * 1500,
+      hair: pick(hairColors), skin: pick(skinColors), shirt: pick(shirtColors),
+    });
+  }
+  world.people = world.people.filter(person => {
+    if (world.objects.get(person.tent)?.type !== 'tent') return false;  // the tent is gone, and its people with it
+    const [ti, tj] = tileOf(person.tent);
+    // In the dark, head home and go inside
+    if (lightAt(person.i - 0.5, person.j - 0.5) < 0.2 && !person.goingHome) {
+      const door = doorOf(person.tent);
+      if (!door) return false;
+      person.target = { i: door[0] + 0.5, j: door[1] + 0.5 }; person.goingHome = true; person.wait = 0;
+    }
+    if (person.wait > 0) { person.wait -= delta; return true; }
+    if (!person.target) {
+      // Wander to a lit, open spot near the tent
+      for (let tries = 0; tries < 8; tries++) {
+        const i = Math.floor(ti + 1 - 4 + Math.random() * 9), j = Math.floor(tj + 0.5 - 4 + Math.random() * 9);
+        if (!walkable(i, j) || lightAt(i, j) < 0.3 || !clearPath(person.i, person.j, i + 0.5, j + 0.5)) continue;
+        person.target = { i: i + 0.2 + Math.random() * 0.6, j: j + 0.2 + Math.random() * 0.6 };
+        break;
+      }
+      if (!person.target) person.wait = 1500;
+      return true;
+    }
+    const di = person.target.i - person.i, dj = person.target.j - person.j, distance = Math.hypot(di, dj);
+    const step = WALKING_SPEED * delta;
+    if (distance <= step) {
+      person.i = person.target.i; person.j = person.target.j; person.target = null;
+      if (person.goingHome) return false;  // inside the tent again
+      person.wait = 1500 + Math.random() * 4500;
+    } else {
+      person.i += di / distance * step; person.j += dj / distance * step;
+    }
+    return true;
+  });
+}

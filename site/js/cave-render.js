@@ -1,0 +1,406 @@
+// Drawing the cave at 480 x 270, scaled up by whole numbers.
+//
+// Terrain and objects are drawn into one large static buffer (rebuilt only when something
+// changes), then every frame the visible part is copied out, multiplied by a dithered light
+// map, and the glowing things (flames, embers, fungus, eyes) and people are added on top.
+
+import { world, MAP, WALL, WATER, TENT_LENGTH, TENT_DEPTH, hash, keyOf, tileOf, footprint, fires } from './cave-world.js?v=ASSET_VERSION';
+import { LIGHT_RADIUS_TILES, lightAt } from './cave-light.js?v=ASSET_VERSION';
+
+export const VIEW_W = 480, VIEW_H = 270;
+const HALF_W = 12, HALF_H = 6;          // tiles are 24 x 12 pixels
+const OX = MAP * HALF_W + 24, OY = 110;  // where tile (0, 0) sits in the static buffer
+const SW = MAP * HALF_W * 2 + 48, SH = MAP * HALF_H * 2 + 150;
+const LIGHT_RADIUS_PIXELS = LIGHT_RADIUS_TILES * Math.hypot(HALF_W, HALF_W); // same falloff on screen and in the world
+
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(value => (value + 0.5) / 16);
+
+let canvas, context, frame, out;
+const staticBuffer = new Uint32Array(SW * SH);
+// For every static pixel: how far forward the raised thing drawn there stands (0 for bare floor).
+// Glowing things are drawn on top later and use it to hide behind walls and tents.
+const depthBuffer = new Uint16Array(SW * SH);
+let drawingDepth = 0;
+// While repainting a single tile later on, only bare floor may be touched, so nothing standing in front is erased
+let floorOnly = false;
+
+export function attach(element) {
+  canvas = element;
+  context = canvas.getContext('2d');
+  canvas.width = VIEW_W;
+  canvas.height = VIEW_H;
+  frame = context.createImageData(VIEW_W, VIEW_H);
+  out = frame.data;
+}
+
+// ---------- Small helpers ----------
+
+const rgb = value => [parseInt(value.slice(1, 3), 16), parseInt(value.slice(3, 5), 16), parseInt(value.slice(5, 7), 16)];
+const pack = ([r, g, b]) => ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
+const shade = (color, factor) => color.map(channel => Math.max(0, Math.min(255, Math.round(channel * factor))));
+const iso = (i, j, z = 0) => [OX + (i - j) * HALF_W, OY + (i + j) * HALF_H - z];
+const depthOf = (i, j) => (i + j) * 2 + 1;
+
+// Fill a convex polygon into the static buffer, one horizontal span per row: crisp pixels, no smoothing
+function polygon(points, color) {
+  const packed = pack(color);
+  let top = Infinity, bottom = -Infinity;
+  for (const [, y] of points) { top = Math.min(top, y); bottom = Math.max(bottom, y); }
+  for (let y = Math.floor(top); y < Math.ceil(bottom); y++) {
+    if (y < 0 || y >= SH) continue;
+    const middle = y + 0.5;
+    let left = Infinity, right = -Infinity;
+    for (let k = 0; k < points.length; k++) {
+      const [x0, y0] = points[k], [x1, y1] = points[(k + 1) % points.length];
+      if ((y0 <= middle && middle < y1) || (y1 <= middle && middle < y0)) {
+        const x = x0 + (middle - y0) * (x1 - x0) / (y1 - y0);
+        left = Math.min(left, x); right = Math.max(right, x);
+      }
+    }
+    if (left === Infinity) continue;
+    const from = Math.max(0, Math.round(left)), to = Math.min(SW, Math.round(right));
+    if (floorOnly) {
+      for (let index = y * SW + from; index < y * SW + to; index++) if (depthBuffer[index] === 0) staticBuffer[index] = packed;
+      continue;
+    }
+    staticBuffer.fill(packed, y * SW + from, y * SW + to);
+    depthBuffer.fill(drawingDepth, y * SW + from, y * SW + to);
+  }
+}
+
+function dot(x, y, color) {
+  x = Math.round(x); y = Math.round(y);
+  if (x < 0 || y < 0 || x >= SW || y >= SH) return;
+  if (floorOnly && depthBuffer[y * SW + x] !== 0) return;
+  staticBuffer[y * SW + x] = pack(color);
+  if (!floorOnly) depthBuffer[y * SW + x] = drawingDepth;
+}
+
+// ---------- Palette ----------
+
+const background = rgb('#0c0b10');
+const stoneTop = rgb('#5b5662'), stoneLeft = rgb('#3d3943'), stoneRight = rgb('#4a4651');
+const floorColor = rgb('#4d4741'), floorAlt = rgb('#454039'), pebble = rgb('#6a645c');
+const water = rgb('#1c3442'), waterLight = rgb('#2c4d5e');
+const spireLight = rgb('#57525d'), spireDark = rgb('#45414b');
+const canvasColors = ['#8c7656', '#7a6f5b', '#86604c', '#7d7a62'].map(rgb);
+const pitStone = rgb('#6b6670'), log = rgb('#5c3a22'), logDark = rgb('#4a2e1c');
+const grassStem = rgb('#5d7a37'), grassBlade = rgb('#789a44'), grassTip = rgb('#9cba58'), moss = rgb('#566b3a');
+
+// ---------- Drawing the static layer ----------
+
+function drawBlock(i, j, height) {
+  const { tiles, heights, seed } = world;
+  const variation = 0.9 + 0.2 * hash(i, j, seed + 10);
+  const front = tiles[i][j + 1], right = tiles[i + 1]?.[j];
+  if (front !== WALL || heights[i][j + 1] < height) {
+    polygon([iso(i, j + 1, height), iso(i + 1, j + 1, height), iso(i + 1, j + 1, 0), iso(i, j + 1, 0)], shade(stoneLeft, variation));
+  }
+  if (right !== WALL || heights[i + 1][j] < height) {
+    polygon([iso(i + 1, j, height), iso(i + 1, j + 1, height), iso(i + 1, j + 1, 0), iso(i + 1, j, 0)], shade(stoneRight, variation));
+  }
+  polygon([iso(i, j, height), iso(i + 1, j, height), iso(i + 1, j + 1, height), iso(i, j + 1, height)], shade(stoneTop, variation));
+  if (height > 20 && hash(i, j, seed + 11) < 0.45) {
+    const [x0, y0] = iso(i + 0.25, j + 1, height * 0.6);
+    for (let k = 0; k < 5; k++) dot(x0 + k, y0 - k * 0.5, shade(stoneLeft, 0.75));
+  }
+}
+
+// Blades stay in the lower part of the tile, so they never poke into the tile behind
+function drawGrass(i, j, stage) {
+  if (stage >= 2) {
+    for (let k = 0; k < stage; k++) {
+      const [x, y] = iso(i + 0.25 + hash(i, j, 200 + k) * 0.6, j + 0.25 + hash(i, j, 210 + k) * 0.6);
+      dot(x, y, moss); dot(x + 1, y, moss);
+    }
+  }
+  for (let k = 0; k < stage * 3; k++) {
+    const [x, y] = iso(i + 0.28 + hash(i, j, 100 + k) * 0.6, j + 0.28 + hash(i, j, 120 + k) * 0.6);
+    const height = 1 + Math.min(2, Math.floor(hash(i, j, 140 + k) * (stage + 1) / 2));
+    for (let h = 0; h < height; h++) dot(x, y - h, h === height - 1 ? grassTip : h === 0 ? grassStem : grassBlade);
+  }
+}
+
+// Repaint floor tiles in place, for when their grass changes. Bare floor only, so nothing standing in front is erased.
+export function repaintTiles(keys) {
+  floorOnly = true;
+  for (const key of keys) {
+    const [i, j] = tileOf(key);
+    drawFloor(i, j);
+    if (world.grassStage[key]) drawGrass(i, j, world.grassStage[key]);
+  }
+  floorOnly = false;
+}
+
+function drawFloor(i, j) {
+  const corners = [iso(i, j), iso(i + 1, j), iso(i + 1, j + 1), iso(i, j + 1)];
+  if (world.tiles[i][j] === WATER) {
+    polygon(corners, water);
+    for (let k = 0; k < 2; k++) {
+      const [x, y] = iso(i + hash(i, j, k + 20), j + hash(i, j, k + 30));
+      dot(x, y, waterLight); dot(x + 1, y, waterLight);
+    }
+    return;
+  }
+  polygon(corners, hash(i, j, world.seed + 12) < 0.35 ? floorAlt : floorColor);
+  if (hash(i, j, world.seed + 13) < 0.3) {
+    const [x, y] = iso(i + hash(i, j, 14), j + hash(i, j, 15));
+    dot(x, y, pebble);
+  }
+}
+
+function drawSpire(i, j) {
+  const [x, y] = iso(i + 0.5, j + 0.5);
+  const height = 12 + hash(i, j, world.seed + 16) * 20, width = 4 + hash(i, j, world.seed + 17) * 3;
+  polygon([[x - width, y], [x + width, y], [x, y - height]], spireLight);
+  polygon([[x, y], [x + width, y], [x, y - height]], spireDark);
+}
+
+// A ridge tent over 3 x 2 tiles: the ridge runs along i, the entrance faces +i
+function drawTent(i, j, variant) {
+  const color = canvasColors[variant % canvasColors.length];
+  const ti = i + 0.15, tj = j + 0.2, length = TENT_LENGTH - 0.3, depth = TENT_DEPTH - 0.4, ridge = 24;
+  const middle = tj + depth / 2;
+  polygon([iso(ti, tj), iso(ti + length, tj), iso(ti + length, middle, ridge), iso(ti, middle, ridge)], shade(color, 0.8));
+  polygon([iso(ti, middle, ridge), iso(ti + length, middle, ridge), iso(ti + length, tj + depth), iso(ti, tj + depth)], color);
+  // Seams down the front slope, where the canvas panels meet
+  for (const at of [length / 3, length * 2 / 3]) {
+    for (let t = 0.1; t < 1; t += 0.04) dot(...iso(ti + at, middle + t * depth / 2, ridge * (1 - t)), shade(color, 0.85));
+  }
+  polygon([iso(ti + length, tj), iso(ti + length, middle, ridge), iso(ti + length, tj + depth)], shade(color, 1.12));
+  polygon([iso(ti + length, tj + depth * 0.3), iso(ti + length, middle, ridge * 0.62), iso(ti + length, tj + depth * 0.7)], shade(color, 0.42));
+  // Tent poles poking out above the ridge at both ends
+  for (const at of [0, length]) {
+    const [x, y] = iso(ti + at, middle, ridge);
+    dot(x, y - 1, logDark); dot(x, y - 2, logDark);
+  }
+}
+
+function drawFirePit(i, j) {
+  const [x, y] = iso(i + 0.5, j + 0.5);
+  for (let k = 0; k < 8; k++) {
+    const angle = k / 8 * Math.PI * 2;
+    dot(x + Math.cos(angle) * 6, y + Math.sin(angle) * 3, pitStone);
+  }
+  for (let k = -4; k <= 4; k++) {
+    dot(x + k, y + Math.abs(k) / 3, logDark);
+    dot(x + k, y - Math.abs(k) / 3 - 1, log);
+  }
+}
+
+export function buildStatic() {
+  const { tiles, heights, spires, objects, grassStage } = world;
+  staticBuffer.fill(pack(background));
+  depthBuffer.fill(0);
+  // A large object is drawn once its frontmost tile comes up, after the floor beneath it
+  const drawAt = new Map();
+  for (const [key, object] of objects) {
+    const [length, depth] = footprint(object);
+    drawAt.set(key + (length - 1) * MAP + depth - 1, key);
+  }
+  // Back to front, so nearer things cover farther ones
+  for (let sum = 0; sum < MAP * 2 - 1; sum++) {
+    for (let i = Math.max(0, sum - MAP + 1); i <= Math.min(sum, MAP - 1); i++) {
+      const j = sum - i;
+      const raised = depthOf(i, j);
+      if (tiles[i][j] === WALL) { drawingDepth = raised; drawBlock(i, j, heights[i][j]); continue; }
+      drawingDepth = 0;
+      drawFloor(i, j);
+      const key = keyOf(i, j);
+      if (grassStage[key]) drawGrass(i, j, grassStage[key]);
+      drawingDepth = raised;
+      if (spires.has(key)) drawSpire(i, j);
+      const anchor = drawAt.get(key);
+      if (anchor === undefined) continue;
+      const object = objects.get(anchor), [ai, aj] = tileOf(anchor);
+      if (object.type === 'tent') drawTent(ai, aj, object.variant);
+      if (object.type === 'fire') drawFirePit(ai, aj);
+    }
+  }
+}
+
+// ---------- Camera and view scale ----------
+
+// Kept in whole pixels: camera and sprites snap together, so nothing jitters
+export const camera = { x: 0, y: 0, scale: 1 };
+
+export function clampCamera() {
+  camera.x = Math.round(Math.max(0, Math.min(SW - VIEW_W, camera.x)));
+  camera.y = Math.round(Math.max(0, Math.min(SH - VIEW_H, camera.y)));
+}
+
+export function centerOn(i, j) {
+  const [x, y] = iso(i + 0.5, j + 0.5);
+  camera.x = x - VIEW_W / 2;
+  camera.y = y - VIEW_H / 2;
+  clampCamera();
+}
+
+export function fitToWindow() {
+  camera.scale = Math.max(1, Math.floor(Math.min(innerWidth / VIEW_W, (innerHeight - 40) / VIEW_H)));
+  canvas.style.width = `${VIEW_W * camera.scale}px`;
+  canvas.style.height = `${VIEW_H * camera.scale}px`;
+}
+
+// The tile under a point on the page
+export function tileAt(clientX, clientY) {
+  const box = canvas.getBoundingClientRect();
+  const x = Math.floor((clientX - box.left) / camera.scale) + camera.x;
+  const y = Math.floor((clientY - box.top) / camera.scale) + camera.y;
+  const a = (x - OX) / HALF_W, b = (y - OY) / HALF_H;
+  return { i: Math.floor((a + b) / 2), j: Math.floor((b - a) / 2) };
+}
+
+// ---------- Rendering each frame ----------
+
+const warm = [1.0, 0.72, 0.42], ambient = [0.09, 0.1, 0.15];
+const flameRows = ['...y...', '..yy...', '..yyy..', '.yyYy..', '.yYYyy.', 'oyYWYyo', 'oyYWWYy', 'oyYWWYo', '.oyYYo.', '..ooo..'];
+const flameColors = { o: rgb('#d9542b'), y: rgb('#f29a38'), Y: rgb('#ffd166'), W: rgb('#fff3c4') };
+const ember = rgb('#ffb85c'), emberBright = rgb('#ffe39a'), fireGlow = rgb('#ffb347');
+const fungusGlow = rgb('#5fe0cf'), fungusCap = rgb('#9ff5e8'), fungusStem = rgb('#3a8f86');
+const eyeColor = rgb('#d8432f'), validColor = rgb('#5CC8CC'), invalidColor = rgb('#d8432f');
+
+// Without depth: always on top (the cursor outline). With depth: hidden behind anything standing further forward.
+function put(x, y, color, alpha = 1, depth) {
+  x = Math.round(x); y = Math.round(y);
+  if (x < 0 || y < 0 || x >= VIEW_W || y >= VIEW_H) return;
+  if (depth !== undefined && depthBuffer[(y + camera.y) * SW + x + camera.x] > depth) return;
+  const index = (y * VIEW_W + x) * 4;
+  out[index] += (color[0] - out[index]) * alpha;
+  out[index + 1] += (color[1] - out[index + 1]) * alpha;
+  out[index + 2] += (color[2] - out[index + 2]) * alpha;
+}
+
+function glow(x, y, color, radius, strength, depth) {
+  for (let yy = Math.floor(y - radius); yy <= y + radius; yy++) {
+    for (let xx = Math.floor(x - radius); xx <= x + radius; xx++) {
+      const distance = Math.hypot(xx - x, (yy - y) * 1.3) / radius;
+      if (distance >= 1) continue;
+      const level = Math.floor((1 - distance) ** 2 * strength * 4 + bayer[(yy & 3) * 4 + (xx & 3)]) / 4;
+      if (level > 0) put(xx, yy, color, level, depth);
+    }
+  }
+}
+
+// `outline` is where the next click goes: { i, j, length, depth, valid }, or null
+export function render(now, outline) {
+  const camX = camera.x, camY = camera.y;
+  const lights = fires().map(fire => {
+    const [x, y] = iso(fire.i + 0.5, fire.j + 0.5);
+    const flicker = reducedMotion ? 1 : 1 + 0.035 * Math.sin(now * 0.011 + fire.phase) + 0.025 * Math.sin(now * 0.027 + fire.phase * 2);
+    const radius = LIGHT_RADIUS_PIXELS * flicker;
+    return { x: x - camX, y: y - camY - 4, inverse: 1 / (radius * radius) };
+  });
+
+  // Terrain times light, quantised into a few dithered steps
+  for (let y = 0; y < VIEW_H; y++) {
+    const row = (y + camY) * SW + camX;
+    for (let x = 0; x < VIEW_W; x++) {
+      const source = staticBuffer[row + x];
+      let light = 0;
+      for (const l of lights) {
+        const dx = x - l.x, dy = (y - l.y) * 2;
+        const d2 = (dx * dx + dy * dy) * l.inverse;
+        if (d2 < 8) light += 1 / (1 + d2 * d2);
+      }
+      const level = Math.floor(Math.min(light, 1.1) * 6 + bayer[(y & 3) * 4 + (x & 3)]) / 6;
+      const index = (y * VIEW_W + x) * 4;
+      out[index] = (source & 255) * (ambient[0] + level * 1.35 * warm[0]);
+      out[index + 1] = ((source >>> 8) & 255) * (ambient[1] + level * 1.35 * warm[1]);
+      out[index + 2] = ((source >>> 16) & 255) * (ambient[2] + level * 1.35 * warm[2]);
+      out[index + 3] = 255;
+    }
+  }
+
+  // Glowing fungus: plants that don't need the fire
+  for (const patch of world.fungus) {
+    if (world.occupied.has(keyOf(patch.i, patch.j))) continue;  // trampled under a tent
+    for (const [a, b] of patch.dots) {
+      const [x, y] = iso(patch.i + 0.1 + a * 0.8, patch.j + 0.1 + b * 0.8);
+      const sx = x - camX, sy = y - camY;
+      if (sx < -6 || sy < -6 || sx > VIEW_W + 6 || sy > VIEW_H + 6) continue;
+      const depth = depthOf(patch.i, patch.j);
+      glow(sx, sy - 1, fungusGlow, 4, 0.35, depth);
+      put(sx, sy - 1, fungusCap, 1, depth);
+      put(sx, sy, fungusStem, 1, depth);
+    }
+  }
+
+  // Watchers: eyes in the dark, gone as soon as light reaches them
+  for (const watcher of world.watchers) {
+    if (world.occupied.has(keyOf(watcher.i, watcher.j)) || lightAt(watcher.i, watcher.j) > 0.12) continue;
+    const blinking = !reducedMotion && (now + watcher.phase) % 5200 < 160;
+    if (blinking) continue;
+    const [x, y] = iso(watcher.i + 0.5, watcher.j + 0.5);
+    const sx = x - camX, sy = y - camY - 4;
+    if (sx < 0 || sy < 0 || sx > VIEW_W || sy > VIEW_H) continue;
+    const depth = depthOf(watcher.i, watcher.j);
+    put(sx - 1, sy, eyeColor, 1, depth); put(sx + 2, sy, eyeColor, 1, depth);
+    glow(sx + 0.5, sy, eyeColor, 3, 0.22, depth);
+  }
+
+  // Flames and people, back to front, so someone standing in front of a fire covers it and not the other way round
+  const moving = [
+    ...fires().map(fire => ({ depth: depthOf(fire.i, fire.j), draw: () => drawFlames(fire, now) })),
+    ...world.people.map(person => ({ depth: depthOf(Math.floor(person.i), Math.floor(person.j)) + 0.5, draw: () => drawPerson(person, now) })),
+  ].sort((a, b) => a.depth - b.depth);
+  for (const thing of moving) thing.draw();
+
+  if (outline) {
+    const color = outline.valid ? validColor : invalidColor;
+    const corners = [iso(outline.i, outline.j), iso(outline.i + outline.length, outline.j), iso(outline.i + outline.length, outline.j + outline.depth), iso(outline.i, outline.j + outline.depth)];
+    for (let k = 0; k < 4; k++) {
+      const [x0, y0] = corners[k], [x1, y1] = corners[(k + 1) % 4];
+      const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+      for (let t = 0; t <= steps; t++) put(x0 + (x1 - x0) * t / steps - camX, y0 + (y1 - y0) * t / steps - camY, color, 0.8);
+    }
+  }
+
+  context.putImageData(frame, 0, 0);
+}
+
+function drawFlames(fire, now) {
+  const [x, y] = iso(fire.i + 0.5, fire.j + 0.5);
+  const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y);
+  if (sx < -20 || sy < -40 || sx > VIEW_W + 20 || sy > VIEW_H + 20) return;
+  const depth = depthOf(fire.i, fire.j);
+  glow(sx, sy - 6, fireGlow, 16, 0.5, depth);
+  const sway = reducedMotion ? 0 : Math.round(Math.sin(now * 0.009 + fire.phase));
+  flameRows.forEach((row, r) => {
+    for (let c = 0; c < row.length; c++) {
+      if (row[c] === '.') continue;
+      put(sx - 3 + c + (r < 4 ? sway : 0), sy - flameRows.length + r - 1, flameColors[row[c]], 1, depth);
+    }
+  });
+  for (let k = 0; k < 6; k++) {
+    const life = ((now * 0.0006 + hash(fire.i, fire.j, k) * 10) % 1);
+    const ex = sx - 3 + hash(fire.i, k, 1) * 7 + Math.sin(life * 6 + k) * 2;
+    const ey = sy - 10 - life * 26;
+    put(ex, ey, k % 3 ? ember : emberBright, 1 - life, depth);
+  }
+}
+
+// A person is a 3 x 7 sprite, lit by the fires like everything else
+const personRows = ['.h.', 'hsh', 'ccc', 'ccc', '.c.'];
+const walkingLegs = [['p.p', 'b.b'], ['.p.', '.b.']];
+const trousers = rgb('#2e3644'), boots = rgb('#1f1f24');
+const colorCache = new Map();
+const colorOf = value => { if (!colorCache.has(value)) colorCache.set(value, rgb(value)); return colorCache.get(value); };
+
+function drawPerson(person, now) {
+  const [x, y] = iso(person.i, person.j);
+  const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y);
+  if (sx < -4 || sy < 0 || sx > VIEW_W + 4 || sy > VIEW_H + 10) return;
+  const light = lightAt(person.i - 0.5, person.j - 0.5);
+  const level = Math.floor(Math.min(light, 1.1) * 6 + 0.5) / 6;
+  const shadeByLight = color => color.map((channel, k) => Math.min(255, channel * (ambient[k] + level * 1.35 * warm[k])));
+  const palette = { h: shadeByLight(colorOf(person.hair)), s: shadeByLight(colorOf(person.skin)), c: shadeByLight(colorOf(person.shirt)), p: shadeByLight(trousers), b: shadeByLight(boots) };
+  const depth = depthOf(Math.floor(person.i), Math.floor(person.j)) + 1;
+  const step = person.target && !reducedMotion ? Math.floor(now / 180) % 2 : 0;
+  const rows = [...personRows, ...walkingLegs[step]];
+  put(sx - 1, sy, [0, 0, 0], 0.35, depth); put(sx, sy, [0, 0, 0], 0.35, depth); put(sx + 1, sy, [0, 0, 0], 0.35, depth);
+  rows.forEach((row, r) => {
+    for (let c = 0; c < 3; c++) if (row[c] !== '.') put(sx - 1 + c, sy - rows.length + r, palette[row[c]], 1, depth);
+  });
+}

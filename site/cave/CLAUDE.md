@@ -1,7 +1,17 @@
 # Cave: an underground colony where light is the territory
 
-A hobby game prototype at `/cave/` (unlinked, `noindex`). Code: `site/cave/index.html`, `site/js/cave.js`,
+A hobby game prototype at `/cave/` (unlinked, `noindex`). Page and style: `site/cave/index.html`,
 `site/css/cave.css`. This file is excluded from the deploy (see `.github/workflows/deploy.yml`).
+
+The code is split into ES modules in `site/js/`:
+
+- `cave-world.js` – the cave and all game state, in one `world` object: generation, tiles, objects, occupancy.
+- `cave-light.js` – light for the game's rules (`lightAt`, whether a tent's spot is lit).
+- `cave-simulation.js` – what happens on its own: grass, people.
+- `cave-render.js` – all drawing: the static buffer, the light pass, sprites, camera.
+- `cave.js` – the entry point: tools, input, the main loop.
+
+Only the renderer touches pixels; the simulation reports which tiles changed and the loop hands them over.
 
 ## The idea
 

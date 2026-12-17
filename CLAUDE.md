@@ -40,7 +40,8 @@ is exactly one animation loop, including after switching tabs back and forth.
 
 - No build step, no npm dependencies, no frameworks. Plain HTML, CSS and ES modules.
 - Reference stylesheets and scripts as `/css/name.css?v=ASSET_VERSION`; the deploy replaces `ASSET_VERSION`
-  with the commit hash, so browsers never keep stale files.
+  with the commit hash, so browsers never keep stale files. Modules import each other the same way
+  (`./cave-world.js?v=ASSET_VERSION`); always with the same suffix, or the browser loads a module twice.
 - Names are written out in full: `fireflies`, `buildStatic`, `TENT_LENGTH`, not `ff`, `bs`, `TL`.
 - Comments explain why, not what.
 - Hidden pages carry `<meta name="robots" content="noindex">` and are not linked from anywhere except where
