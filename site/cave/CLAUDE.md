@@ -63,6 +63,12 @@ itself that way. Light is not atmosphere here, it's the main mechanic.
   of them and enough light at its centre. The hovered footprint is outlined in turquoise (valid) or red.
 - **Grass:** grows on lit floor through four stages over about two minutes, dies in the dark or under a tent
   within about half a minute. Only tiles whose stage changes are repainted, on bare floor only.
+- **Mushrooms:** the fungus patches glow cyan in the dark. Lit as strongly as grass needs, they turn green over
+  about 2 s, stop glowing, take the firelight like everything else and grow one stalk per mushroom over about
+  90 s (each patch at its own pace). A ripe stalk carries a pale bud. In the dark they turn back within 2 s and
+  the stalks wither over 15 s; in between the two thresholds they hold. State per patch in `world.fungus`
+  (`green`, `stalks` from 0 to 1, 1 is ripe), ready for harvesting. No grass grows on a mushroom bed, and the
+  stalks are a cooler green than grass, which the warm light turns olive, so they stand out.
 - **People:** each lit tent sends out a person every 8–16 seconds, up to three. They wander to open, lit spots
   near their tent along straight lines, pause, move on, and walk home and go inside when it gets dark.
 - **Watchers:** red eyes in the dark that vanish once light reaches their tile.
@@ -92,6 +98,7 @@ itself that way. Light is not atmosphere here, it's the main mechanic.
 - Shadows: light blocked by rock (per-tile visibility from each fire), so the dark behind a rock becomes a mechanic.
 - Pathfinding (A*, or shared flow fields like "everyone to the nearest light").
 - Fuel: fires burn down and need feeding; the light radius shrinks when they starve.
+  Ripe mushroom stalks (`stalks === 1`) are meant to be the first fuel: harvested, they reset to 0.
 - Light sources with character: torches (cheap, burn out), glowworm colonies (living, need feeding),
   crystals that redirect light, shafts from the surface that move with the time of day.
 - Creatures that treat light differently: most flee it, some are drawn to it, some eat lamps.

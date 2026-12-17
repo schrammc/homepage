@@ -258,7 +258,19 @@ const flameRows = ['...y...', '..yy...', '..yyy..', '.yyYy..', '.yYYyy.', 'oyYWY
 const flameColors = { o: rgb('#d9542b'), y: rgb('#f29a38'), Y: rgb('#ffd166'), W: rgb('#fff3c4') };
 const ember = rgb('#ffb85c'), emberBright = rgb('#ffe39a'), fireGlow = rgb('#ffb347');
 const fungusGlow = rgb('#5fe0cf'), fungusCap = rgb('#9ff5e8'), fungusStem = rgb('#3a8f86');
+// Mushrooms in the light, and their stalks: from the root up to the tip, and the bud of a ripe stalk.
+// A cooler green than the grass, which the warm firelight turns olive, so the stalks stand out.
+const greenCap = rgb('#5fae58'), greenStem = rgb('#3a7a44');
+const stalkColors = ['#2f6a3c', '#3f8a4c', '#5aaa5e'].map(rgb), ripeBud = rgb('#f2ecc8');
 const eyeColor = rgb('#d8432f'), validColor = rgb('#5CC8CC'), invalidColor = rgb('#d8432f');
+
+// Sprites drawn after the light pass get the same light as the terrain under them, in whole steps
+function shadedByLight(light) {
+  const level = Math.floor(Math.min(light, 1.1) * 6 + 0.5) / 6;
+  return color => color.map((channel, k) => Math.min(255, channel * (ambient[k] + level * 1.35 * warm[k])));
+}
+
+const mix = (from, to, amount) => from.map((channel, k) => channel + (to[k] - channel) * amount);
 
 // Without depth: always on top (the cursor outline). With depth: hidden behind anything standing further forward.
 function put(x, y, color, alpha = 1, depth) {
@@ -314,18 +326,24 @@ export function render(now, outline, between) {
     }
   }
 
-  // Glowing fungus: plants that don't need the fire
+  // Mushrooms: they glow in the dark and need no fire. In the light they stop glowing, turn green,
+  // take the fire's light like everything else, and grow stalks.
   for (const patch of world.fungus) {
     if (world.occupied.has(keyOf(patch.i, patch.j))) continue;  // trampled under a tent
-    for (const [a, b] of patch.dots) {
+    // In three whole steps rather than a smooth blend, as befits pixel art
+    const green = Math.round(patch.green * 3) / 3;
+    const shade = shadedByLight(lightAt(patch.i, patch.j));
+    const cap = mix(fungusCap, shade(greenCap), green), stem = mix(fungusStem, shade(greenStem), green);
+    const depth = depthOf(patch.i, patch.j);
+    patch.dots.forEach(([a, b], k) => {
       const [x, y] = iso(patch.i + 0.1 + a * 0.8, patch.j + 0.1 + b * 0.8);
-      const sx = x - camX, sy = y - camY;
-      if (sx < -6 || sy < -6 || sx > VIEW_W + 6 || sy > VIEW_H + 6) continue;
-      const depth = depthOf(patch.i, patch.j);
-      glow(sx, sy - 1, fungusGlow, 4, 0.35, depth);
-      put(sx, sy - 1, fungusCap, 1, depth);
-      put(sx, sy, fungusStem, 1, depth);
-    }
+      const sx = Math.round(x - camX), sy = Math.round(y - camY);
+      if (sx < -6 || sy < -12 || sx > VIEW_W + 6 || sy > VIEW_H + 6) return;
+      if (green < 1) glow(x - camX, y - camY - 1, fungusGlow, 4, 0.35 * (1 - green), depth);
+      drawStalk(patch, k, sx, sy, shade, depth);
+      put(sx, sy - 1, cap, 1, depth);
+      put(sx, sy, stem, 1, depth);
+    });
   }
 
   // Watchers: eyes in the dark, gone as soon as light reaches them
@@ -365,6 +383,19 @@ export function render(now, outline, between) {
   context.putImageData(frame, 0, 0);
 }
 
+// One stalk beside each mushroom, growing to between 5 and 9 pixels; a ripe one carries a bud
+function drawStalk(patch, index, sx, sy, shade, depth) {
+  const tallest = 5 + Math.floor(hash(patch.i * 7 + index, patch.j, 301) * 5);
+  const height = Math.round(patch.stalks * tallest);
+  if (height === 0) return;
+  const x = sx + (hash(patch.i, patch.j * 5 + index, 302) < 0.5 ? -1 : 1);
+  for (let h = 0; h < height; h++) {
+    const color = stalkColors[Math.min(2, Math.floor(h / tallest * 3))];
+    put(x, sy - h, shade(color), 1, depth);
+  }
+  if (patch.stalks === 1) put(x, sy - height, shade(ripeBud), 1, depth);
+}
+
 function drawFlames(fire, now) {
   const [x, y] = iso(fire.i + 0.5, fire.j + 0.5);
   const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y);
@@ -397,9 +428,7 @@ function drawPerson(person, i, j, now) {
   const [x, y] = iso(i, j);
   const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y);
   if (sx < -4 || sy < 0 || sx > VIEW_W + 4 || sy > VIEW_H + 10) return;
-  const light = lightAt(i - 0.5, j - 0.5);
-  const level = Math.floor(Math.min(light, 1.1) * 6 + 0.5) / 6;
-  const shadeByLight = color => color.map((channel, k) => Math.min(255, channel * (ambient[k] + level * 1.35 * warm[k])));
+  const shadeByLight = shadedByLight(lightAt(i - 0.5, j - 0.5));
   const palette = { h: shadeByLight(colorOf(person.hair)), s: shadeByLight(colorOf(person.skin)), c: shadeByLight(colorOf(person.shirt)), p: shadeByLight(trousers), b: shadeByLight(boots) };
   const depth = depthOf(Math.floor(i), Math.floor(j)) + 1;
   const step = person.target && !reducedMotion ? Math.floor(now / 180) % 2 : 0;

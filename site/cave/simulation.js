@@ -15,6 +15,7 @@ const GRASS_EVERY = 10;                // steps: grass grows once a second
 export function step() {
   world.time += STEP;
   updatePeople(STEP);
+  updateMushrooms(STEP / 1000);
   return Math.round(world.time / STEP) % GRASS_EVERY === 0 ? growGrass(STEP * GRASS_EVERY / 1000) : [];
 }
 
@@ -25,10 +26,11 @@ const GRASS_GROWS_ABOVE = 0.35, GRASS_DIES_BELOW = 0.15;
 // Returns the keys of tiles whose visible stage changed, in order, for the renderer to repaint
 function growGrass(seconds) {
   const changed = [];
-  const { tiles, spires, occupied, grass, grassStage, seed } = world;
+  const { tiles, spires, mushroomTiles, occupied, grass, grassStage, seed } = world;
   for (let i = 1; i < MAP - 1; i++) for (let j = 1; j < MAP - 1; j++) {
     const key = keyOf(i, j);
-    if (tiles[i][j] !== FLOOR || spires.has(key)) continue;
+    // Mushroom beds stay clear of grass, so their stalks stand out
+    if (tiles[i][j] !== FLOOR || spires.has(key) || mushroomTiles.has(key)) continue;
     const light = lightAt(i, j);
     let amount = grass[key];
     if (occupied.has(key) || light < GRASS_DIES_BELOW) amount -= 0.04 * seconds;
@@ -39,6 +41,28 @@ function growGrass(seconds) {
     if (stage !== grassStage[key]) { grassStage[key] = stage; changed.push(key); }
   }
   return changed;
+}
+
+// ---------- Mushrooms: glow in the dark, turn green and grow stalks in the light ----------
+
+// The same thresholds as grass. Between them a patch keeps what it is doing, so it doesn't
+// flicker back and forth at the edge of the light.
+const MUSHROOMS_TURN_ABOVE = GRASS_GROWS_ABOVE, MUSHROOMS_REVERT_BELOW = GRASS_DIES_BELOW;
+const TURNING_SECONDS = 2, STALKS_GROW_SECONDS = 90, STALKS_WITHER_SECONDS = 15;
+
+function updateMushrooms(seconds) {
+  for (const patch of world.fungus) {
+    const light = lightAt(patch.i, patch.j);
+    if (world.occupied.has(keyOf(patch.i, patch.j)) || light < MUSHROOMS_REVERT_BELOW) {
+      patch.green = Math.max(0, patch.green - seconds / TURNING_SECONDS);
+      patch.stalks = Math.max(0, patch.stalks - seconds / STALKS_WITHER_SECONDS);
+    } else if (light >= MUSHROOMS_TURN_ABOVE) {
+      patch.green = Math.min(1, patch.green + seconds / TURNING_SECONDS);
+      // Stalks only start once the patch has turned, each patch at its own pace
+      const pace = 0.75 + 0.5 * hash(patch.i, patch.j, world.seed + 78);
+      if (patch.green === 1) patch.stalks = Math.min(1, patch.stalks + pace * seconds / STALKS_GROW_SECONDS);
+    }
+  }
 }
 
 // ---------- People: up to three per tent, out in the light, back inside when it gets dark ----------
