@@ -26,6 +26,11 @@ let drawingDepth = 0;
 // ends up further forward than that, a wall or another object covers it, and the frame shows a ghost there.
 const objectDepth = new Uint16Array(SW * SH);
 let drawingObject = false;
+// For every static pixel a wall or a stalagmite drew: its tile's key + 1, 0 for anything else. The light pass
+// reads such a pixel's light within its own tile: read as if everything lay flat, a wall's face would take the
+// light of the ground behind the wall, which is exactly where its shadow falls.
+const ownerOf = new Uint16Array(SW * SH);
+let drawingOwner = 0;
 // Per frame, for every screen pixel: part of an entity that is SHOWN, HIDDEN behind something, or neither (0)
 let ghost;
 const SHOWN = 1, HIDDEN = 2, OUTLINED = 3;
@@ -74,6 +79,7 @@ function polygon(points, color) {
     }
     staticBuffer.fill(packed, y * SW + from, y * SW + to);
     depthBuffer.fill(drawingDepth, y * SW + from, y * SW + to);
+    ownerOf.fill(drawingOwner, y * SW + from, y * SW + to);
     if (drawingObject) objectDepth.fill(drawingDepth, y * SW + from, y * SW + to);
   }
 }
@@ -83,7 +89,7 @@ function dot(x, y, color) {
   if (x < 0 || y < 0 || x >= SW || y >= SH) return;
   if (floorOnly && depthBuffer[y * SW + x] !== 0) return;
   staticBuffer[y * SW + x] = pack(color);
-  if (!floorOnly) depthBuffer[y * SW + x] = drawingDepth;
+  if (!floorOnly) { depthBuffer[y * SW + x] = drawingDepth; ownerOf[y * SW + x] = drawingOwner; }
   if (drawingObject) objectDepth[y * SW + x] = drawingDepth;
 }
 
@@ -233,6 +239,7 @@ export function buildStatic() {
   staticBuffer.fill(pack(background));
   depthBuffer.fill(0);
   objectDepth.fill(0);
+  ownerOf.fill(0);
   // A large object is drawn once its frontmost tile comes up, after the floor beneath it
   const drawAt = new Map();
   for (const [key, object] of objects) {
@@ -244,13 +251,18 @@ export function buildStatic() {
     for (let i = Math.max(0, sum - MAP + 1); i <= Math.min(sum, MAP - 1); i++) {
       const j = sum - i;
       const raised = depthOf(i, j);
-      if (tiles[i][j] === WALL) { drawingDepth = raised; drawBlock(i, j, heights[i][j]); continue; }
+      if (tiles[i][j] === WALL) {
+        drawingDepth = raised; drawingOwner = keyOf(i, j) + 1;
+        drawBlock(i, j, heights[i][j]);
+        drawingOwner = 0;
+        continue;
+      }
       drawingDepth = 0;
       drawFloor(i, j);
       const key = keyOf(i, j);
       if (grassStage[key]) drawGrass(i, j, grassStage[key]);
       drawingDepth = raised;
-      if (spires.has(key)) drawSpire(i, j);
+      if (spires.has(key)) { drawingOwner = key + 1; drawSpire(i, j); drawingOwner = 0; }
       const anchor = drawAt.get(key);
       if (anchor === undefined) continue;
       const object = objects.get(anchor), [ai, aj] = tileOf(anchor);
@@ -387,12 +399,18 @@ export function render(now, overlay, between) {
     const across = (camX - OX) / HALF_W, down = (y + camY - OY) / HALF_H;
     let u = ((across + down) / 2 + MARGIN) * SAMPLES, v = ((down - across) / 2 + MARGIN) * SAMPLES;
     for (let x = 0; x < VIEW_W; x++, u += stepAlong, v -= stepAlong) {
-      const source = staticBuffer[row + x], depthOfObject = objectDepth[row + x];
+      const source = staticBuffer[row + x], depthOfObject = objectDepth[row + x], owner = ownerOf[row + x];
       ghost[y * VIEW_W + x] = depthOfObject === 0 ? 0 : depthBuffer[row + x] > depthOfObject ? HIDDEN : SHOWN;
-      let light = 0;
-      const u0 = Math.floor(u), v0 = Math.floor(v);
+      let light = 0, pu = u, pv = v;
+      if (owner) {
+        // Kept within the wall's own tile, a little inside its edges
+        const tileU = (((owner - 1) / MAP | 0) + MARGIN) * SAMPLES, tileV = ((owner - 1) % MAP + MARGIN) * SAMPLES;
+        pu = Math.min(Math.max(u, tileU + 0.5), tileU + SAMPLES - 0.5);
+        pv = Math.min(Math.max(v, tileV + 0.5), tileV + SAMPLES - 0.5);
+      }
+      const u0 = Math.floor(pu), v0 = Math.floor(pv);
       if (u0 >= 0 && v0 >= 0 && u0 < GRID - 1 && v0 < GRID - 1) {
-        const fu = u - u0, fv = v - v0, at = u0 * GRID + v0;
+        const fu = pu - u0, fv = pv - v0, at = u0 * GRID + v0;
         light = (frameLight[at] * (1 - fv) + frameLight[at + 1] * fv) * (1 - fu)
           + (frameLight[at + GRID] * (1 - fv) + frameLight[at + GRID + 1] * fv) * fu;
       }

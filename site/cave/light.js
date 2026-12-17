@@ -4,10 +4,10 @@
 // watchers hide) read a steady value per tile, recomputed only when the objects change.
 // The renderer reads a finer grid, four samples per tile, with the fires' flicker,
 // recomputed every frame and sampled per pixel. Both come from the same falloff, so what
-// the player sees is what the rules decide. Shadows belong in `contribution`'s callers:
-// once light is blocked per tile, both rules and picture follow.
+// the player sees is what the rules decide. Rock casts shadows into both: a fire lights a point only if
+// the straight line from the fire to it doesn't cross a wall.
 
-import { world, MAP, fires } from './world.js?v=ASSET_VERSION';
+import { world, MAP, WALL, fires, keyOf } from './world.js?v=ASSET_VERSION';
 
 export const LIGHT_RADIUS_TILES = 4.5;
 export const TENT_NEEDS_LIGHT = 0.45;
@@ -21,6 +21,59 @@ export const fireStrength = fuel => fuel <= 0 ? 0 : Math.min(1, 0.2 + 1.6 * fuel
 // How much a fire lights a point at squared distance `distance2`, in units of its radius squared
 const contribution = distance2 => distance2 < CUTOFF ? 1 / (1 + distance2 * distance2) : 0;
 
+// ---------- Shadows ----------
+
+// Rock cut down so the floor behind it can be seen (4–7 px) is lower than the flames and casts no shadow;
+// rock standing at full height (30 px and more) does
+const CASTS_SHADOW_FROM = 20;
+// A shadow isn't black: light bounces off the rock around it. A share small enough that nothing grows or
+// gets built in it (BUILD_NEEDS_LIGHT 0.2 and more is needed for that), so the rules still see the dark.
+const IN_SHADOW = 0.15;
+const sightFactor = [IN_SHADOW, 1];
+
+// Whether light from the point (fromI, fromJ) reaches the point (toI, toJ): the straight line between them
+// crosses no tall rock before it enters the tile it ends in. So the side of a rock facing the fire is lit,
+// and everything behind it is in its shadow. Checked eight times per tile along the line.
+function reaches(fromI, fromJ, toI, toJ) {
+  const endI = Math.floor(toI), endJ = Math.floor(toJ);
+  const steps = Math.ceil(Math.hypot(toI - fromI, toJ - fromJ) * 8);
+  for (let k = 1; k < steps; k++) {
+    const i = Math.floor(fromI + (toI - fromI) * k / steps), j = Math.floor(fromJ + (toJ - fromJ) * k / steps);
+    if (i === endI && j === endJ) return true;
+    if (i < 0 || j < 0 || i >= MAP || j >= MAP) return false;
+    if (world.tiles[i][j] === WALL && world.heights[i][j] >= CASTS_SHADOW_FROM) return false;
+  }
+  return true;
+}
+
+// The farthest any fire's light reaches, flicker included, in tiles
+const MAX_REACH = Math.ceil(Math.sqrt(8) * 4.5 * 1.06);
+
+// What a fire at a spot can see, for the rules (one value per tile) and for the picture (one per sample),
+// over a square of MAX_REACH around it. Walls never change, so this is worked out once per spot and cave.
+const sightCache = new Map();
+function sightFrom(fire) {
+  const cacheKey = `${world.seed} ${keyOf(fire.i, fire.j)}`;
+  let sight = sightCache.get(cacheKey);
+  if (sight) return sight;
+  const fromI = fire.i + 0.5, fromJ = fire.j + 0.5;
+  const tileSize = 2 * MAX_REACH + 1, tiles = new Uint8Array(tileSize * tileSize);
+  for (let a = 0; a < tileSize; a++) for (let b = 0; b < tileSize; b++) {
+    const i = fire.i - MAX_REACH + a, j = fire.j - MAX_REACH + b;
+    tiles[a * tileSize + b] = reaches(fromI, fromJ, i + 0.5, j + 0.5) ? 1 : 0;
+  }
+  const u0 = (fire.i - MAX_REACH + MARGIN) * SAMPLES, v0 = (fire.j - MAX_REACH + MARGIN) * SAMPLES;
+  const sampleSize = tileSize * SAMPLES, samples = new Uint8Array(sampleSize * sampleSize);
+  for (let a = 0; a < sampleSize; a++) for (let b = 0; b < sampleSize; b++) {
+    const i = (u0 + a) / SAMPLES - MARGIN, j = (v0 + b) / SAMPLES - MARGIN;
+    if ((i - fromI) ** 2 + (j - fromJ) ** 2 > MAX_REACH * MAX_REACH) continue;
+    samples[a * sampleSize + b] = reaches(fromI, fromJ, i, j) ? 1 : 0;
+  }
+  sight = { tiles, tileSize, samples, sampleSize, u0, v0 };
+  sightCache.set(cacheKey, sight);
+  return sight;
+}
+
 // ---------- For the rules: one steady value per tile ----------
 
 const tileLight = new Float32Array(MAP * MAP);
@@ -32,10 +85,12 @@ function updateTileLight() {
   for (const fire of fires()) {
     const radius = LIGHT_RADIUS_TILES * fireStrength(fire.fuel);
     if (radius === 0) continue;
-    const reach = Math.ceil(Math.sqrt(CUTOFF) * radius);
+    const reach = Math.min(MAX_REACH, Math.ceil(Math.sqrt(CUTOFF) * radius));
+    const { tiles, tileSize } = sightFrom(fire);
     for (let i = Math.max(0, fire.i - reach); i <= Math.min(MAP - 1, fire.i + reach); i++) {
       for (let j = Math.max(0, fire.j - reach); j <= Math.min(MAP - 1, fire.j + reach); j++) {
-        tileLight[i * MAP + j] += contribution(((i - fire.i) ** 2 + (j - fire.j) ** 2) / (radius * radius));
+        const seen = sightFactor[tiles[(i - fire.i + MAX_REACH) * tileSize + j - fire.j + MAX_REACH]];
+        tileLight[i * MAP + j] += seen * contribution(((i - fire.i) ** 2 + (j - fire.j) ** 2) / (radius * radius));
       }
     }
   }
@@ -83,13 +138,14 @@ export function updateFrameLight(now, steady) {
     if (radius === 0) continue;
     const ci = fire.i + 0.5 - FLAME_LIFT, cj = fire.j + 0.5 - FLAME_LIFT;
     const reach = Math.sqrt(CUTOFF) * radius;
-    const u0 = Math.max(0, Math.ceil((ci - reach + MARGIN) * SAMPLES)), u1 = Math.min(GRID - 1, Math.floor((ci + reach + MARGIN) * SAMPLES));
-    const v0 = Math.max(0, Math.ceil((cj - reach + MARGIN) * SAMPLES)), v1 = Math.min(GRID - 1, Math.floor((cj + reach + MARGIN) * SAMPLES));
+    const sight = sightFrom(fire);
+    const u0 = Math.max(0, sight.u0, Math.ceil((ci - reach + MARGIN) * SAMPLES)), u1 = Math.min(GRID - 1, sight.u0 + sight.sampleSize - 1, Math.floor((ci + reach + MARGIN) * SAMPLES));
+    const v0 = Math.max(0, sight.v0, Math.ceil((cj - reach + MARGIN) * SAMPLES)), v1 = Math.min(GRID - 1, sight.v0 + sight.sampleSize - 1, Math.floor((cj + reach + MARGIN) * SAMPLES));
     for (let u = u0; u <= u1; u++) {
       const di2 = (u / SAMPLES - MARGIN - ci) ** 2;
-      const row = u * GRID;
+      const row = u * GRID, sightRow = (u - sight.u0) * sight.sampleSize - sight.v0;
       for (let v = v0; v <= v1; v++) {
-        frameLight[row + v] += contribution((di2 + (v / SAMPLES - MARGIN - cj) ** 2) * inverse);
+        frameLight[row + v] += sightFactor[sight.samples[sightRow + v]] * contribution((di2 + (v / SAMPLES - MARGIN - cj) ** 2) * inverse);
       }
     }
   }

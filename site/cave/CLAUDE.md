@@ -110,8 +110,15 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   slight flicker. One field in world coordinates: the rules read a steady value per tile (`lightAt`, recomputed
   when objects change), the renderer a grid of four samples per tile with flicker, recomputed each frame and
   interpolated per pixel. Render cost per pixel doesn't depend on the number of fires (about 7 ms a frame with
-  about ninety fires in the check; it was about 60 ms with fifty before the light grid). Shadows go into this
-  field, and rules and picture follow.
+  about ninety fires in the check; it was about 60 ms with fifty before the light grid).
+- **Shadows:** a fire lights a point only if the straight line to it crosses no tall rock (20 px and more; the
+  rubble cut down in front of the floor is lower than the flames and casts none). The side of a rock facing the
+  fire is lit, what stands behind it is in shadow. In shadow a fire gives 15 % of its light, bounced off the
+  rock: visible, but below the 0.2 that work, building and grass need, so the rules treat it as dark. What a
+  fire can see is worked out once per spot (about 4 ms) and cached, for the rule grid per tile and for the
+  picture per sample. Walls and stalagmites remember which tile drew each pixel (`ownerOf`), and their light
+  is read within that tile: read as if everything lay flat, a wall's face would take the light of the ground
+  behind it, which is where its shadow falls.
 - **HUD:** along the bottom, the stalk stock and an icon button for each thing to build, Fire (1), Tent (2),
   Woodpile (3), Remove (4), with its cost and key; the icons are pixel art from `hud.js`. Inspect is the default
   and comes back with Q or Esc, or by choosing the active tool again (click or key). New cave sits top left.
@@ -197,7 +204,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 
 ## Known limitations
 
-- Light ignores walls: a fire lights the far side of a rock, and grass grows there.
+- Shadows ignore height beyond "tall or not": the top of a tall rock behind another is as dark as the floor
+  behind it, and a rock's face toward the camera is lit by a fire behind the rock.
 - Nothing threatens anyone yet; the watchers only watch.
 - Not tuned beyond one bed per fire (plan step 5). A bed's pace can't be seen; only its size can be counted.
 - Overfilling: whole bundles go into a fire even when only part fits, and a fetch takes 4 stalks whatever the
@@ -211,7 +219,6 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 
 ## Ideas for next steps
 
-- Shadows: light blocked by rock (per-tile visibility from each fire), so the dark behind a rock becomes a mechanic.
 - Shared flow fields for pathfinding ("everyone to the nearest light") once there are many people.
 - Light sources with character: torches (cheap, burn out), glowworm colonies (living, need feeding),
   crystals that redirect light, shafts from the surface that move with the time of day.
