@@ -277,14 +277,16 @@ function shadedByLight(light) {
 const mix = (from, to, amount) => from.map((channel, k) => channel + (to[k] - channel) * amount);
 
 // Without depth: always on top (the cursor outline). With depth: hidden behind anything standing further forward.
+// Returns whether the pixel was drawn.
 function put(x, y, color, alpha = 1, depth) {
   x = Math.round(x); y = Math.round(y);
-  if (x < 0 || y < 0 || x >= VIEW_W || y >= VIEW_H) return;
-  if (depth !== undefined && depthBuffer[(y + camera.y) * SW + x + camera.x] > depth) return;
+  if (x < 0 || y < 0 || x >= VIEW_W || y >= VIEW_H) return false;
+  if (depth !== undefined && depthBuffer[(y + camera.y) * SW + x + camera.x] > depth) return false;
   const index = (y * VIEW_W + x) * 4;
   out[index] += (color[0] - out[index]) * alpha;
   out[index + 1] += (color[1] - out[index + 1]) * alpha;
   out[index + 2] += (color[2] - out[index + 2]) * alpha;
+  return true;
 }
 
 function glow(x, y, color, radius, strength, depth) {
@@ -446,6 +448,9 @@ function drawFlames(fire, now) {
 const personRows = ['.h.', 'hsh', 'ccc', 'ccc', '.c.'];
 const walkingLegs = [['p.p', 'b.b'], ['.p.', '.b.']];
 const trousers = rgb('#2e3644'), boots = rgb('#1f1f24');
+const silhouette = rgb('#9a94a6'), bundleSilhouette = rgb('#5aaa5e');
+const bundle = [[2, -2, stalkColors[0]], [2, -3, stalkColors[1]], [2, -4, stalkColors[1]], [2, -5, stalkColors[2]], [2, -6, ripeBud],
+  [3, -4, stalkColors[1]], [3, -5, stalkColors[1]], [3, -6, stalkColors[2]], [3, -7, ripeBud]];
 const colorCache = new Map();
 const colorOf = value => { if (!colorCache.has(value)) colorCache.set(value, rgb(value)); return colorCache.get(value); };
 
@@ -458,8 +463,17 @@ function drawPerson(person, i, j, now) {
   const depth = depthOf(Math.floor(i), Math.floor(j)) + 1;
   const step = person.path.length && !reducedMotion ? Math.floor(now / 180) % 2 : 0;
   const rows = [...personRows, ...walkingLegs[step]];
+  // Bending down and up while harvesting or feeding a fire, so the work can be seen
+  const working = (person.task === 'harvesting' || person.task === 'feeding') && !reducedMotion ? Math.floor(now / 250) % 2 : 0;
+  // Behind a wall or a tent, a person still shows as a faint silhouette: the work at the walls,
+  // where the mushroom beds are, has to stay readable
+  const draw = (px, py, color, ghost) => { if (!put(px, py, color, 1, depth)) put(px, py, ghost, 0.45); };
   put(sx - 1, sy, [0, 0, 0], 0.35, depth); put(sx, sy, [0, 0, 0], 0.35, depth); put(sx + 1, sy, [0, 0, 0], 0.35, depth);
   rows.forEach((row, r) => {
-    for (let c = 0; c < 3; c++) if (row[c] !== '.') put(sx - 1 + c, sy - rows.length + r, palette[row[c]], 1, depth);
+    for (let c = 0; c < 3; c++) if (row[c] !== '.') draw(sx - 1 + c, sy - rows.length + r + (r < 5 ? working : 0), palette[row[c]], silhouette);
   });
+  // A bundle of stalks over the shoulder, bud up
+  if (person.carrying) {
+    for (const [dx, dy, color] of bundle) draw(sx + dx, sy + dy + working, shadeByLight(color), bundleSilhouette);
+  }
 }

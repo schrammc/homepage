@@ -1,11 +1,12 @@
-// What happens on its own: grass grows in the light and dies in the dark, and people
-// come out of lit tents, wander in the light and go home when it gets dark.
+// What happens on its own: fires burn down, grass and mushrooms grow in the light, and people
+// come out of lit tents, harvest ripe stalks to feed the fires near their tent, wander in the
+// light and go home when it gets dark.
 //
 // The simulation advances in fixed steps of STEP milliseconds, whatever the display's
 // frame rate, so rules and their numbers behave the same on every machine and a game
 // can be paused, sped up or replayed. The renderer interpolates between steps.
 
-import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, hash, keyOf, tileOf, walkable } from './world.js?v=ASSET_VERSION';
+import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, hash, keyOf, tileOf, walkable, fires } from './world.js?v=ASSET_VERSION';
 import { lightAt, lit, fireStrength } from './light.js?v=ASSET_VERSION';
 import { findPath, waypoints } from './paths.js?v=ASSET_VERSION';
 
@@ -134,8 +135,71 @@ function pathLength(person) {
   return length;
 }
 
-// Something to do: for now, wander to a lit, open spot near the tent, at most a short walk away
+// ---------- Work: harvest ripe stalks, carry them to the fires near the tent ----------
+
+const FUEL_PER_STALK = 0.07;      // of a full fire
+const WORK_RANGE = 9;             // tiles from the middle of the tent: fires and beds a tent looks after
+const FIRE_WANTS_FUEL_BELOW = 0.9;
+const HARVEST_MILLISECONDS = 1500, FEED_MILLISECONDS = 800;
+const LIGHT_TO_WORK_IN = 0.2;     // the same as the light below which people go home
+
+const nearTent = (person, i, j) => {
+  const [ti, tj] = tileOf(person.tent);
+  return Math.hypot(i + 0.5 - (ti + TENT_LENGTH / 2), j + 0.5 - (tj + TENT_DEPTH / 2)) <= WORK_RANGE;
+};
+
+// The fires this person looks after, hungriest first
+function firesToFeed(person) {
+  return fires().filter(fire => fire.fuel < 1 && nearTent(person, fire.i, fire.j)).sort((a, b) => a.fuel - b.fuel);
+}
+
+// Take what you carry to the hungriest fire near the tent that can be reached in the light. A fire that
+// is out can be fed too, from the light of another one: a network of fires holds itself up.
+function deliver(person) {
+  for (const fire of firesToFeed(person)) {
+    const beside = (i, j) => Math.max(Math.abs(i - fire.i), Math.abs(j - fire.j)) === 1 && lightAt(i, j) >= LIGHT_TO_WORK_IN;
+    if (walkTo(person, beside, fire.i, fire.j)) { person.task = 'feed'; person.fire = fire.key; return true; }
+  }
+  return false;
+}
+
+// Go to the nearest ripe, lit bed near the tent that nobody else is already on the way to
+function harvest(person) {
+  if (!firesToFeed(person).some(fire => fire.fuel < FIRE_WANTS_FUEL_BELOW)) return false;
+  const taken = new Set(world.people.filter(other => other.task === 'harvest' || other.task === 'harvesting').map(other => other.patch));
+  const ripe = new Map();
+  for (const patch of world.fungus) {
+    if (patch.stalks === 1 && !taken.has(patch) && nearTent(person, patch.i, patch.j) && lightAt(patch.i, patch.j) >= LIGHT_TO_WORK_IN) ripe.set(keyOf(patch.i, patch.j), patch);
+  }
+  if (!ripe.size || !walkTo(person, (i, j) => ripe.has(keyOf(i, j)))) return false;
+  const [last] = person.path.slice(-1);
+  person.task = 'harvest';
+  person.patch = ripe.get(keyOf(Math.floor(last.i), Math.floor(last.j)));
+  return true;
+}
+
+// Arrived and done waiting: the work itself
+function finishWork(person) {
+  if (person.task === 'harvesting' && person.patch.stalks === 1) {
+    person.carrying = person.patch.dots.length;
+    person.patch.stalks = 0;
+  }
+  if (person.task === 'feeding') {
+    const fire = world.objects.get(person.fire);
+    if (fire?.type === 'fire') {
+      fire.fuel = Math.min(1, fire.fuel + person.carrying * FUEL_PER_STALK);
+      person.carrying = 0;
+      world.changes++;  // the light grows again
+    }
+  }
+  person.task = null; person.patch = null; person.fire = null;
+}
+
+// Something to do, in this order: deliver what you carry, harvest if a fire needs it,
+// or else wander to a lit, open spot near the tent, at most a short walk away
 function chooseTask(person) {
+  if (person.carrying && deliver(person)) return;
+  if (!person.carrying && harvest(person)) return;
   const [ti, tj] = tileOf(person.tent);
   for (let tries = 0; tries < 8; tries++) {
     const i = Math.floor(ti + 1 - 4 + world.random() * 9), j = Math.floor(tj + 0.5 - 4 + world.random() * 9);
@@ -150,6 +214,8 @@ function chooseTask(person) {
 // Arrived where the task led. Returns whether the person stays outside.
 function arrive(person) {
   if (person.task === 'home') return false;  // inside the tent again
+  if (person.task === 'harvest') { person.task = 'harvesting'; person.wait = HARVEST_MILLISECONDS; return true; }
+  if (person.task === 'feed') { person.task = 'feeding'; person.wait = FEED_MILLISECONDS; return true; }
   person.task = null;
   person.wait = 1500 + world.random() * 4500;
   return true;
@@ -169,7 +235,7 @@ function updatePeople(delta) {
     if (!door) continue;
     world.people.push({
       tent: key, i: door[0] + 0.5, j: door[1] + 0.5, fromI: door[0] + 0.5, fromJ: door[1] + 0.5,
-      path: [], task: null, wait: 800 + world.random() * 1500,
+      path: [], task: null, wait: 800 + world.random() * 1500, carrying: 0,
       hair: pick(hairColors), skin: pick(skinColors), shirt: pick(shirtColors),
     });
   }
@@ -177,7 +243,11 @@ function updatePeople(delta) {
     if (world.objects.get(person.tent)?.type !== 'tent') return false;  // the tent is gone, and its people with it
     // In the dark, head home and go inside
     if (person.task !== 'home' && lightAt(person.i - 0.5, person.j - 0.5) < 0.2 && !goHome(person)) return false;
-    if (person.wait > 0) { person.wait -= delta; return true; }
+    if (person.wait > 0) {
+      person.wait -= delta;
+      if (person.wait <= 0 && (person.task === 'harvesting' || person.task === 'feeding')) finishWork(person);
+      return true;
+    }
     if (person.path.length) return walkAlong(person, WALKING_SPEED * delta) ? arrive(person) : true;
     chooseTask(person);
     return true;

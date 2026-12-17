@@ -62,7 +62,7 @@ needs a third kind of action (clicking to harvest, steering a soldier, selling b
 2. ~~Pathfinding~~ (done).
 3. Permanent residents: each tent has up to three fixed people with their own look and a role (default: worker),
    who go inside and come out again as the same person.
-4. Worker jobs: harvest ripe stalks, carry them, feed the fires near the tent; carrying visible on the sprite.
+4. ~~Worker jobs~~ (done, still with people who come and go; step 3 is still open).
 5. Tuning with a fast-forward check: run half an hour of game time in seconds and report each fire's fuel balance.
 
 Assigning roles (click a tent, see its three residents, set their roles) comes once a second role is worth
@@ -116,6 +116,14 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   stalks are a cooler green than grass, which the warm light turns olive, so they stand out.
 - **People:** each lit tent sends out a person every 8–16 seconds, up to three. They wander to open, lit spots
   near their tent (at most 8 tiles' walk), pause, move on, and walk home and go inside when it gets dark.
+- **Work:** everyone is a worker for now, with this priority list: dark around me → go home; carrying stalks →
+  take them to the hungriest fire within 9 tiles of the tent, even one that is out, as long as the tile beside it
+  is lit; a fire near the tent below 90 % → walk to the nearest ripe, lit bed nobody else is on the way to and
+  harvest it (1.5 s), which sets its stalks back to 0; otherwise wander. A stalk is 7 % of a full fire
+  (`FUEL_PER_STALK`), so a bed of 3–5 gives 20–35 %. People bob while they work and carry a bundle over the
+  shoulder. Who is on the way to which bed isn't stored; it is read from everyone's task each time.
+- **Silhouettes:** a person behind a wall or tent shows as a faint silhouette (their bundle in green), because
+  the beds are at the walls and tall walls further forward can hide the floor behind them.
 - **Paths:** A* over walkable tiles in eight directions, never diagonally between two walls; the tile path is
   then straightened wherever the straight line is clear. People follow it as a list of waypoints.
 - **Watchers:** red eyes in the dark that vanish once light reaches their tile.
@@ -138,6 +146,11 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 
 - Light ignores walls: a fire lights the far side of a rock, and grass grows there.
 - Nothing threatens anyone yet; the watchers only watch.
+- Not tuned yet: in a test with one fire, one tent and five lit beds, the people kept the fire between 60 and
+  100 % for ten minutes. That is more than the 60–80 % the economy is meant to give (plan step 5).
+- People still vanish when they go inside, and stalks they carry go with them (plan step 3).
+- Walls are only cut down when they stand directly in front of floor; taller ones further forward still hide
+  floor, which the silhouettes work around.
 
 ## Ideas for next steps
 

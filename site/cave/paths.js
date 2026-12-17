@@ -13,12 +13,14 @@ function estimate(i, j, toI, toJ) {
 }
 
 // From the tile (fromI, fromJ) to the nearest tile for which isGoal(i, j) holds, searching toward
-// (towardI, towardJ). Returns the tiles to step on, without the start, or null if there is no way.
+// (towardI, towardJ). Without a point to search toward, it searches evenly in all directions, which
+// finds the nearest of many goals. Returns the tiles to step on, without the start, or null if there is no way.
 // The start may be blocked (someone standing where a tent was just put up); every other tile must be walkable.
 export function findPath(fromI, fromJ, isGoal, towardI, towardJ) {
   const start = keyOf(fromI, fromJ);
   const cost = new Map([[start, 0]]), cameFrom = new Map();
-  const open = [[estimate(fromI, fromJ, towardI, towardJ), start]];
+  const guess = towardI === undefined ? () => 0 : (i, j) => estimate(i, j, towardI, towardJ);
+  const open = [[guess(fromI, fromJ), start]];
   const closed = new Set();
   while (open.length) {
     const [, key] = popSmallest(open);
@@ -38,7 +40,7 @@ export function findPath(fromI, fromJ, isGoal, towardI, towardJ) {
       if (closed.has(next) || newCost >= (cost.get(next) ?? Infinity)) continue;
       cost.set(next, newCost);
       cameFrom.set(next, key);
-      pushHeap(open, [newCost + estimate(ni, nj, towardI, towardJ), next]);
+      pushHeap(open, [newCost + guess(ni, nj), next]);
     }
   }
   return null;
