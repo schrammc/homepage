@@ -1,0 +1,68 @@
+# Cave: an underground colony where light is the territory
+
+A hobby game prototype at `/cave/` (unlinked, `noindex`). Code: `site/cave/index.html`, `site/js/cave.js`,
+`site/css/cave.css`. This file is excluded from the deploy (see `.github/workflows/deploy.yml`).
+
+## The idea
+
+An underground settlement in a procedurally generated cave. Where it's light, it's safe and things grow;
+the dark belongs to the creatures. Expanding means pushing the light into the unknown, and the map reveals
+itself that way. Light is not atmosphere here, it's the main mechanic.
+
+- Closer to a colony builder than a classic RTS: you shape and protect a settlement rather than commanding
+  armies. Close relatives: *Frostpunk* (heat radius instead of light), *Don't Starve* (darkness kills),
+  *Oxygen Not Included* (underground colony).
+- A circular economy: light needs fuel or energy, which comes from what you farm or mine, and farming needs light.
+- Nothing about it is tied to the haiku pages. The two are separate projects that share a pixel style and
+  rendering ideas, not content: the haiku pages are for writing, the cave is for building.
+
+## Decisions so far
+
+- **Desktop browser only.** Mouse, hover, keyboard shortcuts, long sessions, room for overview. No touch UI.
+- **Internal resolution 480 × 270**, scaled up by whole numbers. Coarse enough to keep the pixel look and keep
+  the art affordable; 800 × 600 was considered and set aside because it needs far more detailed art.
+- **Plain JavaScript.** If it ever gets slow, in this order: typed arrays for grids, lighting in a WebGL shader,
+  simulation and pathfinding in a Web Worker, and only then WebAssembly.
+- **Art:** rock, light, darkness, particles and the cave itself are procedural (code is good at those).
+  Characters and detailed objects could come from an image generator, run through a cleanup step:
+  snap to the pixel grid, reduce to one shared palette, and ask for flat, evenly lit sprites so the game's
+  own light does the shading. Few animation frames; prefer squash, bob and shift over hand-drawn cycles.
+- **Working cheaply:** small diffs in this repo rather than long chats, a fresh session per feature,
+  and a smaller or local model for routine changes.
+
+## What exists now
+
+- **Map:** 56 × 56 tiles, cellular automaton (46 % rock, five smoothing passes, only the largest cavern kept),
+  one or two ponds, stalagmites and glowing fungus near the walls. Isometric tiles of 24 × 12 pixels.
+  Walls behind the floor stand tall; walls that would hide floor are cut down to rubble.
+- **Rendering:** terrain and objects are drawn once into a large static buffer (`Uint32Array`) by painter's
+  order, with a depth buffer for raised things. Each frame copies the visible part, multiplies it by a light
+  map quantised into dithered steps, then draws glowing things (fungus, eyes, flames, embers) and people on
+  top, depth-tested so tents and walls hide what stands behind them. 30 fps, paused in hidden tabs.
+- **Light:** every fire lights the area around it with an inverse-fourth falloff over about 4.5 tiles, with a
+  slight flicker. `lightAt(i, j)` gives the same falloff in tile coordinates for game rules.
+- **Tools:** Fire (1), Tent (2), Remove (3), New cave. A tent covers 3 × 2 tiles and needs open floor under all
+  of them and enough light at its centre. The hovered footprint is outlined in turquoise (valid) or red.
+- **Grass:** grows on lit floor through four stages over about two minutes, dies in the dark or under a tent
+  within about half a minute. Only tiles whose stage changes are repainted, on bare floor only.
+- **People:** each lit tent sends out a person every 8–16 seconds, up to three. They wander to open, lit spots
+  near their tent along straight lines, pause, move on, and walk home and go inside when it gets dark.
+- **Watchers:** red eyes in the dark that vanish once light reaches their tile.
+- Camera: drag with the mouse, or arrow keys / WASD.
+
+## Known limitations
+
+- Light ignores walls: a fire lights the far side of a rock, and grass grows there.
+- People only walk in straight lines; if a wall is in the way, they choose another spot.
+- Nothing threatens anyone yet; the watchers only watch.
+
+## Ideas for next steps
+
+- Shadows: light blocked by rock (per-tile visibility from each fire), so the dark behind a rock becomes a mechanic.
+- Pathfinding (A*, or shared flow fields like "everyone to the nearest light").
+- Fuel: fires burn down and need feeding; the light radius shrinks when they starve.
+- Light sources with character: torches (cheap, burn out), glowworm colonies (living, need feeding),
+  crystals that redirect light, shafts from the surface that move with the time of day.
+- Creatures that treat light differently: most flee it, some are drawn to it, some eat lamps.
+- Plants with different needs: grain in strong light, fungus in the half-dark, some only in total darkness.
+- Keep it calm to look at: few things on screen at once.

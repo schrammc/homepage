@@ -35,5 +35,6 @@ jobs:
           reverse: true
           ignoreFile: '.lftp_ignore'
           # --delete removes remote files that are no longer in the build,
-          # replacing the separate wipe step so the site is never left empty
-          options: '--verbose --delete'
+          # replacing the separate wipe step so the site is never left empty.
+          # CLAUDE.md files are notes for working on the code, not part of the site.
+          options: '--verbose --delete --exclude-glob CLAUDE.md --exclude-glob */CLAUDE.md'
