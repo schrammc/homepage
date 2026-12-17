@@ -7,6 +7,7 @@
 
 import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, hash, keyOf, tileOf, walkable } from './world.js?v=ASSET_VERSION';
 import { lightAt, lit, fireStrength } from './light.js?v=ASSET_VERSION';
+import { findPath, waypoints } from './paths.js?v=ASSET_VERSION';
 
 export const STEP = 100;               // milliseconds: ten steps a second
 const GRASS_EVERY = 10;                // steps: grass grows once a second
@@ -92,11 +93,65 @@ function doorOf(anchor) {
   return candidates.find(([a, b]) => walkable(a, b)) ?? null;
 }
 
-function clearPath(i0, j0, i1, j1) {
-  const steps = Math.ceil(Math.hypot(i1 - i0, j1 - j0) * 3);
-  for (let k = 1; k <= steps; k++) {
-    if (!walkable(Math.floor(i0 + (i1 - i0) * k / steps), Math.floor(j0 + (j1 - j0) * k / steps))) return false;
+// Set someone on the way to the nearest tile where isGoal holds, ending at `end` if given (a point in
+// the goal tile) or else in the middle of it. Returns false, and changes nothing, if there is no way.
+function walkTo(person, isGoal, towardI, towardJ, end) {
+  const tiles = findPath(Math.floor(person.i), Math.floor(person.j), isGoal, towardI, towardJ);
+  if (!tiles) return false;
+  const [goalI, goalJ] = tiles.length ? tiles[tiles.length - 1] : [Math.floor(person.i), Math.floor(person.j)];
+  person.path = waypoints(person.i, person.j, tiles);
+  const last = end ?? { i: goalI + 0.5, j: goalJ + 0.5 };
+  if (person.path.length) person.path[person.path.length - 1] = last; else person.path.push(last);
+  return true;
+}
+
+function goHome(person) {
+  const door = doorOf(person.tent);
+  if (!door) return false;
+  // Rather a straight line home than standing outside in the dark
+  if (!walkTo(person, (i, j) => i === door[0] && j === door[1], door[0], door[1])) person.path = [{ i: door[0] + 0.5, j: door[1] + 0.5 }];
+  person.task = 'home';
+  person.wait = 0;
+  return true;
+}
+
+// Move along the path. Returns true once the end is reached.
+function walkAlong(person, distance) {
+  while (person.path.length) {
+    const target = person.path[0];
+    const di = target.i - person.i, dj = target.j - person.j, left = Math.hypot(di, dj);
+    if (left > distance) { person.i += di / left * distance; person.j += dj / left * distance; return false; }
+    person.i = target.i; person.j = target.j;
+    distance -= left;
+    person.path.shift();
   }
+  return true;
+}
+
+function pathLength(person) {
+  let length = 0, from = person;
+  for (const point of person.path) { length += Math.hypot(point.i - from.i, point.j - from.j); from = point; }
+  return length;
+}
+
+// Something to do: for now, wander to a lit, open spot near the tent, at most a short walk away
+function chooseTask(person) {
+  const [ti, tj] = tileOf(person.tent);
+  for (let tries = 0; tries < 8; tries++) {
+    const i = Math.floor(ti + 1 - 4 + world.random() * 9), j = Math.floor(tj + 0.5 - 4 + world.random() * 9);
+    if (!walkable(i, j) || lightAt(i, j) < 0.3) continue;
+    const end = { i: i + 0.2 + world.random() * 0.6, j: j + 0.2 + world.random() * 0.6 };
+    if (walkTo(person, (a, b) => a === i && b === j, i, j, end) && pathLength(person) <= 8) { person.task = 'wander'; return; }
+    person.path = [];
+  }
+  person.wait = 1500;
+}
+
+// Arrived where the task led. Returns whether the person stays outside.
+function arrive(person) {
+  if (person.task === 'home') return false;  // inside the tent again
+  person.task = null;
+  person.wait = 1500 + world.random() * 4500;
   return true;
 }
 
@@ -114,40 +169,17 @@ function updatePeople(delta) {
     if (!door) continue;
     world.people.push({
       tent: key, i: door[0] + 0.5, j: door[1] + 0.5, fromI: door[0] + 0.5, fromJ: door[1] + 0.5,
-      target: null, wait: 800 + world.random() * 1500,
+      path: [], task: null, wait: 800 + world.random() * 1500,
       hair: pick(hairColors), skin: pick(skinColors), shirt: pick(shirtColors),
     });
   }
   world.people = world.people.filter(person => {
     if (world.objects.get(person.tent)?.type !== 'tent') return false;  // the tent is gone, and its people with it
-    const [ti, tj] = tileOf(person.tent);
     // In the dark, head home and go inside
-    if (lightAt(person.i - 0.5, person.j - 0.5) < 0.2 && !person.goingHome) {
-      const door = doorOf(person.tent);
-      if (!door) return false;
-      person.target = { i: door[0] + 0.5, j: door[1] + 0.5 }; person.goingHome = true; person.wait = 0;
-    }
+    if (person.task !== 'home' && lightAt(person.i - 0.5, person.j - 0.5) < 0.2 && !goHome(person)) return false;
     if (person.wait > 0) { person.wait -= delta; return true; }
-    if (!person.target) {
-      // Wander to a lit, open spot near the tent
-      for (let tries = 0; tries < 8; tries++) {
-        const i = Math.floor(ti + 1 - 4 + world.random() * 9), j = Math.floor(tj + 0.5 - 4 + world.random() * 9);
-        if (!walkable(i, j) || lightAt(i, j) < 0.3 || !clearPath(person.i, person.j, i + 0.5, j + 0.5)) continue;
-        person.target = { i: i + 0.2 + world.random() * 0.6, j: j + 0.2 + world.random() * 0.6 };
-        break;
-      }
-      if (!person.target) person.wait = 1500;
-      return true;
-    }
-    const di = person.target.i - person.i, dj = person.target.j - person.j, distance = Math.hypot(di, dj);
-    const step = WALKING_SPEED * delta;
-    if (distance <= step) {
-      person.i = person.target.i; person.j = person.target.j; person.target = null;
-      if (person.goingHome) return false;  // inside the tent again
-      person.wait = 1500 + world.random() * 4500;
-    } else {
-      person.i += di / distance * step; person.j += dj / distance * step;
-    }
+    if (person.path.length) return walkAlong(person, WALKING_SPEED * delta) ? arrive(person) : true;
+    chooseTask(person);
     return true;
   });
 }

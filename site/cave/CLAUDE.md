@@ -8,7 +8,8 @@ This file and `tools/` are excluded from the deploy.
 - `index.html`, `style.css` – the page.
 - `world.js` – the cave and all game state, in one `world` object: generation, tiles, objects, occupancy.
 - `light.js` – the light field, for the rules (`lightAt`, whether a tent's spot is lit) and for the picture.
-- `simulation.js` – what happens on its own: grass, people.
+- `simulation.js` – what happens on its own: fires burning, grass, mushrooms, people.
+- `paths.js` – finding the way: A* on the tile grid, straightened into waypoints.
 - `render.js` – all drawing: the static buffer, the light pass, sprites, camera.
 - `main.js` – the entry point: tools, input, the main loop.
 - `tools/check.js` – snapshot and performance checks, see below.
@@ -58,7 +59,7 @@ needs a third kind of action (clicking to harvest, steering a soldier, selling b
 ## Plan
 
 1. ~~Fuel on fires~~ (done).
-2. Pathfinding (A*), because the mushroom beds are at the walls.
+2. ~~Pathfinding~~ (done).
 3. Permanent residents: each tent has up to three fixed people with their own look and a role (default: worker),
    who go inside and come out again as the same person.
 4. Worker jobs: harvest ripe stalks, carry them, feed the fires near the tent; carrying visible on the sprite.
@@ -114,7 +115,9 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   (`green`, `stalks` from 0 to 1, 1 is ripe), ready for harvesting. No grass grows on a mushroom bed, and the
   stalks are a cooler green than grass, which the warm light turns olive, so they stand out.
 - **People:** each lit tent sends out a person every 8–16 seconds, up to three. They wander to open, lit spots
-  near their tent along straight lines, pause, move on, and walk home and go inside when it gets dark.
+  near their tent (at most 8 tiles' walk), pause, move on, and walk home and go inside when it gets dark.
+- **Paths:** A* over walkable tiles in eight directions, never diagonally between two walls; the tile path is
+  then straightened wherever the straight line is clear. People follow it as a list of waypoints.
 - **Watchers:** red eyes in the dark that vanish once light reaches their tile.
 - Camera: drag with the mouse, or arrow keys / WASD.
 - The seed is in the address (`/cave/?seed=424242`), so a cave can be reloaded or shared.
@@ -134,7 +137,6 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 ## Known limitations
 
 - Light ignores walls: a fire lights the far side of a rock, and grass grows there.
-- People only walk in straight lines; if a wall is in the way, they choose another spot.
 - Nothing threatens anyone yet; the watchers only watch.
 
 ## Ideas for next steps

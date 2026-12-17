@@ -456,7 +456,7 @@ function drawPerson(person, i, j, now) {
   const shadeByLight = shadedByLight(lightAt(i - 0.5, j - 0.5));
   const palette = { h: shadeByLight(colorOf(person.hair)), s: shadeByLight(colorOf(person.skin)), c: shadeByLight(colorOf(person.shirt)), p: shadeByLight(trousers), b: shadeByLight(boots) };
   const depth = depthOf(Math.floor(i), Math.floor(j)) + 1;
-  const step = person.target && !reducedMotion ? Math.floor(now / 180) % 2 : 0;
+  const step = person.path.length && !reducedMotion ? Math.floor(now / 180) % 2 : 0;
   const rows = [...personRows, ...walkingLegs[step]];
   put(sx - 1, sy, [0, 0, 0], 0.35, depth); put(sx, sy, [0, 0, 0], 0.35, depth); put(sx + 1, sy, [0, 0, 0], 0.35, depth);
   rows.forEach((row, r) => {
