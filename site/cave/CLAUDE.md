@@ -8,7 +8,7 @@ This file and `tools/` are excluded from the deploy.
 - `index.html`, `style.css` – the page.
 - `world.js` – the cave and all game state, in one `world` object: generation, tiles, objects, occupancy.
 - `light.js` – the light field, for the rules (`lightAt`, whether a tent's spot is lit) and for the picture.
-- `simulation.js` – what happens on its own: fires burning, grass, mushrooms, people.
+- `simulation.js` – what happens on its own: fires burning, grass, mushrooms, crops, eating, people.
 - `paths.js` – finding the way: A* on the tile grid, straightened into waypoints.
 - `render.js` – all drawing: the static buffer, the light pass, sprites, camera.
 - `main.js` – the entry point: tools, input, the main loop.
@@ -37,8 +37,8 @@ itself that way. Light is not atmosphere here, it's the main mechanic.
 their own, inside that frame. Every new feature is checked against this: is it infrastructure or a role? If it
 needs a third kind of action (clicking to harvest, steering a soldier, selling by hand), it doesn't fit.
 
-- **Infrastructure** is everything built or taken away: fires (light is what you build), tents, woodpiles, later
-  guard posts, trading posts. Building costs stalks and is only possible in the light. Removing a fire is a decision too.
+- **Infrastructure** is everything built or taken away: fires (light is what you build), tents, woodpiles, fields,
+  larders, later guard posts, trading posts. Building costs stalks and is only possible in the light. Removing a fire is a decision too.
 - **Roles:** people start as workers and harvest (stalks now, food later). The player can give them other roles
   (soldier, trader, …). Soldiers and traders don't get commands either: you assign them and build the frame they
   act in, such as a guard post at the dark edge or a trading post.
@@ -59,6 +59,10 @@ needs a third kind of action (clicking to harvest, steering a soldier, selling b
   light several beds, and a fire without a bed has to be fed from elsewhere. A fire that has gone out can be
   fed again from within a neighbouring fire's light, so a network of fires holds itself up and a lone outpost
   can die.
+- **Food:** every tent eats a potato a minute from a larder within its range; potatoes grow on fields in the light.
+  A field gives 4 potatoes every two minutes or so (about 1.6 a minute with the walking), so one lit field feeds
+  one tent with some to spare. A tent without food for three minutes is abandoned for good. Light feeds the crops
+  as well as the people, so a fire that goes out now also starves the tents around it.
 - **Pause and speed controls** fit a game that is mostly watched; the fixed simulation step makes them cheap.
 
 ## Plan
@@ -125,7 +129,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   is read within that tile: read as if everything lay flat, a wall's face would take the light of the ground
   behind it, which is where its shadow falls.
 - **HUD:** drawn into the canvas, in pixels twice the cave's (`UI`), so the whole tab is the game. Along the
-  bottom the stalk stock and a button for each thing to build, Fire (1), Tent (2), Woodpile (3), Remove (4), with
+  bottom the stalk and food stock and a button for each thing to build, Fire (1), Tent (2), Woodpile (3), Field (4),
+  Larder (5), Remove (6), with
   icon, key and cost (green, red when the stock is short), then Inspect (Q). Inspect is the default and comes back
   with Q or Esc, or by choosing the active tool again (click or key). Above the panel a line of hints, wrapped to
   its width; New cave sits top left. Text is in a 3 × 5 pixel font of capitals (`GLYPHS`, lowercase is shown
@@ -136,11 +141,11 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   least 0.2 (`BUILD_NEEDS_LIGHT`, as much as people need to work). A fire's light reaches that far about 6.4 tiles
   out, so new fires push the light outward instead of landing in the dark. A tent covers 3 × 2 tiles and needs more light at its centre (0.45,
   about 4.7 tiles from a fire). A woodpile covers 2 × 2; removing it loses what it holds.
-- **Costs:** a fire costs 2 stalks, a tent 4, a woodpile nothing (`COSTS`). They are taken at once from the
+- **Costs:** a fire costs 2 stalks, a tent 4, a field 2, a woodpile and a larder nothing (`COSTS`). They are taken at once from the
   woodpiles, nearest to the build first; all piles together are the stock, shown in the HUD. Removing gives
   nothing back. A new fire still starts full.
-- **Starting base:** one fire in open ground near the middle, a tent in its light and a woodpile with 7 stalks
-  (half full) within the tent's range, each placed where the most tiles around it stay open and about three tiles
+- **Starting base:** one fire in open ground near the middle, a tent in its light, a woodpile with 7 stalks
+  (half full) and a full larder (15 potatoes, a quarter of an hour of food; no field) within the tent's range, each placed where the most tiles around it stay open and about three tiles
   from the fire, never right next to a mushroom bed (a bed at a wall may have only one open side). The start
   ignores how many beds it lights, so how hard a cave starts varies a lot: see the balance check below.
 - **Placing:** the hovered footprint is outlined and shaded in turquoise (valid) or red: the shade is every other
@@ -148,7 +153,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - **Inspect:** hovering a fire shows a fuel bar above it, turquoise while the fire has full reach, amber while its
   light shrinks, red when little is left (the same thresholds as the three flame sizes). Hovering a tent outlines
   it and draws a line around the tiles within its working range (`inWorkRange`, the rule the workers use).
-  Hovering a woodpile shows a green bar for how full it is.
+  Hovering a woodpile or a larder shows a bar for how full it is, a field how far its crop has grown, a hungry tent
+  a red bar for the time left before its people leave. The hint line describes whatever is hovered, in words.
 - **Fuel:** a fire burns from full to out in 4 minutes (`FIRE_BURNS_SECONDS`). Its light keeps full reach while it
   has more than half its fuel, then shrinks steadily (`fireStrength`); the flame comes in three sizes. A fire
   that is out leaves coals and no light, and stays in place so it can be fed again.
@@ -175,6 +181,23 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   75 % and no ripe bed is in reach, a worker fetches up to 4 stalks (`FETCH_AT_ONCE`) from the pile. Workers use
   a pile whose centre is within the tent's range and that has a lit tile beside it. The pile is part of the
   static buffer, which is rebuilt when its contents change (`world.staticChanged`).
+- **Fields:** 2 × 2 tiles of dug soil in furrows, with a `crop` (only `potato` so far, see `CROPS`, so other crops
+  can follow). A worker plants a bare field (2.5 s) once it is lit for growing (0.35, as grass); seed potatoes come
+  from the last harvest, so replanting is free. The crop grows over 120 s in the light, holds in the half-light,
+  and withers back over 30 s in the dark; once gone the field is bare again. Drawn per frame on top of the soil,
+  in four sizes: sprouts, small and full bushes, and the full bush in flower when ripe. A ripe field is dug up
+  (2.5 s) into a sack of 4 potatoes, carried over the shoulder to a larder.
+- **Larders:** 2 × 2, hold 15 potatoes (`LARDER_HOLDS`), heaped 3 × 3, 2 × 2 and 2 so the fill shows. Workers
+  bring potatoes there; tents eat from them.
+- **Eating:** each tent eats one potato every minute (`EAT_EVERY`) from the nearest larder whose centre is within
+  its range, without anyone walking there. Finding none, it is hungry and tries every step; after three minutes
+  (`STARVES_AFTER`) it is abandoned: its people go inside, nobody comes out again, and the tent is drawn faded
+  to dusty gray. It stays until removed. Tents eat in the dark as well.
+- **Work order, with food:** deliver what you carry (stalks to a fire or woodpile, potatoes to a larder); harvest
+  stalks if a fire near the tent is below 90 %; fetch from a woodpile if a fire is below 75 % and nothing is ripe;
+  dig up a ripe field if a larder has room; plant a bare field; harvest stalks for a woodpile with room; wander.
+  Light first, then food, then the stock of stalks. A field, like a woodpile, is only worked by people whose
+  tent's range covers its centre and who can stand on a lit tile beside it.
 - **Ghosts:** whatever part of a person, tent, fire pit or woodpile is covered by a wall or by another object in
   front is drawn as a gray fill with a white outline, so nothing built or working disappears behind rock. Objects
   record their depth per pixel when the static layer is built (`objectDepth`); a pixel is hidden where the depth
@@ -199,15 +222,21 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   at its own size (700 × 425 in the check's 1400 × 850 window) after each step. The same code always gives the same pixels.
 - `node site/cave/tools/check.js compare <dirA> <dirB>` counts differing pixels. A refactor that should change
   nothing must come out identical: take snapshots before and after.
-- `node site/cave/tools/check.js balance [minutes] [seed ...]` runs the simulation alone in Node (no browser, no
+- `node site/cave/tools/check.js balance [field] [minutes] [seed ...]` runs the simulation alone in Node (no browser, no
   frames: ten caves × 30 minutes in about 1.5 s) from each cave's starting base, with nothing built, and reports
   the beds in reach and their yield, the fire's fuel, the stock, and where the stalks went (`world.tally`:
-  harvested, burned, wasted by overfilling, stored, fetched, carried inside).
+  harvested, burned, wasted by overfilling, stored, fetched, carried inside), and the food: potatoes dug and eaten,
+  and when the tent was abandoned. With `field`, the check first adds one field where the light is best within
+  the tent's range, without closing a passage (a lit-tile count from beside the tent may only drop by the field).
   First result (10 seeds, 30 minutes, 10 % per stalk): caves whose base lights 2–3 beds (4–9 stalks a minute)
   keep the fire between 0.7 and 1.0 and end with 4–15 stalks; one bed of 1.6–1.9 a minute dies after 9–12
   minutes, a bed of 2.9 holds; 3 of 10 bases light no bed and die after about 6 minutes. Where there is a
   surplus, 30–40 % of the harvest is wasted overfilling fires, and stored and fetched are about equal: workers
   carry the same stalks in and out of the pile.
+  With food (10 seeds, 30 minutes): left alone, every tent is abandoned after 19 minutes (15 potatoes, then
+  three hungry minutes). With one field, tents whose fire lasts are fed (24–36 potatoes dug, 30 eaten); where the
+  fire dies, the crop withers with it and the tent is abandoned after 23–27 minutes. The first check placed the
+  field in the brightest spot and so sealed off a woodpile and a bed beside the fire: placement matters.
 - `node site/cave/tools/check.js performance` measures render time with one fire and with a fire on every fourth
   tile (placed directly, as the build tools only work in the light), and checks that there is exactly one
   animation loop after hiding and showing the tab.
@@ -221,7 +250,9 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - Overfilling: whole bundles go into a fire even when only part fits, and a fetch takes 4 stalks whatever the
   fire needs; 30–40 % of a surplus is lost that way (see the balance check).
 - People still vanish when they go inside, and stalks they carry go with them (plan step 3).
-- A woodpile in a one-tile passage blocks it: workers can't get past, and beds behind it can't be harvested.
+- People carrying potatoes with no larder in range that has room keep carrying them and wander.
+- Tents eat without anyone carrying food to them, and a dark, empty tent eats as much as a busy one.
+- A woodpile (or a field, or a larder) in a one-tile passage blocks it: workers can't get past, and beds behind it can't be harvested.
   Nothing warns about that yet.
 - Walls are only cut down when they stand directly in front of floor; taller ones further forward still hide
   floor, which the ghosts work around. Mushrooms, flames and watchers behind walls stay hidden (a hidden fire

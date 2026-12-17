@@ -4,9 +4,10 @@
 //   node site/cave/tools/check.js compare <dirA> <dirB> count differing pixels between two runs
 //   node site/cave/tools/check.js performance           render cost with one fire and with many,
 //                                                       and the number of animation loops
-//   node site/cave/tools/check.js balance [minutes] [seed ...]
-//                                                       fast-forward the starting base, left alone,
-//                                                       and report where the stalks went
+//   node site/cave/tools/check.js balance [field] [minutes] [seed ...]
+//                                                       fast-forward the starting base, left alone
+//                                                       (or with one field added), and report where
+//                                                       the stalks and the potatoes went
 //
 // This folder is excluded from the deploy (see .github/workflows/deploy.yml).
 //
@@ -116,7 +117,7 @@ async function snapshots(directory) {
   await take('3-after-40s');
 
   // Remove the first fire, let the dark come back, and pan the camera with the keyboard
-  await page.keyboard.press('4');
+  await page.keyboard.press('6');
   await page.mouse.click(middle[0], middle[1]);
   await page.keyboard.down('ArrowLeft');
   await page.clock.runFor(400);
@@ -214,23 +215,70 @@ async function measurePerformance() {
 // The simulation alone, in Node: no browser, no frames, so half an hour of game time takes a second or two.
 // Every cave starts with its base (fire, tent, half-full woodpile) and nobody builds anything.
 const BALANCE_SEEDS = [424242, 99, 7, 1, 2, 3, 4, 5, 6, 8];
-async function balance(minutes, seeds) {
+async function balance(withField, minutes, seeds) {
   const { pathToFileURL } = require('url');
   // With the same ?v suffix as the modules use among themselves, so each is loaded once
   const load = name => import(`${pathToFileURL(path.join(SITE, 'cave', name)).href}?v=ASSET_VERSION`);
-  const { world, generate, fires, stock, keyOf } = await load('world.js');
-  const { step, buildStartingBase, bedYield, inWorkRange, FUEL_PER_STALK } = await load('simulation.js');
+  const { world, generate, fires, stock, food, keyOf, roomFor, rebuildOccupancy, newField, FIELD_SIZE } = await load('world.js');
+  const { step, buildStartingBase, bedYield, inWorkRange, fieldLight, FUEL_PER_STALK } = await load('simulation.js');
+  // How many lit, walkable tiles can be reached from (i, j): a field that lowers it by more than its own
+  // tiles has closed a passage
+  const { lightAt } = await load('light.js');
+  const reachable = (fromI, fromJ) => {
+    const seen = new Set([keyOf(fromI, fromJ)]), stack = [[fromI, fromJ]];
+    while (stack.length) {
+      const [i, j] = stack.pop();
+      for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const ni = i + a, nj = j + b, key = keyOf(ni, nj);
+        if (seen.has(key)) continue;
+        if (ni < 0 || nj < 0 || ni > 55 || nj > 55) continue;
+        if (!(world.tiles[ni][nj] === 0 && !world.spires.has(key) && !world.occupied.has(key) && lightAt(ni, nj) >= 0.2)) continue;
+        seen.add(key); stack.push([ni, nj]);
+      }
+    }
+    return seen.size;
+  };
+  // One field where the light is best, within the tent's range and closing no passage, as a player might
+  // place it first
+  const addField = tentKey => {
+    // Counted from a tile beside the tent, where its people come out (not from the fire, which isn't walkable
+    // and would join both sides of a passage it stands in)
+    const [ti, tj] = [Math.floor(tentKey / 56), tentKey % 56];
+    let startI, startJ;
+    for (let i = ti - 1; i <= ti + 3 && startI === undefined; i++) for (let j = tj - 1; j <= tj + 2; j++) {
+      const key = keyOf(i, j);
+      if (world.tiles[i][j] === 0 && !world.spires.has(key) && !world.occupied.has(key)) { startI = i; startJ = j; break; }
+    }
+    const before = reachable(startI, startJ);
+    let best = null, bestLight = 0.35;
+    for (let i = 1; i < 55; i++) for (let j = 1; j < 55; j++) {
+      const target = { i, j, length: FIELD_SIZE, depth: FIELD_SIZE };
+      if (!roomFor(target) || !inWorkRange(tentKey, i + 0.5, j + 0.5)) continue;
+      const light = fieldLight(i, j);
+      if (light <= bestLight) continue;
+      const key = keyOf(i, j);
+      world.objects.set(key, newField()); rebuildOccupancy();
+      const closesPassage = reachable(startI, startJ) < before - FIELD_SIZE * FIELD_SIZE;
+      world.objects.delete(key); rebuildOccupancy();
+      if (!closesPassage) { bestLight = light; best = target; }
+    }
+    if (best) { world.objects.set(keyOf(best.i, best.j), newField()); rebuildOccupancy(); }
+    return Boolean(best);
+  };
   const burnsPerMinute = 60 / (240 * FUEL_PER_STALK);
-  console.log(`${minutes} minutes of game time per cave, nothing built. A fire burns ${burnsPerMinute.toFixed(1)} stalks a minute.`);
+  console.log(`${minutes} minutes of game time per cave, ${withField ? 'one field added at the start' : 'nothing built'}. A fire burns ${burnsPerMinute.toFixed(1)} stalks a minute.`);
   console.log('Beds: lit beds in the tent\'s range after one minute, and what they give together in stalks a minute.');
   console.log('Fuel: lowest, average and last; then every five minutes. Stalks: totals over the whole run.\n');
+  console.log('Food: potatoes in the larders at the start and end, dug, eaten, and when the tent was abandoned.\n');
   console.log('seed      beds  stalks/min   fuel low  avg  end   every 5 min                      stock      harvested burned wasted stored fetched inside');
   const started = Date.now();
   for (const seed of seeds) {
     const [fireI, fireJ] = generate(seed);
     buildStartingBase(fireI, fireJ);
     const tentKey = [...world.objects].find(([, object]) => object.type === 'tent')?.[0];
-    const startStock = stock();
+    const fieldAdded = withField && tentKey !== undefined && addField(tentKey);
+    const startStock = stock(), startFood = food();
+    let abandonedAt = null;
     let lowest = 1, total = 0, beds = [], outAt = null;
     const everyFive = [];
     const steps = minutes * 600;
@@ -239,6 +287,7 @@ async function balance(minutes, seeds) {
       const fuel = fires()[0].fuel;
       lowest = Math.min(lowest, fuel); total += fuel;
       if (fuel === 0 && outAt === null) outAt = k / 600;
+      if (abandonedAt === null && world.objects.get(tentKey)?.abandoned) abandonedAt = k / 600;
       if (k === 600) beds = world.fungus.filter(patch => patch.green === 1 && tentKey !== undefined && inWorkRange(tentKey, patch.i, patch.j));
       if (k % 3000 === 0) everyFive.push(fuel.toFixed(2).slice(1));
     }
@@ -253,6 +302,9 @@ async function balance(minutes, seeds) {
       String(tally.stored).padStart(7), String(tally.fetched).padStart(8), String(tally.carriedInside).padStart(7),
       outAt === null ? '' : `  out after ${outAt.toFixed(1)} min`,
     ].join(' '));
+    console.log(' '.repeat(10) + `food ${startFood} → ${food()}, dug ${tally.dug}, eaten ${tally.eaten}`
+      + (withField && !fieldAdded ? ', no lit spot for a field' : '')
+      + (abandonedAt === null ? '' : `, tent abandoned after ${abandonedAt.toFixed(1)} min`));
   }
   console.log(`\n${seeds.length} caves in ${((Date.now() - started) / 1000).toFixed(1)} s`);
 }
@@ -261,5 +313,8 @@ const [command, ...rest] = process.argv.slice(2);
 if (command === 'snapshots' && rest[0]) snapshots(rest[0]);
 else if (command === 'compare' && rest.length === 2) compare(rest[0], rest[1]);
 else if (command === 'performance') measurePerformance();
-else if (command === 'balance') balance(Number(rest[0]) || 30, rest.length > 1 ? rest.slice(1).map(Number) : BALANCE_SEEDS);
-else { console.error('Usage: node site/cave/tools/check.js snapshots <dir> | compare <dirA> <dirB> | performance | balance [minutes] [seed ...]'); process.exitCode = 2; }
+else if (command === 'balance') {
+  const withField = rest[0] === 'field', numbers = rest.slice(withField ? 1 : 0).map(Number);
+  balance(withField, numbers[0] || 30, numbers.length > 1 ? numbers.slice(1) : BALANCE_SEEDS);
+}
+else { console.error('Usage: node site/cave/tools/check.js snapshots <dir> | compare <dirA> <dirB> | performance | balance [field] [minutes] [seed ...]'); process.exitCode = 2; }

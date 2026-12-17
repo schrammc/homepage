@@ -98,6 +98,40 @@ const icons = {
     ],
     colors: { G: '#5aaa5e', g: '#2f6a3c', B: '#f2ecc8', p: '#33291f' },
   },
+  field: {
+    rows: [
+      '............',
+      '............',
+      '..G...G...G.',
+      '.GgG.GgG.GgG',
+      '..g...g...g.',
+      'rrrrrrrrrrrr',
+      'ffffffffffff',
+      '.G...G...G..',
+      'GgG.GgG.GgG.',
+      '.g...g...g..',
+      'rrrrrrrrrrrr',
+      'ffffffffffff',
+    ],
+    colors: { G: '#6a9a3e', g: '#3f6a2c', r: '#4a3829', f: '#2a1f17' },
+  },
+  larder: {
+    rows: [
+      '............',
+      '............',
+      '.....ll.....',
+      '....lLLd....',
+      '...ldd.ll...',
+      '..lLLdlLLd..',
+      '..ldd.ldd...',
+      '.lLLdlLLdll.',
+      '.lddlldd.LLd',
+      'pppppppppppp',
+      'p..........p',
+      '............',
+    ],
+    colors: { l: '#8a7456', L: '#c4ad88', d: '#5e4a34', p: '#4a2e1c' },
+  },
   remove: {
     rows: [
       '............',
@@ -150,7 +184,7 @@ const rgb = value => [parseInt(value.slice(1, 3), 16), parseInt(value.slice(3, 5
 const UI = 2;  // game pixels per HUD pixel
 const colors = {
   panel: rgb('#14131a'), edge: rgb('#34323d'), button: rgb('#1b1a22'), buttonEdge: rgb('#2a2832'), hovered: rgb('#4c4957'),
-  chosen: rgb('#5cc8cc'), text: rgb('#c9c6cf'), dim: rgb('#7b7886'), stalks: rgb('#5aaa5e'), short: rgb('#d8432f'),
+  chosen: rgb('#5cc8cc'), text: rgb('#c9c6cf'), dim: rgb('#7b7886'), stalks: rgb('#5aaa5e'), potatoes: rgb('#c4ad88'), short: rgb('#d8432f'),
   shadow: rgb('#0c0b10'),
 };
 const iconColors = Object.fromEntries(Object.entries(icons).map(([name, icon]) =>
@@ -212,9 +246,10 @@ function wrap(sentence, limit) {
 
 export const TOOLS = [
   { tool: 'fire', label: 'Fire', key: '1' }, { tool: 'tent', label: 'Tent', key: '2' },
-  { tool: 'pile', label: 'Woodpile', key: '3' }, { tool: 'remove', label: 'Remove', key: '4' },
+  { tool: 'pile', label: 'Woodpile', key: '3' }, { tool: 'field', label: 'Field', key: '4' },
+  { tool: 'larder', label: 'Larder', key: '5' }, { tool: 'remove', label: 'Remove', key: '6' },
 ];
-const BUTTON = { w: 38 * UI, h: 28 * UI }, GAP = 3 * UI, PAD = 3 * UI, STOCK_W = 30 * UI;
+const BUTTON = { w: 36 * UI, h: 28 * UI }, GAP = 2 * UI, PAD = 3 * UI, STOCK_W = 56 * UI;
 const INSPECT_W = (textWidth('Q') + textWidth('Inspect') + 14) * UI;
 
 // Every place on the HUD that answers a click, plus the panel itself, in game pixels
@@ -243,7 +278,7 @@ export function hudAt(x, y, viewWidth, viewHeight) {
   return inside(panel, x, y) ? { panel: true } : null;
 }
 
-// Draws the HUD into the frame. `state`: { tool, stock, costs, hint, hovered (what hudAt gave, or null) }
+// Draws the HUD into the frame. `state`: { tool, stock, food, costs, hint, hovered (what hudAt gave, or null) }
 export function drawHud(frame, viewWidth, viewHeight, state) {
   out = frame; width = viewWidth; height = viewHeight;
   const { panel, buttons, newCave } = layout(width, height);
@@ -267,6 +302,8 @@ export function drawHud(frame, viewWidth, viewHeight, state) {
   const stockX = panel.x + PAD + 4 * UI;
   text('Stalks', stockX, panel.y + PAD + 5 * UI, colors.dim);
   text(String(state.stock), stockX, panel.y + PAD + 13 * UI, colors.stalks, 2);
+  text('Food', stockX + 31 * UI, panel.y + PAD + 5 * UI, colors.dim);
+  text(String(state.food), stockX + 31 * UI, panel.y + PAD + 13 * UI, state.food ? colors.potatoes : colors.short, 2);
 
   for (const button of buttons) {
     const chosen = button.tool === state.tool;

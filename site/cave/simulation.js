@@ -1,12 +1,12 @@
-// What happens on its own: fires burn down, grass and mushrooms grow in the light, and people
-// come out of lit tents, harvest ripe stalks to feed the fires near their tent, wander in the
-// light and go home when it gets dark.
+// What happens on its own: fires burn down, grass, mushrooms and crops grow in the light, tents eat
+// from the larders, and people come out of lit tents, harvest ripe stalks to feed the fires near their
+// tent, plant and dig up the fields, wander in the light and go home when it gets dark.
 //
 // The simulation advances in fixed steps of STEP milliseconds, whatever the display's
 // frame rate, so rules and their numbers behave the same on every machine and a game
 // can be paused, sped up or replayed. The renderer interpolates between steps.
 
-import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, hash, keyOf, tileOf, walkable, roomFor, rebuildOccupancy, newPile, fires } from './world.js?v=ASSET_VERSION';
+import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, LARDER_SIZE, LARDER_HOLDS, CROPS, hash, keyOf, tileOf, walkable, roomFor, rebuildOccupancy, newPile, newLarder, newTent, fires } from './world.js?v=ASSET_VERSION';
 import { lightAt, lit, litToBuild, fireStrength } from './light.js?v=ASSET_VERSION';
 import { findPath, waypoints } from './paths.js?v=ASSET_VERSION';
 
@@ -19,6 +19,8 @@ export function step() {
   burnFires(STEP / 1000);
   updatePeople(STEP);
   updateMushrooms(STEP / 1000);
+  updateFields(STEP / 1000);
+  feedTents();
   return Math.round(world.time / STEP) % GRASS_EVERY === 0 ? growGrass(STEP * GRASS_EVERY / 1000) : [];
 }
 
@@ -80,6 +82,73 @@ function updateMushrooms(seconds) {
       patch.green = Math.min(1, patch.green + seconds / TURNING_SECONDS);
       // Stalks only start once the patch has turned, each patch at its own pace
       if (patch.green === 1) patch.stalks = Math.min(1, patch.stalks + paceOf(patch) * seconds / STALKS_GROW_SECONDS);
+    }
+  }
+}
+
+// ---------- Fields: a planted crop grows in the light and withers in the dark ----------
+
+// The same thresholds as grass and mushrooms. A crop left in the dark withers back over half a minute, and
+// once it is gone the field is bare again and has to be replanted.
+const CROP_WITHERS_SECONDS = 30;
+
+// The light on a field: the mean of its tiles
+export function fieldLight(i, j) {
+  let light = 0;
+  for (let a = 0; a < FIELD_SIZE; a++) for (let b = 0; b < FIELD_SIZE; b++) light += lightAt(i + a, j + b);
+  return light / (FIELD_SIZE * FIELD_SIZE);
+}
+
+function updateFields(seconds) {
+  for (const [key, field] of world.objects) {
+    if (field.type !== 'field' || !field.planted) continue;
+    const light = fieldLight(...tileOf(key));
+    if (light >= GRASS_GROWS_ABOVE) field.growth = Math.min(1, field.growth + seconds / CROPS[field.crop].growSeconds);
+    else if (light < GRASS_DIES_BELOW) {
+      field.growth -= seconds / CROP_WITHERS_SECONDS;
+      if (field.growth <= 0) { field.planted = false; field.growth = 0; }
+    }
+  }
+}
+
+// ---------- Eating: every tent eats a potato a minute from a larder near it ----------
+
+export const EAT_EVERY = 60000;      // milliseconds between meals
+// How long a tent goes on without food before its people give up and leave for good: long enough to see it
+// coming and build a field, as trouble should build slowly
+export const STARVES_AFTER = 180000;
+
+// The nearest larder within the tent's range that has a potato, or null
+function larderFor(tentKey) {
+  const [ti, tj] = tileOf(tentKey);
+  let best = null, bestDistance = Infinity;
+  for (const [key, object] of world.objects) {
+    if (object.type !== 'larder' || object.potatoes === 0) continue;
+    const [i, j] = tileOf(key), ci = i + LARDER_SIZE / 2 - 0.5, cj = j + LARDER_SIZE / 2 - 0.5;
+    const distance = Math.hypot(ci - ti, cj - tj);
+    if (inWorkRange(tentKey, ci, cj) && distance < bestDistance) { best = object; bestDistance = distance; }
+  }
+  return best;
+}
+
+function feedTents() {
+  for (const [key, tent] of world.objects) {
+    if (tent.type !== 'tent' || tent.abandoned || world.time < tent.nextMeal) continue;
+    const larder = larderFor(key);
+    if (larder) {
+      larder.potatoes--;
+      world.tally.eaten++;
+      tent.nextMeal = world.time + EAT_EVERY;
+      tent.hungrySince = null;
+      world.staticChanged = true;  // the larder is drawn into the static layer
+      continue;
+    }
+    // Hungry: try again every step, and give up after a while
+    tent.hungrySince ??= world.time;
+    if (world.time - tent.hungrySince >= STARVES_AFTER) {
+      tent.abandoned = true;
+      world.tally.abandoned++;
+      world.staticChanged = true;  // an abandoned tent is drawn faded
     }
   }
 }
@@ -155,7 +224,7 @@ const FIRE_WANTS_FUEL_BELOW = 0.9;
 // to a woodpile, and only below it are stalks fetched back from one
 const WELL_FED = 0.75;
 const FETCH_AT_ONCE = 4;          // stalks taken from a woodpile in one go
-const HARVEST_MILLISECONDS = 1500, FEED_MILLISECONDS = 800, PILE_MILLISECONDS = 800;
+const HARVEST_MILLISECONDS = 1500, FEED_MILLISECONDS = 800, PILE_MILLISECONDS = 800, FIELD_MILLISECONDS = 2500;
 const LIGHT_TO_WORK_IN = 0.2;     // the same as the light below which people go home
 
 // Whether the tile (i, j) is within the working range of the tent anchored at tentKey.
@@ -177,17 +246,18 @@ function allFiresWellFed(person) {
   return fires().every(fire => !nearTent(person, fire.i, fire.j) || fire.fuel >= WELL_FED);
 }
 
-// The woodpiles near the tent for which `wanted` holds: { key, i, j, pile }
-function pilesNear(person, wanted) {
+// The woodpiles (or larders, or fields: any 2 x 2 `type`) near the tent for which `wanted` holds: { key, i, j, pile }
+function pilesNear(person, wanted, type = 'pile') {
   const found = [];
   for (const [key, object] of world.objects) {
-    if (object.type !== 'pile' || !wanted(object)) continue;
+    if (object.type !== type || !wanted(object)) continue;
     const [i, j] = tileOf(key);
     // measured from the middle of the pile
     if (nearTent(person, i + PILE_SIZE / 2 - 0.5, j + PILE_SIZE / 2 - 0.5)) found.push({ key, i, j, pile: object });
   }
   return found;
 }
+const larderHasRoom = larder => larder.potatoes < LARDER_HOLDS;
 
 // A lit tile next to any of these footprints ({ i, j } with a size), for walking to
 function besideAny(places, size) {
@@ -206,6 +276,12 @@ const placeAtPathEnd = (person, places, size) => {
 // fed, otherwise to the hungriest fire that can be reached in the light. A fire that is out can be fed too,
 // from the light of another one: a network of fires holds itself up.
 function deliver(person) {
+  if (person.load === 'potatoes') {
+    const larders = pilesNear(person, larderHasRoom, 'larder');
+    if (!larders.length || !walkTo(person, besideAny(larders, LARDER_SIZE))) return false;
+    person.task = 'store'; person.pile = placeAtPathEnd(person, larders, LARDER_SIZE).key;
+    return true;
+  }
   if (allFiresWellFed(person)) {
     const piles = pilesNear(person, pile => pile.stalks < PILE_HOLDS);
     if (piles.length && walkTo(person, besideAny(piles, PILE_SIZE))) {
@@ -219,10 +295,10 @@ function deliver(person) {
   return false;
 }
 
-// Go to the nearest ripe, lit bed near the tent that nobody else is already on the way to: when a fire
-// near the tent wants fuel, or a woodpile there has room
-function harvest(person) {
-  const needed = firesToFeed(person).some(fire => fire.fuel < FIRE_WANTS_FUEL_BELOW) || pilesNear(person, pile => pile.stalks < PILE_HOLDS).length;
+// Go to the nearest ripe, lit bed near the tent that nobody else is already on the way to: for the fires
+// when one near the tent wants fuel, otherwise for a woodpile there with room
+function harvest(person, forFires) {
+  const needed = forFires ? firesToFeed(person).some(fire => fire.fuel < FIRE_WANTS_FUEL_BELOW) : pilesNear(person, pile => pile.stalks < PILE_HOLDS).length;
   if (!needed) return false;
   const taken = new Set(world.people.filter(other => other.task === 'harvest' || other.task === 'harvesting').map(other => other.patch));
   const ripe = new Map();
@@ -245,13 +321,37 @@ function fetchFromPile(person) {
   return true;
 }
 
+// The fields someone is already on the way to or working on, to plant or to dig
+const fieldsTaken = () => new Set(world.people.filter(other => other.field !== undefined && other.field !== null).map(other => other.field));
+
+// A ripe field near the tent, when a larder there has room: dig up the crop and bring it in
+function dig(person) {
+  if (!pilesNear(person, larderHasRoom, 'larder').length) return false;
+  return goToField(person, field => field.planted && field.growth === 1, 'dig');
+}
+
+// A bare field near the tent, in light enough for a crop to grow: plant it. The seed potatoes come from
+// the last harvest, so planting costs nothing.
+function plant(person) {
+  return goToField(person, (field, i, j) => !field.planted && fieldLight(i, j) >= GRASS_GROWS_ABOVE, 'plant');
+}
+
+function goToField(person, wanted, task) {
+  const taken = fieldsTaken();
+  const fields = pilesNear(person, field => true, 'field').filter(({ key, i, j, pile }) => !taken.has(key) && wanted(pile, i, j));
+  if (!fields.length || !walkTo(person, besideAny(fields, FIELD_SIZE))) return false;
+  person.task = task; person.field = placeAtPathEnd(person, fields, FIELD_SIZE).key;
+  return true;
+}
+
 // The tasks in which someone stands and works for a moment, then finishWork does the work
-export const WORKING = new Set(['harvesting', 'feeding', 'storing', 'fetching']);
+export const WORKING = new Set(['harvesting', 'feeding', 'storing', 'fetching', 'digging', 'planting']);
 
 // Arrived and done waiting: the work itself
 function finishWork(person) {
   if (person.task === 'harvesting' && person.patch.stalks === 1) {
     person.carrying = person.patch.dots.length;
+    person.load = 'stalks';
     person.patch.stalks = 0;
     world.tally.harvested += person.carrying;
   }
@@ -266,24 +366,41 @@ function finishWork(person) {
       world.changes++;  // the light grows again
     }
   }
+  const field = world.objects.get(person.field);
+  if (field?.type === 'field' && person.task === 'digging' && field.planted && field.growth === 1) {
+    person.carrying = CROPS[field.crop].harvest;
+    person.load = 'potatoes';
+    field.planted = false; field.growth = 0;
+    world.tally.dug += person.carrying;
+  }
+  if (field?.type === 'field' && person.task === 'planting' && !field.planted) { field.planted = true; field.growth = 0; }
   const pile = world.objects.get(person.pile);
+  if (pile?.type === 'larder' && person.task === 'storing') {
+    const moved = Math.min(person.carrying, LARDER_HOLDS - pile.potatoes);
+    pile.potatoes += moved;
+    person.carrying -= moved;
+    world.staticChanged = true;
+  }
   if (pile?.type === 'pile' && (person.task === 'storing' || person.task === 'fetching')) {
     // What doesn't fit stays in the arms, for the next delivery
     const moved = person.task === 'storing' ? Math.min(person.carrying, PILE_HOLDS - pile.stalks) : -Math.min(pile.stalks, FETCH_AT_ONCE);
     pile.stalks += moved;
     person.carrying -= moved;
     if (moved > 0) world.tally.stored += moved; else world.tally.fetched -= moved;
+    if (person.carrying) person.load = 'stalks';
     world.staticChanged = true;  // the pile is drawn into the static layer
   }
-  person.task = null; person.patch = null; person.fire = null; person.pile = null;
+  if (!person.carrying) person.load = null;
+  person.task = null; person.patch = null; person.fire = null; person.pile = null; person.field = null;
 }
 
-// Something to do, in this order: deliver what you carry, harvest if a fire or a woodpile needs it,
-// fetch from a woodpile if a fire needs it and nothing is ripe, or else wander to a lit, open spot
-// near the tent, at most a short walk away
+// Something to do, in this order: deliver what you carry; harvest stalks if a fire needs them; fetch from a
+// woodpile if a fire needs stalks and nothing is ripe; dig up a ripe field; plant a bare one; harvest stalks
+// for a woodpile with room; or else wander to a lit, open spot near the tent, at most a short walk away.
+// The fires come first, as without light nothing else works; then food; the woodpile last.
 function chooseTask(person) {
   if (person.carrying && deliver(person)) return;
-  if (!person.carrying && (harvest(person) || fetchFromPile(person))) return;
+  if (!person.carrying && (harvest(person, true) || fetchFromPile(person) || dig(person) || plant(person) || harvest(person, false))) return;
   const [ti, tj] = tileOf(person.tent);
   for (let tries = 0; tries < 8; tries++) {
     const i = Math.floor(ti + 1 - 4 + world.random() * 9), j = Math.floor(tj + 0.5 - 4 + world.random() * 9);
@@ -302,6 +419,8 @@ function arrive(person) {
   if (person.task === 'feed') { person.task = 'feeding'; person.wait = FEED_MILLISECONDS; return true; }
   if (person.task === 'store') { person.task = 'storing'; person.wait = PILE_MILLISECONDS; return true; }
   if (person.task === 'fetch') { person.task = 'fetching'; person.wait = PILE_MILLISECONDS; return true; }
+  if (person.task === 'dig') { person.task = 'digging'; person.wait = FIELD_MILLISECONDS; return true; }
+  if (person.task === 'plant') { person.task = 'planting'; person.wait = FIELD_MILLISECONDS; return true; }
   person.task = null;
   person.wait = 1500 + world.random() * 4500;
   return true;
@@ -315,19 +434,22 @@ function updatePeople(delta) {
     if (object.type !== 'tent') continue;
     const [i, j] = tileOf(key);
     const tent = { i, j, length: TENT_LENGTH, depth: TENT_DEPTH };
-    if (world.time < object.nextSpawn || world.people.filter(person => person.tent === key).length >= PEOPLE_PER_TENT || !lit(tent)) continue;
+    if (object.abandoned || world.time < object.nextSpawn || world.people.filter(person => person.tent === key).length >= PEOPLE_PER_TENT || !lit(tent)) continue;
     object.nextSpawn = world.time + 8000 + world.random() * 8000;
     const door = doorOf(key);
     if (!door) continue;
     world.people.push({
       tent: key, i: door[0] + 0.5, j: door[1] + 0.5, fromI: door[0] + 0.5, fromJ: door[1] + 0.5,
-      path: [], task: null, wait: 800 + world.random() * 1500, carrying: 0,
+      path: [], task: null, wait: 800 + world.random() * 1500, carrying: 0, load: null, field: null,
       hair: pick(hairColors), skin: pick(skinColors), shirt: pick(shirtColors),
     });
   }
   const before = world.people;
   world.people = before.filter(person => {
-    if (world.objects.get(person.tent)?.type !== 'tent') return false;  // the tent is gone, and its people with it
+    const tent = world.objects.get(person.tent);
+    if (tent?.type !== 'tent') return false;  // the tent is gone, and its people with it
+    // Their tent is abandoned: everyone goes in and nobody comes out again
+    if (tent.abandoned && person.task !== 'home' && !goHome(person)) return false;
     // In the dark, head home and go inside
     if (person.task !== 'home' && lightAt(Math.floor(person.i), Math.floor(person.j)) < LIGHT_TO_WORK_IN && !goHome(person)) return false;
     if (person.wait > 0) {
@@ -341,14 +463,14 @@ function updatePeople(delta) {
   });
   // Whoever went inside took what they carried with them (until residents stay, plan step 3)
   if (world.people.length < before.length) {
-    for (const person of before) if (!world.people.includes(person)) world.tally.carriedInside += person.carrying;
+    for (const person of before) if (!world.people.includes(person) && person.load === 'stalks') world.tally.carriedInside += person.carrying;
   }
 }
 
 // ---------- The start ----------
 
-// The starting base: the fire generate() placed, a tent in its light and a half-full woodpile, everything
-// else has to be paid for. Each goes where the most tiles around it stay open, so the base doesn't close a
+// The starting base: the fire generate() placed, a tent in its light, a half-full woodpile and a full larder
+// (food for a quarter of an hour, time enough to build a field), everything else has to be paid for. Each goes where the most tiles around it stay open, so the base doesn't close a
 // passage, and about three tiles from the fire.
 export function buildStartingBase(fireI, fireJ) {
   const openAround = target => {
@@ -380,11 +502,17 @@ export function buildStartingBase(fireI, fireJ) {
   const tent = place(TENT_LENGTH, TENT_DEPTH, lit);
   if (!tent) return;
   const tentKey = keyOf(tent.i, tent.j);
-  world.objects.set(tentKey, { type: 'tent', variant: Math.floor(hash(tent.i, tent.j, world.seed) * 4), nextSpawn: world.time + 1500 });
+  world.objects.set(tentKey, newTent(Math.floor(hash(tent.i, tent.j, world.seed) * 4), world.time + 1500));
   rebuildOccupancy();
-  const pile = place(PILE_SIZE, PILE_SIZE, target => inWorkRange(tentKey, target.i + 0.5, target.j + 0.5));
+  const inRange = target => inWorkRange(tentKey, target.i + 0.5, target.j + 0.5);
+  const pile = place(PILE_SIZE, PILE_SIZE, inRange);
   if (pile) {
     world.objects.set(keyOf(pile.i, pile.j), { ...newPile(), stalks: Math.floor(PILE_HOLDS / 2) });
+    rebuildOccupancy();
+  }
+  const larder = place(LARDER_SIZE, LARDER_SIZE, inRange);
+  if (larder) {
+    world.objects.set(keyOf(larder.i, larder.j), { ...newLarder(), potatoes: LARDER_HOLDS });
     rebuildOccupancy();
   }
 }

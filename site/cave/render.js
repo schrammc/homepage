@@ -4,7 +4,7 @@
 // changes), then every frame the visible part is copied out, multiplied by a dithered light
 // map, and the glowing things (flames, embers, fungus, eyes) and people are added on top.
 
-import { world, MAP, WALL, WATER, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, PILE_HOLDS, hash, keyOf, tileOf, footprint, fires } from './world.js?v=ASSET_VERSION';
+import { world, MAP, WALL, WATER, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, LARDER_SIZE, hash, keyOf, tileOf, footprint, fires } from './world.js?v=ASSET_VERSION';
 import { WORKING } from './simulation.js?v=ASSET_VERSION';
 import { lightAt, updateFrameLight, frameLight, fireStrength, SAMPLES, MARGIN, GRID } from './light.js?v=ASSET_VERSION';
 
@@ -179,9 +179,11 @@ function drawSpire(i, j) {
   polygon([[x, y], [x + width, y], [x, y - height]], spireDark);
 }
 
-// A ridge tent over 3 x 2 tiles: the ridge runs along i, the entrance faces +i
-function drawTent(i, j, variant) {
-  const color = canvasColors[variant % canvasColors.length];
+// A ridge tent over 3 x 2 tiles: the ridge runs along i, the entrance faces +i. An abandoned one is faded
+// to a dusty gray, so a tent that starved stands out among the others.
+const dust = rgb('#8a8590');
+function drawTent(i, j, variant, abandoned) {
+  const color = abandoned ? mix(canvasColors[variant % canvasColors.length], dust, 0.75) : canvasColors[variant % canvasColors.length];
   const ti = i + 0.15, tj = j + 0.2, length = TENT_LENGTH - 0.3, depth = TENT_DEPTH - 0.4, ridge = 24;
   const middle = tj + depth / 2;
   polygon([iso(ti, tj), iso(ti + length, tj), iso(ti + length, middle, ridge), iso(ti, middle, ridge)], shade(color, 0.8));
@@ -226,6 +228,74 @@ function drawPile(i, j, stalks) {
     }
   }
   post(PILE_INNER, PILE_INNER);
+}
+
+// A field: dark, dug soil in furrows along i. The crop on it is drawn each frame (drawCrop), as it grows.
+const soil = rgb('#3a2b20'), furrow = rgb('#2a1f17'), ridgeOfSoil = rgb('#4a3829');
+const FIELD_EDGE = 0.1, FURROWS = 5;
+function drawField(i, j) {
+  const fi = i + FIELD_EDGE, fj = j + FIELD_EDGE, inner = FIELD_SIZE - 2 * FIELD_EDGE;
+  polygon([iso(fi, fj), iso(fi + inner, fj), iso(fi + inner, fj + inner), iso(fi, fj + inner)], soil);
+  for (let k = 0; k < FURROWS; k++) {
+    const b = fj + (k + 0.5) * inner / FURROWS;
+    const [x0, y0] = iso(fi + 0.05, b), [x1, y1] = iso(fi + inner - 0.05, b);
+    const steps = Math.round(Math.abs(x1 - x0));
+    for (let t = 0; t <= steps; t++) {
+      const x = x0 + (x1 - x0) * t / steps, y = y0 + (y1 - y0) * t / steps;
+      dot(x, y, ridgeOfSoil); dot(x, y + 1, furrow);
+    }
+  }
+}
+
+// Where the plants stand on a field: on every other furrow, three to a row
+const cropSpots = [1, 3].flatMap(k => [0.25, 0.5, 0.75].map(along => [FIELD_EDGE + along * (FIELD_SIZE - 2 * FIELD_EDGE), FIELD_EDGE + (k + 0.5) * (FIELD_SIZE - 2 * FIELD_EDGE) / FURROWS]))
+  .concat([[FIELD_EDGE + 0.375 * (FIELD_SIZE - 2 * FIELD_EDGE), FIELD_EDGE + 4.5 * (FIELD_SIZE - 2 * FIELD_EDGE) / FURROWS], [FIELD_EDGE + 0.625 * (FIELD_SIZE - 2 * FIELD_EDGE), FIELD_EDGE + 4.5 * (FIELD_SIZE - 2 * FIELD_EDGE) / FURROWS]]);
+// A potato plant in four sizes, bottom row on the ground: a sprout, a small and a full bush, and the full
+// bush in flower once the crop is ripe
+const cropRows = [
+  ['.G.', '.g.'],
+  ['.G.', 'GgG', '.g.'],
+  ['.GG.', 'GgGG', 'gGgG', '.gg.'],
+  ['.f.f', 'fGGf', 'GgGG', 'gGgG', '.gg.'],
+];
+const cropColors = { G: rgb('#6a9a3e'), g: rgb('#3f6a2c'), f: rgb('#ece0f2') };
+
+function drawCrop(i, j, field, camX, camY) {
+  if (!field.planted) return;
+  const rows = cropRows[field.growth === 1 ? 3 : Math.min(2, Math.floor(field.growth * 3))];
+  for (const [a, b] of cropSpots) {
+    const [x, y] = iso(i + a, j + b);
+    const sx = Math.round(x - camX), sy = Math.round(y - camY);
+    if (sx < -4 || sy < -8 || sx > VIEW_W + 4 || sy > VIEW_H + 4) continue;
+    const shadeOf = shadedByLight(lightAt(i + a, j + b)), depth = depthOf(Math.floor(i + a), Math.floor(j + b));
+    rows.forEach((row, r) => {
+      for (let c = 0; c < row.length; c++) if (row[c] !== '.') put(sx - 1 + c, sy - rows.length + r + 1, shadeOf(cropColors[row[c]]), 1, depth);
+    });
+  }
+}
+
+// A larder: a bed of planks with a post at each corner and the potatoes heaped on it, 3 x 3, then 2 x 2,
+// then two on top, so how full it is shows at a glance
+const larderGround = rgb('#3d2c1e'), potatoLight = rgb('#a89c88'), potatoDark = rgb('#645a4a');
+const LARDER_EDGE = 0.15, LARDER_INNER = LARDER_SIZE - 2 * LARDER_EDGE, POTATO_SPACING = 0.36, POTATO_HEIGHT = 3;
+const potatoSlots = [
+  ...[-1, 0, 1].flatMap(a => [-1, 0, 1].map(b => [a, b, 0])),
+  ...[-0.5, 0.5].flatMap(a => [-0.5, 0.5].map(b => [a, b, 1])),
+  [-0.25, 0, 2], [0.25, 0, 2],
+];
+function drawLarder(i, j, potatoes) {
+  const bi = i + LARDER_EDGE, bj = j + LARDER_EDGE, middle = LARDER_INNER / 2;
+  polygon([iso(bi, bj), iso(bi + LARDER_INNER, bj), iso(bi + LARDER_INNER, bj + LARDER_INNER), iso(bi, bj + LARDER_INNER)], larderGround);
+  const post = (a, b) => { const [x, y] = iso(bi + a, bj + b); for (let h = 0; h < 5; h++) dot(x, y - h, h === 4 ? log : logDark); };
+  post(0, 0); post(LARDER_INNER, 0); post(0, LARDER_INNER);
+  // Back to front within each layer, bottom layer first
+  const shown = potatoSlots.slice(0, potatoes).sort((p, q) => p[2] - q[2] || (p[0] + p[1]) - (q[0] + q[1]));
+  for (const [a, b, layer] of shown) {
+    const [x, y] = iso(bi + middle + a * POTATO_SPACING, bj + middle + b * POTATO_SPACING, layer * POTATO_HEIGHT + 1);
+    dot(x - 1, y, potatoDark); dot(x, y, potatoDark); dot(x + 1, y, potatoDark);
+    dot(x - 1, y - 1, potatoLight); dot(x, y - 1, potatoLight); dot(x + 1, y - 1, potatoDark);
+  }
+  post(LARDER_INNER, LARDER_INNER);
 }
 
 function drawFirePit(i, j) {
@@ -273,10 +343,14 @@ export function buildStatic() {
       if (anchor === undefined) continue;
       const object = objects.get(anchor), [ai, aj] = tileOf(anchor);
       drawingObject = true;
-      if (object.type === 'tent') drawTent(ai, aj, object.variant);
+      if (object.type === 'tent') drawTent(ai, aj, object.variant, object.abandoned);
       if (object.type === 'fire') drawFirePit(ai, aj);
       if (object.type === 'pile') drawPile(ai, aj, object.stalks);
+      if (object.type === 'larder') drawLarder(ai, aj, object.potatoes);
       drawingObject = false;
+      // A field lies flat: no ghost, nothing hides behind it. Its depth is 1 rather than 0 so that grass
+      // repainted around it (which only touches depth 0, bare floor) leaves it alone.
+      if (object.type === 'field') { drawingDepth = 1; drawField(ai, aj); }
     }
   }
 }
@@ -471,6 +545,9 @@ export function render(now, overlay, between, drawOver) {
     });
   }
 
+  // Crops on the fields
+  for (const [key, object] of world.objects) if (object.type === 'field') drawCrop(...tileOf(key), object, camX, camY);
+
   // Watchers: eyes in the dark, gone as soon as light reaches them
   for (const watcher of world.watchers) {
     if (world.occupied.has(keyOf(watcher.i, watcher.j)) || lightAt(watcher.i, watcher.j) > 0.12) continue;
@@ -587,10 +664,12 @@ function drawBar(centre, top, share, color) {
   }
 }
 
-// The same kind of bar above a woodpile, in stalk green: how full it is
-function drawStockBar({ i, j, stalks }) {
+// The same kind of bar above a 2 x 2 object: how full a woodpile (stalk green) or a larder (potato brown)
+// is, or how far a field has grown
+const barColors = { stalks: stalkColors[2], potatoes: potatoLight, crop: rgb('#6a9a3e'), hunger: invalidColor };
+function drawStockBar({ i, j, share, kind, above = 18 }) {
   const [x, y] = iso(i + PILE_SIZE / 2, j + PILE_SIZE / 2);
-  drawBar(Math.round(x - camera.x), Math.round(y - camera.y) - 18, stalks / PILE_HOLDS, stalkColors[2]);
+  drawBar(Math.round(x - camera.x), Math.round(y - camera.y) - above, share, barColors[kind]);
 }
 
 // A fire's flame shrinks with its fuel, so the player can read how much is left at a glance.
@@ -630,6 +709,9 @@ const walkingLegs = [['p.p', 'b.b'], ['.p.', '.b.']];
 const trousers = rgb('#2e3644'), boots = rgb('#1f1f24');
 const bundle = [[2, -2, stalkColors[0]], [2, -3, stalkColors[1]], [2, -4, stalkColors[1]], [2, -5, stalkColors[2]], [2, -6, ripeBud],
   [3, -4, stalkColors[1]], [3, -5, stalkColors[1]], [3, -6, stalkColors[2]], [3, -7, ripeBud]];
+// A sack of potatoes over the shoulder
+const sackLight = rgb('#b08a5a'), sackDark = rgb('#7a5a38');
+const sack = [[2, -2, sackDark], [3, -2, sackDark], [2, -3, sackLight], [3, -3, sackDark], [2, -4, sackLight], [3, -4, sackLight], [2, -5, sackDark]];
 const colorCache = new Map();
 const colorOf = value => { if (!colorCache.has(value)) colorCache.set(value, rgb(value)); return colorCache.get(value); };
 
@@ -654,8 +736,8 @@ function drawPerson(person, i, j, now) {
   rows.forEach((row, r) => {
     for (let c = 0; c < 3; c++) if (row[c] !== '.') draw(sx - 1 + c, sy - rows.length + r + (r < 5 ? working : 0), palette[row[c]]);
   });
-  // A bundle of stalks over the shoulder, bud up
+  // A bundle of stalks over the shoulder, bud up, or a sack of potatoes
   if (person.carrying) {
-    for (const [dx, dy, color] of bundle) draw(sx + dx, sy + dy + working, shadeByLight(color));
+    for (const [dx, dy, color] of person.load === 'potatoes' ? sack : bundle) draw(sx + dx, sy + dy + working, shadeByLight(color));
   }
 }

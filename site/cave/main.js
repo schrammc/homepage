@@ -6,9 +6,9 @@
 // world.js, the light in light.js, grass and people in simulation.js, and all drawing
 // in render.js.
 
-import { world, MAP, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, stock, pay } from './world.js?v=ASSET_VERSION';
+import { world, MAP, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, LARDER_SIZE, LARDER_HOLDS, COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newLarder, newTent, stock, food, pay } from './world.js?v=ASSET_VERSION';
 import { lit, litToBuild } from './light.js?v=ASSET_VERSION';
-import { STEP, step, inWorkRange, buildStartingBase } from './simulation.js?v=ASSET_VERSION';
+import { STEP, step, inWorkRange, buildStartingBase, fieldLight, STARVES_AFTER } from './simulation.js?v=ASSET_VERSION';
 import { useStickCursor, drawHud, hudAt } from './hud.js?v=ASSET_VERSION';
 import { camera, attach, buildStatic, repaintTiles, render, clampCamera, centerOn, fitToWindow, tileAt, viewAt, VIEW_W, VIEW_H } from './render.js?v=ASSET_VERSION';
 
@@ -21,7 +21,7 @@ useStickCursor();
 let tool = 'inspect', hover = null, dragging = false;
 // What the pointer is over on the HUD (as hudAt gives it), and the line of hints above it
 let hudHover = null;
-let hint = 'Hover a fire, a tent or a woodpile to inspect it. Pick something to build below, Q to inspect again. Drag or use the arrow keys to look around.';
+let hint = 'Hover anything built to inspect it. Pick something to build below, Q to inspect again. Drag or use the arrow keys to look around.';
 
 
 // What a click on the hovered tile would affect: a tent is centred on the cursor,
@@ -29,6 +29,8 @@ let hint = 'Hover a fire, a tent or a woodpile to inspect it. Pick something to 
 function targetOf(tile) {
   if (tool === 'tent') return { i: tile.i - 1, j: tile.j, length: TENT_LENGTH, depth: TENT_DEPTH };
   if (tool === 'pile') return { i: tile.i, j: tile.j, length: PILE_SIZE, depth: PILE_SIZE };
+  if (tool === 'field') return { i: tile.i, j: tile.j, length: FIELD_SIZE, depth: FIELD_SIZE };
+  if (tool === 'larder') return { i: tile.i, j: tile.j, length: LARDER_SIZE, depth: LARDER_SIZE };
   if (tool === 'remove') {
     const anchor = world.occupied.get(keyOf(tile.i, tile.j));
     if (anchor !== undefined) {
@@ -47,11 +49,11 @@ function canPlace(target) {
   return tool === 'tent' ? lit(target) : true;
 }
 
-const NAMES = { fire: 'A fire', tent: 'A tent', pile: 'A woodpile' };
+const NAMES = { fire: 'A fire', tent: 'A tent', pile: 'A woodpile', field: 'A field', larder: 'A larder' };
 const costOf = name => `${NAMES[name]} costs ${COSTS[name] || 'nothing'}${COSTS[name] ? ' stalks' : ''}`;
 
 // Why a build can't go here, for the hint
-const ROOM_NEEDED = { fire: 'a tile', tent: '3 × 2 tiles', pile: '2 × 2 tiles' };
+const ROOM_NEEDED = { fire: 'a tile', tent: '3 × 2 tiles', pile: '2 × 2 tiles', field: '2 × 2 tiles', larder: '2 × 2 tiles' };
 function whyNot(target) {
   if (stock() < COSTS[tool]) return `Not enough stalks. ${costOf(tool)}, and the woodpiles hold ${stock()}.`;
   if (!roomFor(target)) return `Not enough room here. This needs ${ROOM_NEEDED[tool]} of open floor.`;
@@ -68,10 +70,13 @@ function useTool(tile) {
   const key = keyOf(target.i, target.j);
   if (tool !== 'remove' && COSTS[tool]) pay(COSTS[tool], target.i + (target.length - 1) / 2, target.j + (target.depth - 1) / 2);
   if (tool === 'remove') world.objects.delete(target.anchor);
-  else if (tool === 'tent') world.objects.set(key, { type: 'tent', variant: Math.floor(Math.random() * 4), nextSpawn: world.time + 2500 });
+  else if (tool === 'tent') world.objects.set(key, newTent(Math.floor(Math.random() * 4), world.time + 2500));
   else if (tool === 'pile') world.objects.set(key, newPile());
+  else if (tool === 'field') world.objects.set(key, newField());
+  else if (tool === 'larder') world.objects.set(key, newLarder());
   else world.objects.set(key, newFire());
-  hint = 'You can only build in the light. Hover a fire, a tent or a woodpile to inspect it.';
+  hint = tool === 'field' ? 'Workers plant a field near their tent once it is lit well enough to grow, and bring the potatoes to a larder.'
+    : tool === 'larder' ? 'Every tent eats a potato a minute from a larder within its range.' : 'You can only build in the light.';
   rebuildOccupancy();
   buildStatic();
 }
@@ -91,8 +96,34 @@ function overlay() {
   const shown = { footprint: { i, j, length, depth, valid: true } };
   if (object.type === 'fire') shown.fuel = { i, j, fuel: object.fuel };
   if (object.type === 'tent') shown.range = workRangeOf(anchor);
-  if (object.type === 'pile') shown.stock = { i, j, stalks: object.stalks };
+  if (object.type === 'pile') shown.stock = { i, j, share: object.stalks / PILE_HOLDS, kind: 'stalks' };
+  if (object.type === 'larder') shown.stock = { i, j, share: object.potatoes / LARDER_HOLDS, kind: 'potatoes' };
+  if (object.type === 'field' && object.planted) shown.stock = { i, j, share: object.growth, kind: 'crop', above: 12 };
+  // A hungry tent: a red bar for the time it has left before its people leave
+  if (object.type === 'tent' && object.hungrySince !== null && !object.abandoned) {
+    shown.stock = { i: i + 0.5, j, share: 1 - (world.time - object.hungrySince) / STARVES_AFTER, kind: 'hunger', above: 34 };
+  }
+  shown.text = describe(object, i, j);
   return shown;
+}
+
+const minutes = milliseconds => {
+  const seconds = Math.max(0, Math.ceil(milliseconds / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+};
+
+// What hovering an object tells about it, in the hint line
+function describe(object, i, j) {
+  if (object.type === 'fire') return `A fire, ${Math.round(object.fuel * 100)} % fuel.`;
+  if (object.type === 'pile') return `A woodpile with ${object.stalks} of ${PILE_HOLDS} stalks.`;
+  if (object.type === 'larder') return `A larder with ${object.potatoes} of ${LARDER_HOLDS} potatoes.`;
+  if (object.type === 'field') {
+    if (object.planted) return `Potatoes, ${object.growth === 1 ? 'ripe, to be dug up' : `${Math.floor(object.growth * 100)} % grown`}.`;
+    return fieldLight(i, j) >= 0.35 ? 'A bare field, waiting for a worker to plant it.' : 'A bare field, too dark for anything to grow.';
+  }
+  if (object.abandoned) return 'An abandoned tent. Its people went hungry for too long and left.';
+  if (object.hungrySince !== null) return `A hungry tent: no potatoes in a larder within its range. Its people leave in ${minutes(STARVES_AFTER - (world.time - object.hungrySince))}.`;
+  return `A tent. Its people eat again in ${minutes(object.nextMeal - world.time)}, from a larder within its range.`;
 }
 
 // The tiles within a tent's working range, kept until another tent is hovered
@@ -123,7 +154,7 @@ function newCave(caveSeed) {
 function selectTool(name) {
   if (name === tool && name !== 'inspect') name = 'inspect';
   tool = name;
-  if (name === 'inspect') hint = 'Hover a fire, a tent or a woodpile to inspect it.';
+  if (name === 'inspect') hint = 'Hover anything built to inspect it.';
   if (COSTS[name] !== undefined) hint = `${costOf(name)}, taken from the woodpiles. You can only build in the light.`;
 }
 
@@ -133,8 +164,10 @@ function hudUnder(event) {
   return hudAt(x, y, VIEW_W, VIEW_H);
 }
 
+// While inspecting, the hint line tells about the hovered object
+let inspected = null;
 const drawOver = (pixels, width, height) =>
-  drawHud(pixels, width, height, { tool, stock: stock(), costs: COSTS, hint, hovered: dragging ? null : hudHover });
+  drawHud(pixels, width, height, { tool, stock: stock(), food: food(), costs: COSTS, hint: inspected ?? hint, hovered: dragging ? null : hudHover });
 
 // ---------- Input: click to build, drag or arrow keys to look around ----------
 
@@ -173,7 +206,9 @@ addEventListener('keydown', event => {
   if (event.key === '1') selectTool('fire');
   if (event.key === '2') selectTool('tent');
   if (event.key === '3') selectTool('pile');
-  if (event.key === '4') selectTool('remove');
+  if (event.key === '4') selectTool('field');
+  if (event.key === '5') selectTool('larder');
+  if (event.key === '6') selectTool('remove');
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's'].includes(event.key)) {
     keys.add(event.key); event.preventDefault();
   }
@@ -202,7 +237,9 @@ function tick(now) {
   if (sinceDraw >= FRAME) {
     // Keep the remainder, so frames come at 30 a second on average whatever the display's rate
     sinceDraw = Math.min(sinceDraw - FRAME, FRAME);
-    render(now, overlay(), unsimulated / STEP, drawOver);
+    const shown = overlay();
+    inspected = shown?.text ?? null;
+    render(now, shown, unsimulated / STEP, drawOver);
   }
   requestAnimationFrame(tick);
 }

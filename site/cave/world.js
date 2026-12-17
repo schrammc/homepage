@@ -7,6 +7,12 @@ export const WALL = 1, FLOOR = 0, WATER = 2;
 export const TENT_LENGTH = 3, TENT_DEPTH = 2;  // tiles along i and along j
 export const FIRE_BURNS_SECONDS = 240;         // from full to out, unless someone feeds it
 export const PILE_SIZE = 2, PILE_HOLDS = 15;   // a woodpile covers 2 x 2 tiles and holds 15 stalks
+// Fields and larders cover 2 x 2 tiles as well; a larder holds 15 potatoes
+export const FIELD_SIZE = 2, LARDER_SIZE = 2, LARDER_HOLDS = 15;
+
+// What can grow on a field: seconds from planting to ripe in the light, and what one harvest gives.
+// Only potatoes for now; a field is planted with its `crop`, so other crops can follow.
+export const CROPS = { potato: { growSeconds: 120, harvest: 4 } };
 
 export function seededRandom(seed) {
   let state = seed >>> 0;
@@ -47,7 +53,8 @@ export const world = {
   people: [],
   time: 0,          // milliseconds of simulation so far
   // Where the stalks went, for the balance check: harvested, burned in fires, wasted (fed to a fire past full),
-  // stored in and fetched from woodpiles, carried inside a tent by someone going home
+  // stored in and fetched from woodpiles, carried inside a tent by someone going home; and the food:
+  // potatoes dug and eaten, tents abandoned
   tally: null,
   // The simulation's own random numbers, seeded with the cave, so the same cave and the
   // same actions at the same ticks play out the same way
@@ -60,16 +67,29 @@ export const keyOf = (i, j) => i * MAP + j;
 export const newFire = () => ({ type: 'fire', phase: Math.random() * 100, fuel: 1 });
 // An empty woodpile
 export const newPile = () => ({ type: 'pile', stalks: 0 });
+// A field, bare until a worker plants it: `growth` runs from 0 (just planted) to 1 (ripe)
+export const newField = () => ({ type: 'field', crop: 'potato', planted: false, growth: 0, stage: 0 });
+// An empty larder, the food store
+export const newLarder = () => ({ type: 'larder', potatoes: 0 });
+// A tent eats once a minute from a larder near it; `hungrySince` is when it last found none (null while fed)
+export const newTent = (variant, nextSpawn) => ({ type: 'tent', variant, nextSpawn, nextMeal: world.time + 60000, hungrySince: null, abandoned: false });
 export const tileOf = key => [Math.floor(key / MAP), key % MAP];
 
 // What building costs, in stalks taken from the woodpiles. Removing gives nothing back.
-export const COSTS = { fire: 2, tent: 4, pile: 0 };
+export const COSTS = { fire: 2, tent: 4, pile: 0, field: 2, larder: 0 };
 
 // All stalks in all woodpiles: what there is to build with
 export const stock = () => {
   let stalks = 0;
   for (const object of world.objects.values()) if (object.type === 'pile') stalks += object.stalks;
   return stalks;
+};
+
+// All potatoes in all larders
+export const food = () => {
+  let potatoes = 0;
+  for (const object of world.objects.values()) if (object.type === 'larder') potatoes += object.potatoes;
+  return potatoes;
 };
 
 // Take stalks for building at (i, j), from the nearest woodpile first
@@ -84,7 +104,8 @@ export function pay(stalks, i, j) {
   world.staticChanged = true;
 }
 
-export const footprint = object => object.type === 'tent' ? [TENT_LENGTH, TENT_DEPTH] : object.type === 'pile' ? [PILE_SIZE, PILE_SIZE] : [1, 1];
+const SIZES = { tent: [TENT_LENGTH, TENT_DEPTH], pile: [PILE_SIZE, PILE_SIZE], field: [FIELD_SIZE, FIELD_SIZE], larder: [LARDER_SIZE, LARDER_SIZE] };
+export const footprint = object => SIZES[object.type] ?? [1, 1];
 
 // Call after every change to which objects stand where. Also tells the light that it is out of date.
 // (A fire's fuel changes the light without moving anything: that bumps world.changes on its own.)
@@ -124,7 +145,7 @@ export function roomFor(target) {
 export function generate(seed) {
   world.seed = seed;
   world.time = 0;
-  world.tally = { harvested: 0, burned: 0, wasted: 0, stored: 0, fetched: 0, carriedInside: 0 };
+  world.tally = { harvested: 0, burned: 0, wasted: 0, stored: 0, fetched: 0, carriedInside: 0, dug: 0, eaten: 0, abandoned: 0 };
   world.random = seededRandom(seed ^ 0x5EED);
   const random = seededRandom(seed);
   for (let attempt = 0; attempt < 20; attempt++) {
