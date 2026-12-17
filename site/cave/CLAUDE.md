@@ -49,6 +49,19 @@ itself that way. Light is not atmosphere here, it's the main mechanic.
   near their tent along straight lines, pause, move on, and walk home and go inside when it gets dark.
 - **Watchers:** red eyes in the dark that vanish once light reaches their tile.
 - Camera: drag with the mouse, or arrow keys / WASD.
+- The seed is in the address (`/cave/?seed=424242`), so a cave can be reloaded or shared.
+
+## Checking changes
+
+`tools/cave-check.js` (Node and Playwright, outside `site/`, so it isn't deployed):
+
+- `node tools/cave-check.js snapshots <dir>` plays a fixed scenario on seed 424242 (build fires and tents,
+  wait 40 s, remove a fire, pan) on Playwright's fake clock with a seeded `Math.random`, and saves the canvas
+  at 480 × 270 after each step. The same code always gives the same pixels.
+- `node tools/cave-check.js compare <dirA> <dirB>` counts differing pixels. A refactor that should change
+  nothing must come out identical: take snapshots before and after.
+- `node tools/cave-check.js performance` measures render time with one fire and with about fifty, and checks
+  that there is exactly one animation loop after hiding and showing the tab.
 
 ## Known limitations
 

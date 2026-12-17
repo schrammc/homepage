@@ -33,6 +33,7 @@ is exactly one animation loop, including after switching tabs back and forth.
 - `site/css/`, `site/js/` – one stylesheet and script per page or feature, no shared framework.
 - `site/fonts/` – self-hosted fonts (Poppins, Cormorant Garamond). Don't load fonts from Google or other third parties.
 - `site/static/img/` – favicon, icons, the ensō, the Open Graph image.
+- `tools/` – development scripts (checks for the cave), not deployed.
 - `site/.htaccess` – `ErrorDocument 404`, and `Cache-Control: no-cache` for HTML.
 
 ## Conventions

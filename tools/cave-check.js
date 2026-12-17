@@ -1,0 +1,203 @@
+// Checks for the cave prototype (site/cave/), run with Node and Playwright:
+//
+//   node tools/cave-check.js snapshots <dir>       render fixed scenes into <dir>
+//   node tools/cave-check.js compare <dirA> <dirB> count differing pixels between two runs
+//   node tools/cave-check.js performance           render cost with one fire and with many,
+//                                                  and the number of animation loops
+//
+// Snapshots run on Playwright's fake clock with a seeded Math.random, so the same code
+// draws the same pixels every time. A refactor that should change nothing must come
+// out pixel for pixel identical: take snapshots before and after, then compare.
+// They are read from the canvas at its own 480 x 270, not from a scaled screenshot.
+
+const { chromium } = require('playwright');
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const SITE = path.join(__dirname, '..', 'site');
+const SEED = 424242;
+const VIEW_W = 480, VIEW_H = 270;
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.png': 'image/png' };
+
+function serve() {
+  const server = http.createServer((request, response) => {
+    let file = path.join(SITE, decodeURIComponent(new URL(request.url, 'http://localhost').pathname));
+    if (!file.startsWith(SITE)) { response.writeHead(403).end(); return; }
+    if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
+    if (!fs.existsSync(file)) { response.writeHead(404).end(); return; }
+    response.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream' });
+    fs.createReadStream(file).pipe(response);
+  });
+  return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server)));
+}
+
+async function openCave(browser, base, { fakeClock }) {
+  const page = await browser.newPage({ viewport: { width: 1400, height: 850 } });
+  const errors = [];
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  page.on('pageerror', error => errors.push(String(error)));
+  if (fakeClock) {
+    // Frozen from the start, so the clock moves only when runFor says so
+    await page.clock.install({ time: 0 });
+    await page.clock.pauseAt(1000);
+    // The same sequence of "random" numbers on every run
+    await page.addInitScript(() => {
+      let state = 987654321;
+      Math.random = () => {
+        state = (state + 0x6D2B79F5) >>> 0;
+        let t = state;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    });
+  }
+  // Lets the check pretend the tab is hidden, to see that the loop stops and restarts exactly once
+  await page.addInitScript(() => {
+    window.pretendHidden = false;
+    Object.defineProperty(Document.prototype, 'hidden', { get: () => window.pretendHidden });
+  });
+  await page.goto(`${base}/cave/?seed=${SEED}`);
+  const box = await page.locator('canvas.cave').boundingBox();
+  return { page, errors, box };
+}
+
+const canvasPixels = page => page.evaluate(() => {
+  const source = document.querySelector('canvas.cave');
+  const copy = document.createElement('canvas');
+  copy.width = source.width; copy.height = source.height;
+  const context = copy.getContext('2d');
+  context.drawImage(source, 0, 0);
+  return { data: Array.from(context.getImageData(0, 0, copy.width, copy.height).data), png: copy.toDataURL('image/png') };
+});
+
+// Clicks relative to the middle of the canvas, where the first fire stands. Clicks that
+// can't build anything simply do nothing, which is the same on every run.
+const FIRES = [[-150, 60], [150, 60], [0, -120], [-260, -40], [260, -40]];
+const TENTS = [[-60, 0], [90, 30], [-200, 90], [20, -90], [200, -100], [-120, -110]];
+
+async function snapshots(directory) {
+  fs.mkdirSync(directory, { recursive: true });
+  const server = await serve();
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch();
+  const { page, errors, box } = await openCave(browser, base, { fakeClock: true });
+  const middle = [box.x + box.width / 2, box.y + box.height / 2];
+  const scenes = {};
+  async function take(name) {
+    const { data, png } = await canvasPixels(page);
+    const raw = Buffer.from(data);
+    fs.writeFileSync(path.join(directory, `${name}.rgba`), raw);
+    fs.writeFileSync(path.join(directory, `${name}.png`), Buffer.from(png.split(',')[1], 'base64'));
+    scenes[name] = crypto.createHash('sha256').update(raw).digest('hex').slice(0, 16);
+    console.log(`${name.padEnd(16)} ${scenes[name]}`);
+  }
+
+  await page.clock.runFor(500);
+  await take('1-start');
+
+  await page.keyboard.press('1');
+  for (const [dx, dy] of FIRES) await page.mouse.click(middle[0] + dx, middle[1] + dy);
+  await page.keyboard.press('2');
+  for (const [dx, dy] of TENTS) await page.mouse.click(middle[0] + dx, middle[1] + dy);
+  await page.mouse.move(middle[0] + 250, middle[1] - 150);
+  await page.clock.runFor(500);
+  await take('2-built');
+
+  // Long enough for grass to grow and people to come out of their tents
+  await page.clock.runFor(40000);
+  await take('3-after-40s');
+
+  // Remove the first fire, let the dark come back, and pan the camera with the keyboard
+  await page.keyboard.press('3');
+  await page.mouse.click(middle[0], middle[1]);
+  await page.keyboard.down('ArrowLeft');
+  await page.clock.runFor(400);
+  await page.keyboard.up('ArrowLeft');
+  await page.mouse.move(middle[0] - 300, middle[1] + 150);
+  await page.clock.runFor(20000);
+  await take('4-fire-removed');
+
+  fs.writeFileSync(path.join(directory, 'scenes.json'), JSON.stringify(scenes, null, 2));
+  await browser.close();
+  server.close();
+  if (errors.length) { console.error('Errors on the page:\n' + errors.join('\n')); process.exitCode = 1; }
+}
+
+function compare(first, second) {
+  let different = false;
+  for (const file of fs.readdirSync(first).filter(name => name.endsWith('.rgba')).sort()) {
+    const a = fs.readFileSync(path.join(first, file)), b = fs.readFileSync(path.join(second, file));
+    let pixels = 0;
+    for (let index = 0; index < a.length; index += 4) {
+      if (a[index] !== b[index] || a[index + 1] !== b[index + 1] || a[index + 2] !== b[index + 2]) pixels++;
+    }
+    if (pixels) different = true;
+    console.log(`${file.replace('.rgba', '').padEnd(16)} ${pixels ? `${pixels} of ${VIEW_W * VIEW_H} pixels differ` : 'identical'}`);
+  }
+  process.exitCode = different ? 1 : 0;
+}
+
+async function measurePerformance() {
+  const server = await serve();
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch();
+  const { page, errors, box } = await openCave(browser, base, { fakeClock: false });
+  // Time from the start of each animation frame to the moment the picture is handed to the canvas
+  await page.evaluate(() => {
+    window.renderTimes = []; window.frameCallbacks = 0;
+    const request = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = callback => request(time => { window.frameCallbacks++; window.frameStart = performance.now(); callback(time); });
+    const put = CanvasRenderingContext2D.prototype.putImageData;
+    CanvasRenderingContext2D.prototype.putImageData = function (...args) {
+      window.renderTimes.push(performance.now() - window.frameStart);
+      return put.apply(this, args);
+    };
+  });
+  async function measure(label) {
+    await page.evaluate(() => { window.renderTimes = []; });
+    await page.waitForTimeout(2000);
+    const times = (await page.evaluate(() => window.renderTimes)).sort((a, b) => a - b);
+    const median = times[times.length >> 1], slow = times[Math.floor(times.length * 0.95)];
+    console.log(`${label.padEnd(12)} ${(times.length / 2).toFixed(0).padStart(3)} frames/s, render median ${median.toFixed(1)} ms, 95th percentile ${slow.toFixed(1)} ms`);
+  }
+  await page.waitForTimeout(500);
+  await measure('1 fire');
+  await page.keyboard.press('1');
+  for (let x = 40; x < box.width; x += 70) for (let y = 30; y < box.height; y += 50) await page.mouse.click(box.x + x, box.y + y);
+  await page.mouse.move(0, 0);
+  await measure('many fires');
+
+  // Hide and show the tab a few times: there must still be exactly one loop afterwards
+  for (let round = 0; round < 3; round++) {
+    await page.evaluate(() => { window.pretendHidden = true; document.dispatchEvent(new Event('visibilitychange')); });
+    await page.waitForTimeout(100);
+    await page.evaluate(() => { window.pretendHidden = false; document.dispatchEvent(new Event('visibilitychange')); });
+    await page.waitForTimeout(100);
+  }
+  const perSecond = async () => {
+    const before = await page.evaluate(() => window.frameCallbacks);
+    await page.waitForTimeout(1000);
+    return (await page.evaluate(() => window.frameCallbacks)) - before;
+  };
+  const display = await page.evaluate(() => new Promise(resolve => {
+    let count = 0; const start = performance.now();
+    (function step() { count++; if (performance.now() - start < 1000) requestAnimationFrame(step); else resolve(count); })();
+  }));
+  const callbacks = await perSecond();
+  // The counting loop above is itself a requestAnimationFrame loop, so it is measured first, on its own
+  const loops = Math.round(callbacks / display);
+  console.log(`loops        ${loops} after hiding and showing the tab three times (${callbacks} callbacks/s at ${display} frames/s)`);
+  await browser.close();
+  server.close();
+  if (errors.length) console.error('Errors on the page:\n' + errors.join('\n'));
+  if (errors.length || loops !== 1) process.exitCode = 1;
+}
+
+const [command, ...rest] = process.argv.slice(2);
+if (command === 'snapshots' && rest[0]) snapshots(rest[0]);
+else if (command === 'compare' && rest.length === 2) compare(rest[0], rest[1]);
+else if (command === 'performance') measurePerformance();
+else { console.error('Usage: node tools/cave-check.js snapshots <dir> | compare <dirA> <dirB> | performance'); process.exitCode = 2; }

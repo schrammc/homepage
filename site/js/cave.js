@@ -675,13 +675,23 @@ function useTool(tile) {
   buildStatic();
 }
 
+const randomSeed = () => Math.floor(Math.random() * 2 ** 31);
+
+// The seed goes into the address, so a cave worth keeping can be reloaded or shared
+function newCave(caveSeed) {
+  generate(caveSeed);
+  const address = new URL(location.href);
+  address.searchParams.set('seed', String(caveSeed));
+  history.replaceState(null, '', address);
+}
+
 function selectTool(name) {
   tool = name;
   document.querySelectorAll('[data-tool]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.tool === name)));
 }
 
 document.querySelectorAll('[data-tool]').forEach(button => button.addEventListener('click', () => selectTool(button.dataset.tool)));
-document.querySelector('.new-cave').addEventListener('click', () => generate(Math.floor(Math.random() * 2 ** 31)));
+document.querySelector('.new-cave').addEventListener('click', () => newCave(randomSeed()));
 
 // ---------- Input: click to build, drag or arrow keys to look around ----------
 
@@ -756,6 +766,7 @@ function start() {
 addEventListener('resize', fitToWindow);
 document.addEventListener('visibilitychange', start);
 fitToWindow();
-generate(Math.floor(Math.random() * 2 ** 31));
+const seedInAddress = Number.parseInt(new URLSearchParams(location.search).get('seed'), 10);
+newCave(Number.isFinite(seedInAddress) ? seedInAddress : randomSeed());
 render(performance.now());
 start();
