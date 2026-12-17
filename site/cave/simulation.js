@@ -6,7 +6,7 @@
 // frame rate, so rules and their numbers behave the same on every machine and a game
 // can be paused, sped up or replayed. The renderer interpolates between steps.
 
-import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, LARDER_SIZE, LARDER_HOLDS, CROPS, hash, keyOf, tileOf, walkable, roomFor, rebuildOccupancy, newPile, newLarder, newTent, fires } from './world.js?v=ASSET_VERSION';
+import { world, MAP, FLOOR, WALL, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, LARDER_SIZE, LARDER_HOLDS, CROPS, hash, keyOf, tileOf, walkable, roomFor, rebuildOccupancy, newPile, newLarder, newTent, fires } from './world.js?v=ASSET_VERSION';
 import { lightAt, lit, litToBuild, fireStrength } from './light.js?v=ASSET_VERSION';
 import { findPath, waypoints } from './paths.js?v=ASSET_VERSION';
 
@@ -126,7 +126,7 @@ function larderFor(tentKey) {
     if (object.type !== 'larder' || object.potatoes === 0) continue;
     const [i, j] = tileOf(key), ci = i + LARDER_SIZE / 2 - 0.5, cj = j + LARDER_SIZE / 2 - 0.5;
     const distance = Math.hypot(ci - ti, cj - tj);
-    if (inWorkRange(tentKey, ci, cj) && distance < bestDistance) { best = object; bestDistance = distance; }
+    if (footprintInRange(tentKey, i, j, LARDER_SIZE, LARDER_SIZE) && distance < bestDistance) { best = object; bestDistance = distance; }
   }
   return best;
 }
@@ -218,7 +218,6 @@ function pathLength(person) {
 // Of a full fire: 10 stalks fill one, which burns 2.5 stalks a minute. An average bed (4 stalks every 90 s)
 // gives 2.7 a minute, so one bed keeps one fire alive with a little to spare for building.
 export const FUEL_PER_STALK = 0.1;
-export const WORK_RANGE = 9;      // tiles from the middle of the tent: fires and beds a tent looks after
 const FIRE_WANTS_FUEL_BELOW = 0.9;
 // A fire at full reach (above half) with a reserve: when every fire near a tent is this well fed, stalks go
 // to a woodpile, and only below it are stalks fetched back from one
@@ -227,58 +226,106 @@ const FETCH_AT_ONCE = 4;          // stalks taken from a woodpile in one go
 const HARVEST_MILLISECONDS = 1500, FEED_MILLISECONDS = 800, PILE_MILLISECONDS = 800, FIELD_MILLISECONDS = 2500;
 const LIGHT_TO_WORK_IN = 0.2;     // the same as the light below which people go home
 
-// A marker stretches a tent's range: a lit marker within the tent's own range adds a circle of MARKER_RANGE
-// around it, and so does a lit marker within such a marker's circle. Two hops and no more, so people still
-// belong to a place; light and the walk set the rest of the limit.
-export const MARKER_RANGE = 5;
+// A tent's range is what its people reach on foot: every tile within WORK_RANGE of walking from the tent
+// (one per step, √2 diagonally, around walls, never squeezing diagonally between two blocked tiles), plus what
+// stands right beside those tiles (fires, woodpiles, fields: you work them from beside). Rock cuts the range off
+// where a circle would reach through it.
+//
+// A marker stretches it: a lit marker within a tent's range adds what is within MARKER_RANGE of walking from the
+// marker, and so does a lit marker within that. Two hops and no more, so people still belong to a place; light
+// and the length of the walk set the rest of the limit.
+export const WORK_RANGE = 8;      // steps from the tent's own tiles
+export const MARKER_RANGE = 5;    // steps from a marker
 export const MARKER_HOPS = 2;
 
-// The circles that make up a tent's range: { i, j, radius } around the tent's middle and each marker that counts.
-// Worked out again when the objects or the light change (world.changes), as a marker only counts while lit.
-const circlesCache = new Map();
-let circlesFor = -1;
-export function rangeCircles(tentKey) {
-  if (circlesFor !== world.changes) { circlesCache.clear(); circlesFor = world.changes; }
-  let circles = circlesCache.get(tentKey);
-  if (circles) return circles;
-  const [ti, tj] = tileOf(tentKey);
-  circles = [{ i: ti + TENT_LENGTH / 2, j: tj + TENT_DEPTH / 2, radius: WORK_RANGE, marker: null }];
-  const markers = [];
-  for (const [key, object] of world.objects) {
-    if (object.type !== 'marker') continue;
+// Tiles within `budget` steps of the start tiles (which may be blocked, like the tent itself), and the tiles
+// beside them that aren't rock
+function withinWalk(starts, budget) {
+  const cost = new Map(starts.map(key => [key, 0]));
+  const queue = starts.map(key => [0, key]);
+  while (queue.length) {
+    // Small sets: a sorted array is plenty
+    queue.sort((p, q) => p[0] - q[0]);
+    const [spent, key] = queue.shift();
+    if (spent > cost.get(key)) continue;
     const [i, j] = tileOf(key);
-    if (lightAt(i, j) >= LIGHT_TO_WORK_IN) markers.push({ key, i: i + 0.5, j: j + 0.5 });
-  }
-  let reached = circles;
-  for (let hop = 0; hop < MARKER_HOPS; hop++) {
-    const next = [];
-    for (const marker of markers) {
-      if (circles.some(circle => circle.marker === marker.key)) continue;
-      if (reached.some(circle => Math.hypot(marker.i - circle.i, marker.j - circle.j) <= circle.radius)) {
-        next.push({ i: marker.i, j: marker.j, radius: MARKER_RANGE, marker: marker.key });
-      }
+    for (const [a, b, step] of [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]]) {
+      const ni = i + a, nj = j + b, next = spent + step;
+      if (next > budget || !walkable(ni, nj)) continue;
+      if (a && b && (!walkable(i + a, j) || !walkable(i, j + b))) continue;
+      const nextKey = keyOf(ni, nj);
+      if (next >= (cost.get(nextKey) ?? Infinity)) continue;
+      cost.set(nextKey, next);
+      queue.push([next, nextKey]);
     }
-    circles = circles.concat(next);
-    reached = next;
   }
-  circlesCache.set(tentKey, circles);
-  return circles;
+  const tiles = new Set(cost.keys());
+  for (const key of cost.keys()) {
+    const [i, j] = tileOf(key);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      const ni = i + a, nj = j + b;
+      if (ni >= 0 && nj >= 0 && ni < MAP && nj < MAP && world.tiles[ni][nj] !== WALL) tiles.add(keyOf(ni, nj));
+    }
+  }
+  return tiles;
 }
 
-// Whether the tile (i, j) is within the working range of the tent anchored at tentKey.
-// Also what the inspect tool draws, so the outline on screen is exactly the rule.
+// A tent's range: { tiles, markers } (the markers that count for it). Worked out again when the objects or the
+// light change (world.changes), as a marker only counts while lit.
+const rangeCache = new Map();
+let rangesFor = -1;
+function rangeOf(tentKey) {
+  if (rangesFor !== world.changes) { rangeCache.clear(); rangesFor = world.changes; }
+  let range = rangeCache.get(tentKey);
+  if (range) return range;
+  const [ti, tj] = tileOf(tentKey);
+  const own = [];
+  for (let a = 0; a < TENT_LENGTH; a++) for (let b = 0; b < TENT_DEPTH; b++) own.push(keyOf(ti + a, tj + b));
+  const tiles = withinWalk(own, WORK_RANGE);
+  const lit = [];
+  for (const [key, object] of world.objects) if (object.type === 'marker' && lightAt(...tileOf(key)) >= LIGHT_TO_WORK_IN) lit.push(key);
+  const markers = [];
+  let reached = tiles;
+  for (let hop = 0; hop < MARKER_HOPS; hop++) {
+    const next = new Set();
+    for (const marker of lit) {
+      if (markers.includes(marker) || !reached.has(marker)) continue;
+      markers.push(marker);
+      for (const key of withinWalk([marker], MARKER_RANGE)) next.add(key);
+    }
+    for (const key of next) tiles.add(key);
+    reached = next;
+  }
+  range = { tiles, markers };
+  rangeCache.set(tentKey, range);
+  return range;
+}
+
+// The tiles of a tent's range, for the inspect tool to outline: exactly the rule
+export const rangeTiles = tentKey => rangeOf(tentKey).tiles;
+
+// Whether the tile (i, j) (any point in it) is within the working range of the tent anchored at tentKey
 export function inWorkRange(tentKey, i, j) {
-  return rangeCircles(tentKey).some(circle => Math.hypot(i + 0.5 - circle.i, j + 0.5 - circle.j) <= circle.radius);
+  return rangeOf(tentKey).tiles.has(keyOf(Math.floor(i), Math.floor(j)));
+}
+
+// Whether any tile of a footprint is within the range: a woodpile reached on one side counts
+export function footprintInRange(tentKey, i, j, length, depth) {
+  for (let a = 0; a < length; a++) for (let b = 0; b < depth; b++) if (inWorkRange(tentKey, i + a, j + b)) return true;
+  return false;
 }
 
 // The tents a marker stretches the range of
 export function tentsServedBy(markerKey) {
   const served = [];
   for (const [key, object] of world.objects) {
-    if (object.type === 'tent' && !object.abandoned && rangeCircles(key).some(circle => circle.marker === markerKey)) served.push(key);
+    if (object.type === 'tent' && !object.abandoned && rangeOf(key).markers.includes(markerKey)) served.push(key);
   }
   return served;
 }
+
+// What a single marker adds, for the inspect tool and for placing one
+export const markerReach = (i, j) => withinWalk([keyOf(i, j)], MARKER_RANGE);
 
 const nearTent = (person, i, j) => inWorkRange(person.tent, i, j);
 
@@ -299,7 +346,7 @@ function pilesNear(person, wanted, type = 'pile') {
     if (object.type !== type || !wanted(object)) continue;
     const [i, j] = tileOf(key);
     // measured from the middle of the pile
-    if (nearTent(person, i + PILE_SIZE / 2 - 0.5, j + PILE_SIZE / 2 - 0.5)) found.push({ key, i, j, pile: object });
+    if (footprintInRange(person.tent, i, j, PILE_SIZE, PILE_SIZE)) found.push({ key, i, j, pile: object });
   }
   return found;
 }
@@ -550,7 +597,7 @@ export function buildStartingBase(fireI, fireJ) {
   const tentKey = keyOf(tent.i, tent.j);
   world.objects.set(tentKey, newTent(Math.floor(hash(tent.i, tent.j, world.seed) * 4), world.time + 1500));
   rebuildOccupancy();
-  const inRange = target => inWorkRange(tentKey, target.i + 0.5, target.j + 0.5);
+  const inRange = target => footprintInRange(tentKey, target.i, target.j, target.length, target.depth);
   const pile = place(PILE_SIZE, PILE_SIZE, inRange);
   if (pile) {
     world.objects.set(keyOf(pile.i, pile.j), { ...newPile(), stalks: Math.floor(PILE_HOLDS / 2) });

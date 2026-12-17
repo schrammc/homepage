@@ -152,7 +152,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   pixel in a checkerboard fixed to the cave, so it doesn't shimmer as it moves. Remove only outlines.
 - **Inspect:** hovering a fire shows a fuel bar above it, turquoise while the fire has full reach, amber while its
   light shrinks, red when little is left (the same thresholds as the three flame sizes). Hovering a tent outlines
-  it and draws a line around the tiles within its working range (`inWorkRange`, the rule the workers use).
+  it and draws a line around the tiles within its working range (`rangeTiles`, the rule the workers use).
   Hovering a woodpile or a larder shows a bar for how full it is, a field how far its crop has grown, a hungry tent
   a red bar for the time left before its people leave. The hint line describes whatever is hovered, in words.
 - **Fuel:** a fire burns from full to out in 4 minutes (`FIRE_BURNS_SECONDS`). Its light keeps full reach while it
@@ -170,7 +170,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - **People:** each lit tent sends out a person every 8–16 seconds, up to three. They wander to open, lit spots
   near their tent (at most 8 tiles' walk), pause, move on, and walk home and go inside when it gets dark.
 - **Work:** everyone is a worker for now, with this priority list (the woodpile adds to it, see below):
-  dark around me → go home; carrying stalks → take them to the hungriest fire within 9 tiles of the tent, even
+  dark around me → go home; carrying stalks → take them to the hungriest fire within the tent's range, even
   one that is out, as long as the tile beside it is lit; a fire near the tent below 90 % → walk to the nearest ripe, lit bed nobody else is on the way to and
   harvest it (1.5 s), which sets its stalks back to 0; otherwise wander. A stalk is 10 % of a full fire
   (`FUEL_PER_STALK`), so a bed of 3–5 gives 30–50 %. People bob while they work and carry a bundle over the
@@ -199,15 +199,23 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   Light first, then food, then the stock of stalks. A field, like a woodpile, is only worked by people whose
   tent's range covers its centre and who can stand on a lit tile beside it.
 - **Markers:** a pole with a small lantern on top, 1 tile, 3 stalks, built in the light like everything else.
-  A lit marker (0.2, the light to work in) whose tile lies within a tent's own range adds a circle of 5 tiles
-  around it (`MARKER_RANGE`) to that tent's range; a lit marker within such a marker's circle adds 5 more. Two
-  hops, no more (`MARKER_HOPS`), so people still belong to a place. A marker counts for every tent that reaches
-  it. The range is the union of the circles (`rangeCircles`, cached per tent until objects or light change), and
-  everything that used the range uses it: work, woodpiles, fields, larders and eating. The lantern glows while
+  A lit marker (0.2, the light to work in) within a tent's range adds what lies within 5 steps of walking from it
+  (`MARKER_RANGE`); a lit marker within that adds 5 more. Two hops, no more (`MARKER_HOPS`), so people still
+  belong to a place. A marker counts for every tent that reaches it. The lantern glows while
   the marker stretches some tent's range and is dark while it doesn't; its glow is only for the eye, it adds no
   light to the rules and no room to build. Hovering a tent draws the stretched range; hovering a marker or
-  placing one draws its own circle in lantern yellow, and the hint says how many tents it serves. Decided over
-  roads (cheaper walking on painted tiles): one click instead of painting, and circles read at a glance.
+  placing one draws what it adds in lantern yellow, and the hint says how many tents it serves. Decided over
+  roads (cheaper walking on painted tiles): one click instead of painting, and the area reads at a glance.
+- **Range:** what a tent's people reach on foot: every tile within 8 steps of walking from the tent's own tiles
+  (`WORK_RANGE`; one per step, √2 diagonally, around walls and objects, never squeezing diagonally between two
+  blocked tiles), plus what stands right beside those tiles (fires, woodpiles, fields are worked from beside),
+  plus what markers add. It ignores light; the work itself needs light (lit paths, lit tiles beside the target).
+  A 2 × 2 object counts if any of its tiles is in range (`footprintInRange`). Worked out per tent (about 0.4 ms)
+  and cached until objects or light change (`rangeOf`); everything uses it: work, woodpiles, fields, larders,
+  eating, and the inspect outline, which is exactly the rule. It replaced a circle of 9 tiles around the tent's
+  middle, which reached through rock: on three caves, 4–24 tiles of the old circle lie behind rock, and in open
+  ground the walk reaches slightly further. The balance check came out the same (the beds that dropped out were
+  unlit anyway).
 - **Ghosts:** whatever part of a person, tent, fire pit or woodpile is covered by a wall or by another object in
   front is drawn as a gray fill with a white outline, so nothing built or working disappears behind rock. Objects
   record their depth per pixel when the static layer is built (`objectDepth`); a pixel is hidden where the depth
@@ -260,8 +268,6 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - Overfilling: whole bundles go into a fire even when only part fits, and a fetch takes 4 stalks whatever the
   fire needs; 30–40 % of a surplus is lost that way (see the balance check).
 - People still vanish when they go inside, and stalks they carry go with them (plan step 3).
-- Ranges, with markers or without, are circles and ignore walls: a bed behind a wall can be in range while the walk
-  there is long. Cutting the circles down to tiles reachable in the light would make the outline truthful.
 - People carrying potatoes with no larder in range that has room keep carrying them and wander.
 - Tents eat without anyone carrying food to them, and a dark, empty tent eats as much as a busy one.
 - A woodpile (or a field, or a larder) in a one-tile passage blocks it: workers can't get past, and beds behind it can't be harvested.
