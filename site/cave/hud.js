@@ -39,3 +39,86 @@ export function useStickCursor() {
   const cursor = `image-set(${url(2)} 1x, ${url(4)} 2x) 1 1, default`;
   document.documentElement.style.setProperty('--stick-cursor', cursor);
 }
+
+// ---------- HUD icons, 12 × 12, shown three times as large ----------
+
+const icons = {
+  fire: {
+    rows: [
+      '............',
+      '.....f......',
+      '....fF......',
+      '....fFf.....',
+      '...fFYFf....',
+      '...fFYYF....',
+      '..fFYYYFf...',
+      '...fFYYF....',
+      '..llLLLLll..',
+      '.lLLllllLLl.',
+      '..llLLLLll..',
+      '............',
+    ],
+    colors: { f: '#c4471f', F: '#f28a2e', Y: '#ffd25a', l: '#4a2e1c', L: '#6b4428' },
+  },
+  tent: {
+    rows: [
+      '............',
+      '......p.....',
+      '.....cc.....',
+      '....cCCc....',
+      '....cCCc....',
+      '...cCddCc...',
+      '...cCddCc...',
+      '..cCCddCCc..',
+      '..cCdddCCc..',
+      '.cCCdddCCCc.',
+      '.gggggggggg.',
+      '............',
+    ],
+    colors: { p: '#4a2e1c', c: '#9a5f33', C: '#d08c4c', d: '#2a1a12', g: '#3d3943' },
+  },
+  pile: {
+    rows: [
+      '............',
+      '............',
+      '.....GB.....',
+      '.....gg.....',
+      '...GB..GB...',
+      '...gg..gg...',
+      '.GB..GB..GB.',
+      '.gg..gg..gg.',
+      'pp.pp..pp.pp',
+      'pppppppppppp',
+      '............',
+      '............',
+    ],
+    colors: { G: '#5aaa5e', g: '#2f6a3c', B: '#f2ecc8', p: '#33291f' },
+  },
+  remove: {
+    rows: [
+      '............',
+      '.rr......rr.',
+      '.rRr....rRr.',
+      '..rRr..rRr..',
+      '...rRrrRr...',
+      '....rRRr....',
+      '....rRRr....',
+      '...rRrrRr...',
+      '..rRr..rRr..',
+      '.rRr....rRr.',
+      '.rr......rr.',
+      '............',
+    ],
+    colors: { r: '#7a2a20', R: '#d8432f' },
+  },
+};
+
+// Fills every element with a data-icon attribute with its icon
+export function drawIcons() {
+  for (const element of document.querySelectorAll('[data-icon]')) {
+    const { rows, colors } = icons[element.dataset.icon];
+    const canvas = sprite(rows, colors, 1);
+    canvas.className = 'icon';
+    element.replaceWith(canvas);
+  }
+}

@@ -9,7 +9,7 @@
 import { world, MAP, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, stock, pay } from './world.js?v=ASSET_VERSION';
 import { lit, litToBuild } from './light.js?v=ASSET_VERSION';
 import { STEP, step, inWorkRange, buildStartingBase } from './simulation.js?v=ASSET_VERSION';
-import { useStickCursor } from './hud.js?v=ASSET_VERSION';
+import { useStickCursor, drawIcons } from './hud.js?v=ASSET_VERSION';
 import { camera, attach, buildStatic, repaintTiles, render, clampCamera, centerOn, fitToWindow, tileAt } from './render.js?v=ASSET_VERSION';
 
 const canvas = document.querySelector('.cave');
@@ -17,6 +17,7 @@ const hint = document.querySelector('.hint');
 const stockShown = document.querySelector('.stock');
 attach(canvas);
 useStickCursor();
+drawIcons();
 
 // ---------- Tools ----------
 
@@ -116,8 +117,11 @@ function newCave(caveSeed) {
   history.replaceState(null, '', address);
 }
 
+// Choosing the tool that is already chosen puts it away again: back to inspecting
 function selectTool(name) {
+  if (name === tool && name !== 'inspect') name = 'inspect';
   tool = name;
+  if (name === 'inspect') hint.textContent = 'Hover a fire, a tent or a woodpile to inspect it.';
   if (COSTS[name] !== undefined) hint.textContent = `${costOf(name)}, taken from the woodpiles. You can only build in the light.`;
   canvas.classList.toggle('inspecting', name === 'inspect');
   document.querySelectorAll('[data-tool]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.tool === name)));
@@ -152,11 +156,11 @@ canvas.addEventListener('pointerleave', () => { if (!press) hover = null; });
 
 const keys = new Set();
 addEventListener('keydown', event => {
-  if (event.key === '1' || event.key === 'Escape') selectTool('inspect');
-  if (event.key === '2') selectTool('fire');
-  if (event.key === '3') selectTool('tent');
-  if (event.key === '4') selectTool('pile');
-  if (event.key === '5') selectTool('remove');
+  if (event.key === 'q' || event.key === 'Q' || event.key === 'Escape') selectTool('inspect');
+  if (event.key === '1') selectTool('fire');
+  if (event.key === '2') selectTool('tent');
+  if (event.key === '3') selectTool('pile');
+  if (event.key === '4') selectTool('remove');
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's'].includes(event.key)) {
     keys.add(event.key); event.preventDefault();
   }

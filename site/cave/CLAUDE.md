@@ -112,13 +112,15 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   interpolated per pixel. Render cost per pixel doesn't depend on the number of fires (about 7 ms a frame with
   about ninety fires in the check; it was about 60 ms with fifty before the light grid). Shadows go into this
   field, and rules and picture follow.
-- **Tools:** Inspect (1 or Esc, the default), Fire (2), Tent (3), Woodpile (4), Remove (5), New cave. Everything is
-  built only in the light: open floor under the whole footprint, every tile lit at least 0.2 (`BUILD_NEEDS_LIGHT`,
-  as much as people need to work). A fire's light reaches that far about 6.4 tiles out, so new fires push the light
-  outward instead of landing in the dark. A tent covers 3 × 2 tiles and needs more light at its centre (0.45,
+- **HUD:** along the bottom, the stalk stock and an icon button for each thing to build, Fire (1), Tent (2),
+  Woodpile (3), Remove (4), with its cost and key; the icons are pixel art from `hud.js`. Inspect is the default
+  and comes back with Q or Esc, or by choosing the active tool again (click or key). New cave sits top left.
+- **Building:** everything is built only in the light: open floor under the whole footprint, every tile lit at
+  least 0.2 (`BUILD_NEEDS_LIGHT`, as much as people need to work). A fire's light reaches that far about 6.4 tiles
+  out, so new fires push the light outward instead of landing in the dark. A tent covers 3 × 2 tiles and needs more light at its centre (0.45,
   about 4.7 tiles from a fire). A woodpile covers 2 × 2; removing it loses what it holds.
 - **Costs:** a fire costs 2 stalks, a tent 4, a woodpile nothing (`COSTS`). They are taken at once from the
-  woodpiles, nearest to the build first; all piles together are the stock, shown in the toolbar. Removing gives
+  woodpiles, nearest to the build first; all piles together are the stock, shown in the HUD. Removing gives
   nothing back. A new fire still starts full.
 - **Starting base:** one fire in open ground near the middle, a tent in its light and a woodpile with 7 stalks
   (half full) within the tent's range, each placed where the most tiles around it stay open and about three tiles

@@ -12,19 +12,20 @@
 </head>
 
 <body>
-  <canvas class="cave inspecting" aria-label="An isometric cave lit by campfires. Hover a fire, a tent or a woodpile to inspect it, or choose a tool and click a floor tile."></canvas>
+  <canvas class="cave inspecting" aria-label="An isometric cave lit by campfires. Hover a fire, a tent or a woodpile to inspect it, or choose something to build below and click a floor tile."></canvas>
 
-  <div class="toolbar" role="toolbar" aria-label="Tools">
-    <button type="button" data-tool="inspect" aria-pressed="true">Inspect <kbd>1</kbd></button>
-    <button type="button" data-tool="fire" aria-pressed="false" title="Costs 2 stalks">Fire <kbd>2</kbd></button>
-    <button type="button" data-tool="tent" aria-pressed="false" title="Costs 4 stalks">Tent <kbd>3</kbd></button>
-    <button type="button" data-tool="pile" aria-pressed="false" title="Costs nothing">Woodpile <kbd>4</kbd></button>
-    <button type="button" data-tool="remove" aria-pressed="false">Remove <kbd>5</kbd></button>
-    <p class="stock-line">Stalks <span class="stock">0</span></p>
-    <button type="button" class="new-cave">New cave</button>
+  <button type="button" class="new-cave">New cave</button>
+
+  <div class="hud" role="toolbar" aria-label="Tools">
+    <p class="hud-stock">Stalks <span class="stock">0</span></p>
+    <button type="button" class="tool" data-tool="fire" aria-pressed="false"><span data-icon="fire"></span>Fire<span class="cost">2</span><kbd>1</kbd></button>
+    <button type="button" class="tool" data-tool="tent" aria-pressed="false"><span data-icon="tent"></span>Tent<span class="cost">4</span><kbd>2</kbd></button>
+    <button type="button" class="tool" data-tool="pile" aria-pressed="false"><span data-icon="pile"></span>Woodpile<span class="cost">0</span><kbd>3</kbd></button>
+    <button type="button" class="tool" data-tool="remove" aria-pressed="false"><span data-icon="remove"></span>Remove<kbd>4</kbd></button>
+    <button type="button" class="inspect" data-tool="inspect" aria-pressed="true"><kbd>Q</kbd>Inspect</button>
   </div>
 
-  <p class="hint" aria-live="polite">Hover a fire, a tent or a woodpile to inspect it. Drag or use the arrow keys to look around.</p>
+  <p class="hint" aria-live="polite">Hover a fire, a tent or a woodpile to inspect it. Pick something to build below; Q to inspect again. Drag or use the arrow keys to look around.</p>
 
   <script type="module" src="/cave/main.js?v=ASSET_VERSION"></script>
 </body>

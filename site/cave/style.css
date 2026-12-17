@@ -1,4 +1,4 @@
-/* The cave prototype: one pixel-art canvas, scaled up by whole numbers, and a small toolbar */
+/* The cave prototype: one pixel-art canvas, scaled up by whole numbers, and a HUD to build with */
 
 @font-face {
     font-family: Poppins;
@@ -36,15 +36,10 @@ body {
     cursor: grabbing;
 }
 
-.toolbar {
+.new-cave {
     position: fixed;
     top: 16px;
     left: 16px;
-    display: flex;
-    gap: 6px;
-}
-
-.toolbar button {
     font: inherit;
     font-size: 13px;
     color: #c9c6cf;
@@ -55,46 +50,108 @@ body {
     cursor: pointer;
 }
 
-.toolbar button:hover {
+/* The HUD: what to build, along the bottom edge, with the stock of stalks to pay for it */
+.hud {
+    position: fixed;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+    padding: 6px;
+    background: rgba(20, 19, 26, 0.85);
+    border: 1px solid #34323d;
+    border-radius: 10px;
+}
+
+.hud button {
+    position: relative;
+    font: inherit;
+    font-size: 11px;
+    color: #c9c6cf;
+    background: #16151c;
+    border: 1px solid #2a2832;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.hud .tool {
+    width: 64px;
+    padding: 6px 4px 5px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+}
+
+.hud .icon {
+    width: 36px;
+    height: 36px;
+    image-rendering: pixelated;
+}
+
+.hud button:hover {
     border-color: #4c4957;
 }
 
-.toolbar button[aria-pressed="true"] {
+.hud button[aria-pressed="true"] {
     color: #5CC8CC;
     border-color: #5CC8CC;
 }
 
-.toolbar button:focus-visible {
+.hud button:focus-visible,
+.new-cave:focus-visible {
     outline: 2px solid #5CC8CC;
     outline-offset: 2px;
 }
 
-.toolbar .stock-line {
-    margin: 0 0 0 10px;
-    align-self: center;
-    font-size: 13px;
+.hud kbd {
+    font: inherit;
+    font-size: 10px;
     color: #7b7886;
 }
 
-.toolbar .stock {
+.hud .tool kbd {
+    position: absolute;
+    top: 3px;
+    left: 5px;
+}
+
+/* What a build costs, in stalks, in the stalks' green */
+.hud .cost {
+    position: absolute;
+    top: 3px;
+    right: 5px;
+    font-size: 10px;
+    color: #5aaa5e;
+}
+
+.hud .inspect {
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.hud-stock {
+    margin: 0;
+    padding: 0 10px 0 6px;
+    align-self: center;
+    font-size: 12px;
+    color: #7b7886;
+}
+
+.hud .stock {
+    display: block;
+    font-size: 18px;
     color: #5aaa5e;
     font-variant-numeric: tabular-nums;
 }
 
-.toolbar .new-cave {
-    margin-left: 10px;
-}
-
-.toolbar kbd {
-    font: inherit;
-    font-size: 11px;
-    color: #7b7886;
-    margin-left: 4px;
-}
-
 .hint {
     position: fixed;
-    bottom: 12px;
+    bottom: 104px;
     left: 0;
     right: 0;
     margin: 0;
