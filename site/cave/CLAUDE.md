@@ -83,8 +83,11 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 ## Decisions so far
 
 - **Desktop browser only.** Mouse, hover, keyboard shortcuts, long sessions, room for overview. No touch UI.
-- **Internal resolution 480 × 270**, scaled up by whole numbers. Coarse enough to keep the pixel look and keep
-  the art affordable; 800 × 600 was considered and set aside because it needs far more detailed art.
+- **Pixel size, not resolution, is fixed:** a game pixel is 2 device pixels (4 on a high-density screen), and the
+  picture fills the window, so a larger window shows more of the cave (960 × 540 game pixels in a 1920 × 1080
+  window). It started at a fixed 480 × 270 scaled up, which made the pixels huge and the view narrow. The art
+  stays as coarse as before (tiles of 24 × 12); only the field of view grew. Past the static buffer's size
+  (1392 × 822) the pixels grow instead.
 - **Plain JavaScript.** If it ever gets slow, in this order: typed arrays for grids, lighting in a WebGL shader,
   simulation and pathfinding in a Web Worker, and only then WebAssembly.
 - **Art:** rock, light, darkness, particles and the cave itself are procedural (code is good at those).
@@ -186,7 +189,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 
 - `node site/cave/tools/check.js snapshots <dir>` plays a fixed scenario on seed 424242 (build fires and tents,
   wait 40 s, remove a fire, pan) on Playwright's fake clock with a seeded `Math.random`, and saves the canvas
-  at 480 × 270 after each step. The same code always gives the same pixels.
+  at its own size (700 × 425 in the check's 1400 × 850 window) after each step. The same code always gives the same pixels.
 - `node site/cave/tools/check.js compare <dirA> <dirB>` counts differing pixels. A refactor that should change
   nothing must come out identical: take snapshots before and after.
 - `node site/cave/tools/check.js balance [minutes] [seed ...]` runs the simulation alone in Node (no browser, no

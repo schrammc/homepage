@@ -16,14 +16,14 @@ html {
 
 body {
     margin: 0;
-    min-height: 100vh;
-    display: flex;
-    align-items: center;
-    justify-content: center;
     overflow: hidden;
 }
 
+/* The whole window; at most one game pixel hangs over the right and bottom edges */
 .cave {
+    position: fixed;
+    top: 0;
+    left: 0;
     display: block;
     image-rendering: pixelated;
     image-rendering: crisp-edges;

@@ -8,7 +8,8 @@ import { world, MAP, WALL, WATER, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, PILE_HOLDS
 import { WORKING } from './simulation.js?v=ASSET_VERSION';
 import { lightAt, updateFrameLight, frameLight, fireStrength, SAMPLES, MARGIN, GRID } from './light.js?v=ASSET_VERSION';
 
-export const VIEW_W = 480, VIEW_H = 270;
+// The picture's size in game pixels: as much as fills the window at PIXEL_SIZE (set in fitToWindow)
+export let VIEW_W = 480, VIEW_H = 270;
 const HALF_W = 12, HALF_H = 6;          // tiles are 24 x 12 pixels
 const OX = MAP * HALF_W + 24, OY = 110;  // where tile (0, 0) sits in the static buffer
 const SW = MAP * HALF_W * 2 + 48, SH = MAP * HALF_H * 2 + 150;
@@ -40,6 +41,11 @@ let floorOnly = false;
 export function attach(element) {
   canvas = element;
   context = canvas.getContext('2d');
+  resizeView(VIEW_W, VIEW_H);
+}
+
+function resizeView(width, height) {
+  VIEW_W = width; VIEW_H = height;
   canvas.width = VIEW_W;
   canvas.height = VIEW_H;
   frame = context.createImageData(VIEW_W, VIEW_H);
@@ -292,8 +298,23 @@ export function centerOn(i, j) {
   clampCamera();
 }
 
+// A game pixel is two device pixels on an ordinary screen and four on a high-density one: small enough to
+// see a good part of the cave, and always a whole number of device pixels, so every pixel is the same size.
+// The picture fills the window; a larger window shows more of the cave, up to the size of the static buffer,
+// beyond which the pixels grow instead.
+const PIXEL_SIZE = 2;
 export function fitToWindow() {
-  camera.scale = Math.max(1, Math.floor(Math.min(innerWidth / VIEW_W, (innerHeight - 40) / VIEW_H)));
+  const ratio = devicePixelRatio || 1;
+  let devicePixels = Math.max(PIXEL_SIZE, Math.round(PIXEL_SIZE * ratio));
+  while (innerWidth * ratio / devicePixels > SW || innerHeight * ratio / devicePixels > SH) devicePixels++;
+  camera.scale = devicePixels / ratio;  // in CSS pixels
+  const width = Math.ceil(innerWidth / camera.scale), height = Math.ceil(innerHeight / camera.scale);
+  if (width !== VIEW_W || height !== VIEW_H) {
+    const middleX = camera.x + VIEW_W / 2, middleY = camera.y + VIEW_H / 2;
+    resizeView(width, height);
+    camera.x = Math.round(middleX - VIEW_W / 2); camera.y = Math.round(middleY - VIEW_H / 2);
+    clampCamera();
+  }
   canvas.style.width = `${VIEW_W * camera.scale}px`;
   canvas.style.height = `${VIEW_H * camera.scale}px`;
 }

@@ -13,7 +13,8 @@
 // Snapshots run on Playwright's fake clock with a seeded Math.random, so the same code
 // draws the same pixels every time. A refactor that should change nothing must come
 // out pixel for pixel identical: take snapshots before and after, then compare.
-// They are read from the canvas at its own 480 x 270, not from a scaled screenshot.
+// They are read from the canvas at its own size (700 x 425 game pixels in the 1400 x 850 window), not from
+// a scaled screenshot.
 
 const { chromium } = require('playwright');
 const http = require('http');
@@ -23,7 +24,6 @@ const crypto = require('crypto');
 
 const SITE = path.join(__dirname, '..', '..');
 const SEED = 424242;
-const VIEW_W = 480, VIEW_H = 270;
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.png': 'image/png' };
 
 function serve() {
@@ -135,12 +135,13 @@ function compare(first, second) {
   let different = false;
   for (const file of fs.readdirSync(first).filter(name => name.endsWith('.rgba')).sort()) {
     const a = fs.readFileSync(path.join(first, file)), b = fs.readFileSync(path.join(second, file));
+    if (a.length !== b.length) { console.log(`${file.replace('.rgba', '').padEnd(16)} different sizes`); different = true; continue; }
     let pixels = 0;
     for (let index = 0; index < a.length; index += 4) {
       if (a[index] !== b[index] || a[index + 1] !== b[index + 1] || a[index + 2] !== b[index + 2]) pixels++;
     }
     if (pixels) different = true;
-    console.log(`${file.replace('.rgba', '').padEnd(16)} ${pixels ? `${pixels} of ${VIEW_W * VIEW_H} pixels differ` : 'identical'}`);
+    console.log(`${file.replace('.rgba', '').padEnd(16)} ${pixels ? `${pixels} of ${a.length / 4} pixels differ` : 'identical'}`);
   }
   process.exitCode = different ? 1 : 0;
 }
