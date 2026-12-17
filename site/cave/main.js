@@ -6,9 +6,9 @@
 // world.js, the light in light.js, grass and people in simulation.js, and all drawing
 // in render.js.
 
-import { world, TENT_LENGTH, TENT_DEPTH, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire } from './world.js?v=ASSET_VERSION';
+import { world, MAP, TENT_LENGTH, TENT_DEPTH, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire } from './world.js?v=ASSET_VERSION';
 import { lit } from './light.js?v=ASSET_VERSION';
-import { STEP, step } from './simulation.js?v=ASSET_VERSION';
+import { STEP, step, inWorkRange } from './simulation.js?v=ASSET_VERSION';
 import { camera, attach, buildStatic, repaintTiles, render, clampCamera, centerOn, fitToWindow, tileAt } from './render.js?v=ASSET_VERSION';
 
 const canvas = document.querySelector('.cave');
@@ -17,7 +17,7 @@ attach(canvas);
 
 // ---------- Tools ----------
 
-let tool = 'fire', hover = null, dragging = false;
+let tool = 'inspect', hover = null, dragging = false;
 
 // What a click on the hovered tile would affect: a tent is centred on the cursor,
 // removing targets the whole object under it
@@ -35,6 +35,7 @@ function targetOf(tile) {
 }
 
 function canPlace(target) {
+  if (tool === 'inspect') return false;
   if (tool === 'remove') return target.anchor !== undefined;
   if (!roomFor(target)) return false;
   return tool === 'tent' ? lit(target) : true;
@@ -50,16 +51,37 @@ function useTool(tile) {
   if (tool === 'remove') world.objects.delete(target.anchor);
   else if (tool === 'tent') world.objects.set(key, { type: 'tent', variant: Math.floor(Math.random() * 4), nextSpawn: world.time + 2500 });
   else world.objects.set(key, newFire());
-  hint.textContent = 'Tents need light. Drag or use the arrow keys to look around.';
+  hint.textContent = 'Tents need light. Hover a fire or a tent to inspect it.';
   rebuildOccupancy();
   buildStatic();
 }
 
-// The outline of where the next click goes, for the renderer
-function outline() {
+// What the renderer draws over the cave for the cursor: the footprint the next click affects, and when
+// inspecting, a fire's fuel or the tiles a tent's workers look after
+function overlay() {
   if (!hover || dragging) return null;
-  const target = targetOf(hover);
-  return { ...target, valid: canPlace(target) };
+  if (tool !== 'inspect') {
+    const target = targetOf(hover);
+    return { footprint: { ...target, valid: canPlace(target) } };
+  }
+  const anchor = world.occupied?.get(keyOf(hover.i, hover.j));
+  if (anchor === undefined) return null;
+  const object = world.objects.get(anchor), [i, j] = tileOf(anchor), [length, depth] = footprint(object);
+  const shown = { footprint: { i, j, length, depth, valid: true } };
+  if (object.type === 'fire') shown.fuel = { i, j, fuel: object.fuel };
+  if (object.type === 'tent') shown.range = workRangeOf(anchor);
+  return shown;
+}
+
+// The tiles within a tent's working range, kept until another tent is hovered
+let rangeShown = { anchor: null, tiles: null };
+function workRangeOf(anchor) {
+  if (rangeShown.anchor !== anchor) {
+    const tiles = new Set();
+    for (let i = 0; i < MAP; i++) for (let j = 0; j < MAP; j++) if (inWorkRange(anchor, i, j)) tiles.add(keyOf(i, j));
+    rangeShown = { anchor, tiles };
+  }
+  return rangeShown.tiles;
 }
 
 const randomSeed = () => Math.floor(Math.random() * 2 ** 31);
@@ -76,6 +98,7 @@ function newCave(caveSeed) {
 
 function selectTool(name) {
   tool = name;
+  canvas.classList.toggle('inspecting', name === 'inspect');
   document.querySelectorAll('[data-tool]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.tool === name)));
 }
 
@@ -108,9 +131,10 @@ canvas.addEventListener('pointerleave', () => { if (!press) hover = null; });
 
 const keys = new Set();
 addEventListener('keydown', event => {
-  if (event.key === '1') selectTool('fire');
-  if (event.key === '2') selectTool('tent');
-  if (event.key === '3') selectTool('remove');
+  if (event.key === '1' || event.key === 'Escape') selectTool('inspect');
+  if (event.key === '2') selectTool('fire');
+  if (event.key === '3') selectTool('tent');
+  if (event.key === '4') selectTool('remove');
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's'].includes(event.key)) {
     keys.add(event.key); event.preventDefault();
   }
@@ -138,7 +162,7 @@ function tick(now) {
   if (sinceDraw >= FRAME) {
     // Keep the remainder, so frames come at 30 a second on average whatever the display's rate
     sinceDraw = Math.min(sinceDraw - FRAME, FRAME);
-    render(now, outline(), unsimulated / STEP);
+    render(now, overlay(), unsimulated / STEP);
   }
   requestAnimationFrame(tick);
 }
@@ -154,5 +178,5 @@ document.addEventListener('visibilitychange', start);
 fitToWindow();
 const seedInAddress = Number.parseInt(new URLSearchParams(location.search).get('seed'), 10);
 newCave(Number.isFinite(seedInAddress) ? seedInAddress : randomSeed());
-render(performance.now(), outline(), 0);
+render(performance.now(), overlay(), 0);
 start();

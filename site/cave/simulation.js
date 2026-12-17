@@ -138,15 +138,19 @@ function pathLength(person) {
 // ---------- Work: harvest ripe stalks, carry them to the fires near the tent ----------
 
 const FUEL_PER_STALK = 0.07;      // of a full fire
-const WORK_RANGE = 9;             // tiles from the middle of the tent: fires and beds a tent looks after
+export const WORK_RANGE = 9;      // tiles from the middle of the tent: fires and beds a tent looks after
 const FIRE_WANTS_FUEL_BELOW = 0.9;
 const HARVEST_MILLISECONDS = 1500, FEED_MILLISECONDS = 800;
 const LIGHT_TO_WORK_IN = 0.2;     // the same as the light below which people go home
 
-const nearTent = (person, i, j) => {
-  const [ti, tj] = tileOf(person.tent);
+// Whether the tile (i, j) is within the working range of the tent anchored at tentKey.
+// Also what the inspect tool draws, so the circle on screen is exactly the rule.
+export function inWorkRange(tentKey, i, j) {
+  const [ti, tj] = tileOf(tentKey);
   return Math.hypot(i + 0.5 - (ti + TENT_LENGTH / 2), j + 0.5 - (tj + TENT_DEPTH / 2)) <= WORK_RANGE;
-};
+}
+
+const nearTent = (person, i, j) => inWorkRange(person.tent, i, j);
 
 // The fires this person looks after, hungriest first
 function firesToFeed(person) {

@@ -100,8 +100,12 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   when objects change), the renderer a grid of four samples per tile with flicker, recomputed each frame and
   interpolated per pixel. Render cost per pixel doesn't depend on the number of fires (about 9 ms a frame with
   fifty fires in the check, against about 60 ms before). Shadows go into this field, and rules and picture follow.
-- **Tools:** Fire (1), Tent (2), Remove (3), New cave. A tent covers 3 × 2 tiles and needs open floor under all
-  of them and enough light at its centre. The hovered footprint is outlined in turquoise (valid) or red.
+- **Tools:** Inspect (1 or Esc, the default), Fire (2), Tent (3), Remove (4), New cave. A tent covers 3 × 2 tiles
+  and needs open floor under all of them and enough light at its centre. The hovered footprint is outlined in
+  turquoise (valid) or red.
+- **Inspect:** hovering a fire shows a fuel bar above it, turquoise while the fire has full reach, amber while its
+  light shrinks, red when little is left (the same thresholds as the three flame sizes). Hovering a tent outlines
+  it and draws a line around the tiles within its working range (`inWorkRange`, the rule the workers use).
 - **Fuel:** a fire burns from full to out in 4 minutes (`FIRE_BURNS_SECONDS`). Its light keeps full reach while it
   has more than half its fuel, then shrinks steadily (`fireStrength`); the flame comes in three sizes. A fire
   that is out leaves coals and no light, and stays in place so it can be fed again.

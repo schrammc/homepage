@@ -300,9 +300,10 @@ function glow(x, y, color, radius, strength, depth) {
   }
 }
 
-// `outline` is where the next click goes: { i, j, length, depth, valid }, or null.
+// `overlay` is what the cursor shows, or null: `footprint` is where the next click goes or what is inspected
+// ({ i, j, length, depth, valid }), `range` a set of tile keys to draw a line around, `fuel` a fire's { i, j, fuel }.
 // `between` is how far the clock is between the last simulation step and the next, from 0 to 1.
-export function render(now, outline, between) {
+export function render(now, overlay, between) {
   const camX = camera.x, camY = camera.y;
   updateFrameLight(now, reducedMotion);
 
@@ -376,15 +377,15 @@ export function render(now, outline, between) {
   ].sort((a, b) => a.depth - b.depth);
   for (const thing of moving) thing.draw();
 
-  if (outline) {
-    const color = outline.valid ? validColor : invalidColor;
-    const corners = [iso(outline.i, outline.j), iso(outline.i + outline.length, outline.j), iso(outline.i + outline.length, outline.j + outline.depth), iso(outline.i, outline.j + outline.depth)];
-    for (let k = 0; k < 4; k++) {
-      const [x0, y0] = corners[k], [x1, y1] = corners[(k + 1) % 4];
-      const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
-      for (let t = 0; t <= steps; t++) put(x0 + (x1 - x0) * t / steps - camX, y0 + (y1 - y0) * t / steps - camY, color, 0.8);
-    }
+  if (overlay?.footprint) {
+    const footprint = overlay.footprint;
+    const color = footprint.valid ? validColor : invalidColor;
+    const corners = [iso(footprint.i, footprint.j), iso(footprint.i + footprint.length, footprint.j), iso(footprint.i + footprint.length, footprint.j + footprint.depth), iso(footprint.i, footprint.j + footprint.depth)];
+    for (let k = 0; k < 4; k++) line(corners[k], corners[(k + 1) % 4], color, 0.8);
   }
+  if (overlay?.range) drawRange(overlay.range);
+  if (overlay?.fuel) drawFuelBar(overlay.fuel);
+
 
   context.putImageData(frame, 0, 0);
 }
@@ -410,6 +411,38 @@ function drawStalk(patch, index, sx, sy, shade, depth) {
     const top = sy - height;
     put(x, top, shade(ripeBud), 1, depth); put(x + side, top, shade(ripeBudShadow), 1, depth);
     put(x, top - 1, shade(ripeBud), 1, depth); put(x + side, top - 1, shade(ripeBud), 1, depth);
+  }
+}
+
+// A line in world pixels, on top of everything: for the cursor, not part of the scene
+function line([x0, y0], [x1, y1], color, alpha) {
+  const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+  for (let t = 0; t <= steps; t++) put(x0 + (x1 - x0) * t / steps - camera.x, y0 + (y1 - y0) * t / steps - camera.y, color, alpha);
+}
+
+// The outer edge of a set of tiles: every tile side whose neighbour isn't in the set
+function drawRange(tiles) {
+  for (const key of tiles) {
+    const [i, j] = tileOf(key);
+    if (!tiles.has(keyOf(i - 1, j))) line(iso(i, j), iso(i, j + 1), validColor, 0.6);
+    if (!tiles.has(keyOf(i + 1, j))) line(iso(i + 1, j), iso(i + 1, j + 1), validColor, 0.6);
+    if (!tiles.has(keyOf(i, j - 1))) line(iso(i, j), iso(i + 1, j), validColor, 0.6);
+    if (!tiles.has(keyOf(i, j + 1))) line(iso(i, j + 1), iso(i + 1, j + 1), validColor, 0.6);
+  }
+}
+
+// A small bar above a fire: turquoise while the fire has full reach, amber while its light shrinks
+// (the medium flame), red when little is left (the small flame)
+const barFrame = rgb('#14121a'), barEmpty = rgb('#3a3644'), barAmber = rgb('#f2a33a');
+const BAR_LENGTH = 14;
+function drawFuelBar({ i, j, fuel }) {
+  const [x, y] = iso(i + 0.5, j + 0.5);
+  const left = Math.round(x - camera.x) - BAR_LENGTH / 2 - 1, top = Math.round(y - camera.y) - 26;
+  const filled = fuel > 0 ? Math.max(1, Math.round(fuel * BAR_LENGTH)) : 0;
+  const color = fuel > 0.5 ? validColor : fuel > 0.2 ? barAmber : invalidColor;
+  for (let dx = 0; dx < BAR_LENGTH + 2; dx++) for (let dy = 0; dy < 4; dy++) {
+    const inside = dx > 0 && dx <= BAR_LENGTH && dy > 0 && dy < 3;
+    put(left + dx, top + dy, inside ? (dx <= filled ? color : barEmpty) : barFrame, inside ? 1 : 0.85);
   }
 }
 

@@ -31,6 +31,10 @@ body {
     touch-action: none;
 }
 
+.cave.inspecting {
+    cursor: default;
+}
+
 .cave.dragging {
     cursor: grabbing;
 }

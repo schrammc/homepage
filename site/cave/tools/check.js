@@ -100,9 +100,9 @@ async function snapshots(directory) {
   await page.clock.runFor(500);
   await take('1-start');
 
-  await page.keyboard.press('1');
-  for (const [dx, dy] of FIRES) await page.mouse.click(middle[0] + dx, middle[1] + dy);
   await page.keyboard.press('2');
+  for (const [dx, dy] of FIRES) await page.mouse.click(middle[0] + dx, middle[1] + dy);
+  await page.keyboard.press('3');
   for (const [dx, dy] of TENTS) await page.mouse.click(middle[0] + dx, middle[1] + dy);
   await page.mouse.move(middle[0] + 250, middle[1] - 150);
   await page.clock.runFor(500);
@@ -113,7 +113,7 @@ async function snapshots(directory) {
   await take('3-after-40s');
 
   // Remove the first fire, let the dark come back, and pan the camera with the keyboard
-  await page.keyboard.press('3');
+  await page.keyboard.press('4');
   await page.mouse.click(middle[0], middle[1]);
   await page.keyboard.down('ArrowLeft');
   await page.clock.runFor(400);
@@ -167,7 +167,7 @@ async function measurePerformance() {
   }
   await page.waitForTimeout(500);
   await measure('1 fire');
-  await page.keyboard.press('1');
+  await page.keyboard.press('2');
   for (let x = 40; x < box.width; x += 70) for (let y = 30; y < box.height; y += 50) await page.mouse.click(box.x + x, box.y + y);
   await page.mouse.move(0, 0);
   await measure('many fires');
