@@ -15,8 +15,9 @@ function estimate(i, j, toI, toJ) {
 // From the tile (fromI, fromJ) to the nearest tile for which isGoal(i, j) holds, searching toward
 // (towardI, towardJ). Without a point to search toward, it searches evenly in all directions, which
 // finds the nearest of many goals. Returns the tiles to step on, without the start, or null if there is no way.
-// The start may be blocked (someone standing where a tent was just put up); every other tile must be walkable.
-export function findPath(fromI, fromJ, isGoal, towardI, towardJ) {
+// The start may be blocked (someone standing where a tent was just put up); every other tile must be passable,
+// which by default means walkable (the simulation also asks for paths that stay in the light).
+export function findPath(fromI, fromJ, isGoal, towardI, towardJ, passable = walkable) {
   const start = keyOf(fromI, fromJ);
   const cost = new Map([[start, 0]]), cameFrom = new Map();
   const guess = towardI === undefined ? () => 0 : (i, j) => estimate(i, j, towardI, towardJ);
@@ -34,8 +35,8 @@ export function findPath(fromI, fromJ, isGoal, towardI, towardJ) {
     }
     for (const [a, b, stepCost] of NEIGHBOURS) {
       const ni = i + a, nj = j + b;
-      if (!walkable(ni, nj)) continue;
-      if (a && b && (!walkable(i + a, j) || !walkable(i, j + b))) continue;
+      if (!passable(ni, nj)) continue;
+      if (a && b && (!passable(i + a, j) || !passable(i, j + b))) continue;
       const next = keyOf(ni, nj), newCost = cost.get(key) + stepCost;
       if (closed.has(next) || newCost >= (cost.get(next) ?? Infinity)) continue;
       cost.set(next, newCost);
@@ -47,23 +48,23 @@ export function findPath(fromI, fromJ, isGoal, towardI, towardJ) {
 }
 
 // Whether someone can walk in a straight line from one point to another without touching a blocked tile
-export function lineIsClear(i0, j0, i1, j1) {
+export function lineIsClear(i0, j0, i1, j1, passable = walkable) {
   const steps = Math.ceil(Math.hypot(i1 - i0, j1 - j0) * 4);
   for (let k = 1; k <= steps; k++) {
-    if (!walkable(Math.floor(i0 + (i1 - i0) * k / steps), Math.floor(j0 + (j1 - j0) * k / steps))) return false;
+    if (!passable(Math.floor(i0 + (i1 - i0) * k / steps), Math.floor(j0 + (j1 - j0) * k / steps))) return false;
   }
   return true;
 }
 
 // Turn a tile path into points to walk to, from the position (i, j): the centre of each tile, then
 // skip every point that can be reached in a straight line from the one before
-export function waypoints(i, j, tiles) {
+export function waypoints(i, j, tiles, passable = walkable) {
   const points = tiles.map(([ti, tj]) => ({ i: ti + 0.5, j: tj + 0.5 }));
   const kept = [];
   let from = { i, j };
   for (let k = 0; k < points.length; k++) {
     const next = points[k + 1];
-    if (next && lineIsClear(from.i, from.j, next.i, next.j)) continue;
+    if (next && lineIsClear(from.i, from.j, next.i, next.j, passable)) continue;
     kept.push(points[k]);
     from = points[k];
   }

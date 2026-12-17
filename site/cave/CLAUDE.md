@@ -54,8 +54,9 @@ needs a third kind of action (clicking to harvest, steering a soldier, selling b
   fuel (walls, mushroom beds). Stalks are also the building material. In stalks per minute: a fire burns 2.5,
   a bed gives size × pace × 0.67, 1.5 to 4.2 and 2.7 on average, so one average bed keeps one fire alive
   with a little to spare. Building comes from beds beyond the first per fire: the economy rewards fires that
-  light several beds, and a fire without a bed has to be fed from elsewhere. A fire that has gone out can be fed again from within a neighbouring fire's light,
-  so a network of fires holds itself up and a lone outpost can die.
+  light several beds, and a fire without a bed has to be fed from elsewhere. A fire that has gone out can be
+  fed again from within a neighbouring fire's light, so a network of fires holds itself up and a lone outpost
+  can die.
 - **Pause and speed controls** fit a game that is mostly watched; the fixed simulation step makes them cheap.
 
 ## Plan
@@ -65,7 +66,7 @@ needs a third kind of action (clicking to harvest, steering a soldier, selling b
 3. Permanent residents: each tent has up to three fixed people with their own look and a role (default: worker),
    who go inside and come out again as the same person.
 4. ~~Worker jobs~~ (done, still with people who come and go; step 3 is still open).
-5. Tuning with a fast-forward check: run half an hour of game time in seconds and report each fire's fuel balance.
+5. Tuning with a fast-forward check: the check exists (`balance`, see Checking changes); the tuning doesn't yet.
 6. Costs, to be adjusted (decided, not designed yet):
    - A new fire starts full, so 2 stalks buy about 4 minutes of light, while 2 stalks fed to a fire are only
      about 14 %. Building and fuel should be priced consistently.
@@ -120,10 +121,9 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   nothing back. A new fire still starts full.
 - **Starting base:** one fire in open ground near the middle, a tent in its light and a woodpile with 7 stalks
   (half full) within the tent's range, each placed where the most tiles around it stay open and about three tiles
-  from the fire. Left alone for eight minutes (seeds 424242, 99, 7): with two lit beds the stock held at 5–10;
-  with three it ran empty and the fire sank to about 60 %; with one the stock was gone after three minutes and
-  the fire out after seven. The start ignores where the beds are, so how hard a cave starts varies a lot. The hovered footprint is outlined in turquoise (valid)
-  or red.
+  from the fire, never right next to a mushroom bed (a bed at a wall may have only one open side). The start
+  ignores how many beds it lights, so how hard a cave starts varies a lot: see the balance check below.
+- **Placing:** the hovered footprint is outlined in turquoise (valid) or red.
 - **Inspect:** hovering a fire shows a fuel bar above it, turquoise while the fire has full reach, amber while its
   light shrinks, red when little is left (the same thresholds as the three flame sizes). Hovering a tent outlines
   it and draws a line around the tiles within its working range (`inWorkRange`, the rule the workers use).
@@ -160,7 +160,9 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   buffer ends up further forward. People mark their hidden pixels while they are drawn. One pass per frame then
   fills and outlines them (`drawGhosts`); the outline only goes on pixels outside every entity.
 - **Paths:** A* over walkable tiles in eight directions, never diagonally between two walls; the tile path is
-  then straightened wherever the straight line is clear. People follow it as a list of waypoints.
+  then straightened wherever the straight line is clear. People follow it as a list of waypoints. Work and
+  wandering keep to tiles lit at least 0.2, the light below which people turn back and go home (checked on the
+  tile they stand on); only the way home may cross the dark.
 - **Watchers:** red eyes in the dark that vanish once light reaches their tile.
 - Camera: drag with the mouse, or arrow keys / WASD.
 - The seed is in the address (`/cave/?seed=424242`), so a cave can be reloaded or shared.
@@ -174,6 +176,15 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   at 480 × 270 after each step. The same code always gives the same pixels.
 - `node site/cave/tools/check.js compare <dirA> <dirB>` counts differing pixels. A refactor that should change
   nothing must come out identical: take snapshots before and after.
+- `node site/cave/tools/check.js balance [minutes] [seed ...]` runs the simulation alone in Node (no browser, no
+  frames: ten caves × 30 minutes in about 1.5 s) from each cave's starting base, with nothing built, and reports
+  the beds in reach and their yield, the fire's fuel, the stock, and where the stalks went (`world.tally`:
+  harvested, burned, wasted by overfilling, stored, fetched, carried inside).
+  First result (10 seeds, 30 minutes, 10 % per stalk): caves whose base lights 2–3 beds (4–9 stalks a minute)
+  keep the fire between 0.7 and 1.0 and end with 4–15 stalks; one bed of 1.6–1.9 a minute dies after 9–12
+  minutes, a bed of 2.9 holds; 3 of 10 bases light no bed and die after about 6 minutes. Where there is a
+  surplus, 30–40 % of the harvest is wasted overfilling fires, and stored and fetched are about equal: workers
+  carry the same stalks in and out of the pile.
 - `node site/cave/tools/check.js performance` measures render time with one fire and with a fire on every fourth
   tile (placed directly, as the build tools only work in the light), and checks that there is exactly one
   animation loop after hiding and showing the tab.
@@ -183,10 +194,11 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - Light ignores walls: a fire lights the far side of a rock, and grass grows there.
 - Nothing threatens anyone yet; the watchers only watch.
 - Not tuned beyond one bed per fire (plan step 5). A bed's pace can't be seen; only its size can be counted.
+- Overfilling: whole bundles go into a fire even when only part fits, and a fetch takes 4 stalks whatever the
+  fire needs; 30–40 % of a surplus is lost that way (see the balance check).
 - People still vanish when they go inside, and stalks they carry go with them (plan step 3).
 - A woodpile in a one-tile passage blocks it: workers can't get past, and beds behind it can't be harvested.
   Nothing warns about that yet.
-- Fetching takes 4 stalks even when the fire needs fewer; what doesn't fit in the fire is lost.
 - Walls are only cut down when they stand directly in front of floor; taller ones further forward still hide
   floor, which the ghosts work around. Mushrooms, flames and watchers behind walls stay hidden (a hidden fire
   pit shows as a ghost, its flame doesn't).

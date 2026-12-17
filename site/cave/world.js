@@ -46,6 +46,9 @@ export const world = {
   staticChanged: false,  // set when something drawn into the static layer changed (a woodpile's stock)
   people: [],
   time: 0,          // milliseconds of simulation so far
+  // Where the stalks went, for the balance check: harvested, burned in fires, wasted (fed to a fire past full),
+  // stored in and fetched from woodpiles, carried inside a tent by someone going home
+  tally: null,
   // The simulation's own random numbers, seeded with the cave, so the same cave and the
   // same actions at the same ticks play out the same way
   random: Math.random,
@@ -121,6 +124,7 @@ export function roomFor(target) {
 export function generate(seed) {
   world.seed = seed;
   world.time = 0;
+  world.tally = { harvested: 0, burned: 0, wasted: 0, stored: 0, fetched: 0, carriedInside: 0 };
   world.random = seededRandom(seed ^ 0x5EED);
   const random = seededRandom(seed);
   for (let attempt = 0; attempt < 20; attempt++) {

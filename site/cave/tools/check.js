@@ -4,6 +4,9 @@
 //   node site/cave/tools/check.js compare <dirA> <dirB> count differing pixels between two runs
 //   node site/cave/tools/check.js performance           render cost with one fire and with many,
 //                                                       and the number of animation loops
+//   node site/cave/tools/check.js balance [minutes] [seed ...]
+//                                                       fast-forward the starting base, left alone,
+//                                                       and report where the stalks went
 //
 // This folder is excluded from the deploy (see .github/workflows/deploy.yml).
 //
@@ -207,8 +210,55 @@ async function measurePerformance() {
   if (errors.length || loops !== 1) process.exitCode = 1;
 }
 
+// The simulation alone, in Node: no browser, no frames, so half an hour of game time takes a second or two.
+// Every cave starts with its base (fire, tent, half-full woodpile) and nobody builds anything.
+const BALANCE_SEEDS = [424242, 99, 7, 1, 2, 3, 4, 5, 6, 8];
+async function balance(minutes, seeds) {
+  const { pathToFileURL } = require('url');
+  // With the same ?v suffix as the modules use among themselves, so each is loaded once
+  const load = name => import(`${pathToFileURL(path.join(SITE, 'cave', name)).href}?v=ASSET_VERSION`);
+  const { world, generate, fires, stock, keyOf } = await load('world.js');
+  const { step, buildStartingBase, bedYield, inWorkRange, FUEL_PER_STALK } = await load('simulation.js');
+  const burnsPerMinute = 60 / (240 * FUEL_PER_STALK);
+  console.log(`${minutes} minutes of game time per cave, nothing built. A fire burns ${burnsPerMinute.toFixed(1)} stalks a minute.`);
+  console.log('Beds: lit beds in the tent\'s range after one minute, and what they give together in stalks a minute.');
+  console.log('Fuel: lowest, average and last; then every five minutes. Stalks: totals over the whole run.\n');
+  console.log('seed      beds  stalks/min   fuel low  avg  end   every 5 min                      stock      harvested burned wasted stored fetched inside');
+  const started = Date.now();
+  for (const seed of seeds) {
+    const [fireI, fireJ] = generate(seed);
+    buildStartingBase(fireI, fireJ);
+    const tentKey = [...world.objects].find(([, object]) => object.type === 'tent')?.[0];
+    const startStock = stock();
+    let lowest = 1, total = 0, beds = [], outAt = null;
+    const everyFive = [];
+    const steps = minutes * 600;
+    for (let k = 1; k <= steps; k++) {
+      step();
+      const fuel = fires()[0].fuel;
+      lowest = Math.min(lowest, fuel); total += fuel;
+      if (fuel === 0 && outAt === null) outAt = k / 600;
+      if (k === 600) beds = world.fungus.filter(patch => patch.green === 1 && tentKey !== undefined && inWorkRange(tentKey, patch.i, patch.j));
+      if (k % 3000 === 0) everyFive.push(fuel.toFixed(2).slice(1));
+    }
+    const tally = world.tally, yieldPerMinute = beds.reduce((sum, patch) => sum + bedYield(patch), 0);
+    const fuel = fires()[0].fuel;
+    console.log([
+      String(seed).padEnd(9), String(beds.length).padStart(4), yieldPerMinute.toFixed(1).padStart(11),
+      '  ', lowest.toFixed(2).padStart(7), (total / steps).toFixed(2).padStart(5), fuel.toFixed(2).padStart(5),
+      '  ', everyFive.join(' ').padEnd(31),
+      `${startStock} → ${stock()}`.padEnd(10),
+      String(tally.harvested).padStart(10), String(tally.burned).padStart(7), String(tally.wasted).padStart(7),
+      String(tally.stored).padStart(7), String(tally.fetched).padStart(8), String(tally.carriedInside).padStart(7),
+      outAt === null ? '' : `  out after ${outAt.toFixed(1)} min`,
+    ].join(' '));
+  }
+  console.log(`\n${seeds.length} caves in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+}
+
 const [command, ...rest] = process.argv.slice(2);
 if (command === 'snapshots' && rest[0]) snapshots(rest[0]);
 else if (command === 'compare' && rest.length === 2) compare(rest[0], rest[1]);
 else if (command === 'performance') measurePerformance();
-else { console.error('Usage: node site/cave/tools/check.js snapshots <dir> | compare <dirA> <dirB> | performance'); process.exitCode = 2; }
+else if (command === 'balance') balance(Number(rest[0]) || 30, rest.length > 1 ? rest.slice(1).map(Number) : BALANCE_SEEDS);
+else { console.error('Usage: node site/cave/tools/check.js snapshots <dir> | compare <dirA> <dirB> | performance | balance [minutes] [seed ...]'); process.exitCode = 2; }

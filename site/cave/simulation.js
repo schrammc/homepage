@@ -6,8 +6,8 @@
 // frame rate, so rules and their numbers behave the same on every machine and a game
 // can be paused, sped up or replayed. The renderer interpolates between steps.
 
-import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, hash, keyOf, tileOf, walkable, fires } from './world.js?v=ASSET_VERSION';
-import { lightAt, lit, fireStrength } from './light.js?v=ASSET_VERSION';
+import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, hash, keyOf, tileOf, walkable, roomFor, rebuildOccupancy, newPile, fires } from './world.js?v=ASSET_VERSION';
+import { lightAt, lit, litToBuild, fireStrength } from './light.js?v=ASSET_VERSION';
 import { findPath, waypoints } from './paths.js?v=ASSET_VERSION';
 
 export const STEP = 100;               // milliseconds: ten steps a second
@@ -64,6 +64,12 @@ function growGrass(seconds) {
 const MUSHROOMS_TURN_ABOVE = GRASS_GROWS_ABOVE, MUSHROOMS_REVERT_BELOW = GRASS_DIES_BELOW;
 const TURNING_SECONDS = 2, STALKS_GROW_SECONDS = 90, STALKS_WITHER_SECONDS = 15;
 
+// Each bed grows at its own pace, from 0.75 to 1.25, fixed by where it is
+const paceOf = patch => 0.75 + 0.5 * hash(patch.i, patch.j, world.seed + 78);
+
+// What a bed gives in the light, in stalks a minute: one stalk per mushroom each time it ripens
+export const bedYield = patch => patch.dots.length * paceOf(patch) * 60 / STALKS_GROW_SECONDS;
+
 function updateMushrooms(seconds) {
   for (const patch of world.fungus) {
     const light = lightAt(patch.i, patch.j);
@@ -73,8 +79,7 @@ function updateMushrooms(seconds) {
     } else if (light >= MUSHROOMS_TURN_ABOVE) {
       patch.green = Math.min(1, patch.green + seconds / TURNING_SECONDS);
       // Stalks only start once the patch has turned, each patch at its own pace
-      const pace = 0.75 + 0.5 * hash(patch.i, patch.j, world.seed + 78);
-      if (patch.green === 1) patch.stalks = Math.min(1, patch.stalks + pace * seconds / STALKS_GROW_SECONDS);
+      if (patch.green === 1) patch.stalks = Math.min(1, patch.stalks + paceOf(patch) * seconds / STALKS_GROW_SECONDS);
     }
   }
 }
@@ -96,11 +101,15 @@ function doorOf(anchor) {
 
 // Set someone on the way to the nearest tile where isGoal holds, ending at `end` if given (a point in
 // the goal tile) or else in the middle of it. Returns false, and changes nothing, if there is no way.
-function walkTo(person, isGoal, towardI, towardJ, end) {
-  const tiles = findPath(Math.floor(person.i), Math.floor(person.j), isGoal, towardI, towardJ);
+// Work and wandering keep to the light: a path through the dark would send its walker home halfway.
+// The same tiles and threshold as the turn-back rule in updatePeople, so the two never disagree.
+const inLight = (i, j) => walkable(i, j) && lightAt(i, j) >= LIGHT_TO_WORK_IN;
+
+function walkTo(person, isGoal, towardI, towardJ, end, passable = inLight) {
+  const tiles = findPath(Math.floor(person.i), Math.floor(person.j), isGoal, towardI, towardJ, passable);
   if (!tiles) return false;
   const [goalI, goalJ] = tiles.length ? tiles[tiles.length - 1] : [Math.floor(person.i), Math.floor(person.j)];
-  person.path = waypoints(person.i, person.j, tiles);
+  person.path = waypoints(person.i, person.j, tiles, passable);
   const last = end ?? { i: goalI + 0.5, j: goalJ + 0.5 };
   if (person.path.length) person.path[person.path.length - 1] = last; else person.path.push(last);
   return true;
@@ -110,7 +119,7 @@ function goHome(person) {
   const door = doorOf(person.tent);
   if (!door) return false;
   // Rather a straight line home than standing outside in the dark
-  if (!walkTo(person, (i, j) => i === door[0] && j === door[1], door[0], door[1])) person.path = [{ i: door[0] + 0.5, j: door[1] + 0.5 }];
+  if (!walkTo(person, (i, j) => i === door[0] && j === door[1], door[0], door[1], undefined, walkable)) person.path = [{ i: door[0] + 0.5, j: door[1] + 0.5 }];
   person.task = 'home';
   person.wait = 0;
   return true;
@@ -139,7 +148,7 @@ function pathLength(person) {
 
 // Of a full fire: 10 stalks fill one, which burns 2.5 stalks a minute. An average bed (4 stalks every 90 s)
 // gives 2.7 a minute, so one bed keeps one fire alive with a little to spare for building.
-const FUEL_PER_STALK = 0.1;
+export const FUEL_PER_STALK = 0.1;
 export const WORK_RANGE = 9;      // tiles from the middle of the tent: fires and beds a tent looks after
 const FIRE_WANTS_FUEL_BELOW = 0.9;
 // A fire at full reach (above half) with a reserve: when every fire near a tent is this well fed, stalks go
@@ -244,10 +253,14 @@ function finishWork(person) {
   if (person.task === 'harvesting' && person.patch.stalks === 1) {
     person.carrying = person.patch.dots.length;
     person.patch.stalks = 0;
+    world.tally.harvested += person.carrying;
   }
   if (person.task === 'feeding') {
     const fire = world.objects.get(person.fire);
     if (fire?.type === 'fire') {
+      // Whole bundles go in; what doesn't fit is lost
+      const fits = Math.min(person.carrying, Math.ceil((1 - fire.fuel) / FUEL_PER_STALK - 1e-9));
+      world.tally.burned += fits; world.tally.wasted += person.carrying - fits;
       fire.fuel = Math.min(1, fire.fuel + person.carrying * FUEL_PER_STALK);
       person.carrying = 0;
       world.changes++;  // the light grows again
@@ -259,6 +272,7 @@ function finishWork(person) {
     const moved = person.task === 'storing' ? Math.min(person.carrying, PILE_HOLDS - pile.stalks) : -Math.min(pile.stalks, FETCH_AT_ONCE);
     pile.stalks += moved;
     person.carrying -= moved;
+    if (moved > 0) world.tally.stored += moved; else world.tally.fetched -= moved;
     world.staticChanged = true;  // the pile is drawn into the static layer
   }
   person.task = null; person.patch = null; person.fire = null; person.pile = null;
@@ -311,10 +325,11 @@ function updatePeople(delta) {
       hair: pick(hairColors), skin: pick(skinColors), shirt: pick(shirtColors),
     });
   }
-  world.people = world.people.filter(person => {
+  const before = world.people;
+  world.people = before.filter(person => {
     if (world.objects.get(person.tent)?.type !== 'tent') return false;  // the tent is gone, and its people with it
     // In the dark, head home and go inside
-    if (person.task !== 'home' && lightAt(person.i - 0.5, person.j - 0.5) < 0.2 && !goHome(person)) return false;
+    if (person.task !== 'home' && lightAt(Math.floor(person.i), Math.floor(person.j)) < LIGHT_TO_WORK_IN && !goHome(person)) return false;
     if (person.wait > 0) {
       person.wait -= delta;
       if (person.wait <= 0 && WORKING.has(person.task)) finishWork(person);
@@ -324,4 +339,52 @@ function updatePeople(delta) {
     chooseTask(person);
     return true;
   });
+  // Whoever went inside took what they carried with them (until residents stay, plan step 3)
+  if (world.people.length < before.length) {
+    for (const person of before) if (!world.people.includes(person)) world.tally.carriedInside += person.carrying;
+  }
+}
+
+// ---------- The start ----------
+
+// The starting base: the fire generate() placed, a tent in its light and a half-full woodpile, everything
+// else has to be paid for. Each goes where the most tiles around it stay open, so the base doesn't close a
+// passage, and about three tiles from the fire.
+export function buildStartingBase(fireI, fireJ) {
+  const openAround = target => {
+    let open = 0;
+    for (let i = target.i - 1; i <= target.i + target.length; i++) for (let j = target.j - 1; j <= target.j + target.depth; j++) {
+      const inside = i >= target.i && i < target.i + target.length && j >= target.j && j < target.j + target.depth;
+      if (!inside && walkable(i, j)) open++;
+    }
+    return open;
+  };
+  // Never right next to a mushroom bed: a bed at a wall may have only one open side
+  const besideBed = target => {
+    for (let i = target.i - 1; i <= target.i + target.length; i++) for (let j = target.j - 1; j <= target.j + target.depth; j++) {
+      if (world.mushroomTiles.has(keyOf(i, j))) return true;
+    }
+    return false;
+  };
+  const place = (length, depth, fits) => {
+    let best = null, bestScore = -Infinity;
+    for (let i = fireI - 7; i <= fireI + 7; i++) for (let j = fireJ - 7; j <= fireJ + 7; j++) {
+      const target = { i, j, length, depth };
+      if (!roomFor(target) || !litToBuild(target) || !fits(target) || besideBed(target)) continue;
+      const fromFire = Math.hypot(i + (length - 1) / 2 - fireI, j + (depth - 1) / 2 - fireJ);
+      const score = openAround(target) - 2 * Math.abs(fromFire - 3);
+      if (score > bestScore) { bestScore = score; best = target; }
+    }
+    return best;
+  };
+  const tent = place(TENT_LENGTH, TENT_DEPTH, lit);
+  if (!tent) return;
+  const tentKey = keyOf(tent.i, tent.j);
+  world.objects.set(tentKey, { type: 'tent', variant: Math.floor(hash(tent.i, tent.j, world.seed) * 4), nextSpawn: world.time + 1500 });
+  rebuildOccupancy();
+  const pile = place(PILE_SIZE, PILE_SIZE, target => inWorkRange(tentKey, target.i + 0.5, target.j + 0.5));
+  if (pile) {
+    world.objects.set(keyOf(pile.i, pile.j), { ...newPile(), stalks: Math.floor(PILE_HOLDS / 2) });
+    rebuildOccupancy();
+  }
 }

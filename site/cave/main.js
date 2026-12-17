@@ -6,9 +6,9 @@
 // world.js, the light in light.js, grass and people in simulation.js, and all drawing
 // in render.js.
 
-import { world, MAP, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, PILE_HOLDS, COSTS, keyOf, tileOf, hash, footprint, rebuildOccupancy, roomFor, walkable, generate, newFire, newPile, stock, pay } from './world.js?v=ASSET_VERSION';
+import { world, MAP, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, stock, pay } from './world.js?v=ASSET_VERSION';
 import { lit, litToBuild } from './light.js?v=ASSET_VERSION';
-import { STEP, step, inWorkRange } from './simulation.js?v=ASSET_VERSION';
+import { STEP, step, inWorkRange, buildStartingBase } from './simulation.js?v=ASSET_VERSION';
 import { camera, attach, buildStatic, repaintTiles, render, clampCamera, centerOn, fitToWindow, tileAt } from './render.js?v=ASSET_VERSION';
 
 const canvas = document.querySelector('.cave');
@@ -112,41 +112,6 @@ function newCave(caveSeed) {
   const address = new URL(location.href);
   address.searchParams.set('seed', String(caveSeed));
   history.replaceState(null, '', address);
-}
-
-// The starting base: the fire generate() placed, a tent in its light and a half-full woodpile, everything
-// else has to be paid for. Each goes where the most tiles around it stay open, so the base doesn't close a
-// passage, and about three tiles from the fire.
-function buildStartingBase(fireI, fireJ) {
-  const openAround = target => {
-    let open = 0;
-    for (let i = target.i - 1; i <= target.i + target.length; i++) for (let j = target.j - 1; j <= target.j + target.depth; j++) {
-      const inside = i >= target.i && i < target.i + target.length && j >= target.j && j < target.j + target.depth;
-      if (!inside && walkable(i, j)) open++;
-    }
-    return open;
-  };
-  const place = (length, depth, fits) => {
-    let best = null, bestScore = -Infinity;
-    for (let i = fireI - 7; i <= fireI + 7; i++) for (let j = fireJ - 7; j <= fireJ + 7; j++) {
-      const target = { i, j, length, depth };
-      if (!roomFor(target) || !litToBuild(target) || !fits(target)) continue;
-      const fromFire = Math.hypot(i + (length - 1) / 2 - fireI, j + (depth - 1) / 2 - fireJ);
-      const score = openAround(target) - 2 * Math.abs(fromFire - 3);
-      if (score > bestScore) { bestScore = score; best = target; }
-    }
-    return best;
-  };
-  const tent = place(TENT_LENGTH, TENT_DEPTH, lit);
-  if (!tent) return;
-  const tentKey = keyOf(tent.i, tent.j);
-  world.objects.set(tentKey, { type: 'tent', variant: Math.floor(hash(tent.i, tent.j, world.seed) * 4), nextSpawn: world.time + 1500 });
-  rebuildOccupancy();
-  const pile = place(PILE_SIZE, PILE_SIZE, target => inWorkRange(tentKey, target.i + 0.5, target.j + 0.5));
-  if (pile) {
-    world.objects.set(keyOf(pile.i, pile.j), { ...newPile(), stalks: Math.floor(PILE_HOLDS / 2) });
-    rebuildOccupancy();
-  }
 }
 
 function selectTool(name) {
