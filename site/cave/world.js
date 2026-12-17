@@ -6,6 +6,7 @@ export const MAP = 56;
 export const WALL = 1, FLOOR = 0, WATER = 2;
 export const TENT_LENGTH = 3, TENT_DEPTH = 2;  // tiles along i and along j
 export const FIRE_BURNS_SECONDS = 240;         // from full to out, unless someone feeds it
+export const PILE_SIZE = 2, PILE_HOLDS = 15;   // a woodpile covers 2 x 2 tiles and holds 15 stalks
 
 export function seededRandom(seed) {
   let state = seed >>> 0;
@@ -42,6 +43,7 @@ export const world = {
   grass: null,
   grassStage: null,
   changes: 0,       // counts changes to the objects, so derived things like the light know when to update
+  staticChanged: false,  // set when something drawn into the static layer changed (a woodpile's stock)
   people: [],
   time: 0,          // milliseconds of simulation so far
   // The simulation's own random numbers, seeded with the cave, so the same cave and the
@@ -53,9 +55,11 @@ export const keyOf = (i, j) => i * MAP + j;
 
 // A fire with a full load of fuel, from 0 (out) to 1 (full)
 export const newFire = () => ({ type: 'fire', phase: Math.random() * 100, fuel: 1 });
+// An empty woodpile
+export const newPile = () => ({ type: 'pile', stalks: 0 });
 export const tileOf = key => [Math.floor(key / MAP), key % MAP];
 
-export const footprint = object => object.type === 'tent' ? [TENT_LENGTH, TENT_DEPTH] : [1, 1];
+export const footprint = object => object.type === 'tent' ? [TENT_LENGTH, TENT_DEPTH] : object.type === 'pile' ? [PILE_SIZE, PILE_SIZE] : [1, 1];
 
 // Call after every change to which objects stand where. Also tells the light that it is out of date.
 // (A fire's fuel changes the light without moving anything: that bumps world.changes on its own.)

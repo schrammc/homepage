@@ -4,7 +4,8 @@
 // changes), then every frame the visible part is copied out, multiplied by a dithered light
 // map, and the glowing things (flames, embers, fungus, eyes) and people are added on top.
 
-import { world, MAP, WALL, WATER, TENT_LENGTH, TENT_DEPTH, hash, keyOf, tileOf, footprint, fires } from './world.js?v=ASSET_VERSION';
+import { world, MAP, WALL, WATER, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, PILE_HOLDS, hash, keyOf, tileOf, footprint, fires } from './world.js?v=ASSET_VERSION';
+import { WORKING } from './simulation.js?v=ASSET_VERSION';
 import { lightAt, updateFrameLight, frameLight, fireStrength, SAMPLES, MARGIN, GRID } from './light.js?v=ASSET_VERSION';
 
 export const VIEW_W = 480, VIEW_H = 270;
@@ -176,6 +177,35 @@ function drawTent(i, j, variant) {
   }
 }
 
+// A woodpile: a dark bed with a post at each corner, and one bundle of stalks for each stalk it holds,
+// stacked like logs in a triangle of 5, 4, 3, 2 and 1, bottom first and back to front, so how full it is
+// shows at a glance
+const pileGround = rgb('#33291f'), bundleShadow = rgb('#1f3a26');
+const PILE_EDGE = 0.15, PILE_INNER = PILE_SIZE - 2 * PILE_EDGE, BUNDLE_LENGTH = 1.1, BUNDLE_SPACING = 0.27, LAYER_HEIGHT = 3;
+// Where each bundle lies: across the bed (in tiles from its back edge) and its layer
+const pileSlots = [5, 4, 3, 2, 1].flatMap((count, layer) =>
+  Array.from({ length: count }, (_, k) => [PILE_INNER / 2 + (k - (count - 1) / 2) * BUNDLE_SPACING, layer])).slice(0, PILE_HOLDS);
+
+function drawPile(i, j, stalks) {
+  const bi = i + PILE_EDGE, bj = j + PILE_EDGE;
+  polygon([iso(bi, bj), iso(bi + PILE_INNER, bj), iso(bi + PILE_INNER, bj + PILE_INNER), iso(bi, bj + PILE_INNER)], pileGround);
+  const post = (a, b) => { const [x, y] = iso(bi + a, bj + b); for (let h = 0; h < 6; h++) dot(x, y - h, h === 5 ? log : logDark); };
+  post(0, 0); post(PILE_INNER, 0); post(0, PILE_INNER);
+  const start = (PILE_INNER - BUNDLE_LENGTH) / 2;
+  for (const [across, layer] of pileSlots.slice(0, stalks)) {
+    // A bundle lies along i: a dark underside, a lighter top, and the buds at its front end
+    const z = layer * LAYER_HEIGHT + 1;
+    const [x0, y0] = iso(bi + start, bj + across, z), [x1, y1] = iso(bi + start + BUNDLE_LENGTH, bj + across, z);
+    const steps = Math.round(Math.abs(x1 - x0));
+    for (let t = 0; t <= steps; t++) {
+      const x = x0 + (x1 - x0) * t / steps, y = y0 + (y1 - y0) * t / steps;
+      dot(x, y + 1, bundleShadow); dot(x, y, stalkColors[0]);
+      dot(x, y - 1, t === steps ? ripeBud : t === steps - 1 ? ripeBudShadow : stalkColors[t % 4 === 1 ? 2 : 1]);
+    }
+  }
+  post(PILE_INNER, PILE_INNER);
+}
+
 function drawFirePit(i, j) {
   const [x, y] = iso(i + 0.5, j + 0.5);
   for (let k = 0; k < 8; k++) {
@@ -215,6 +245,7 @@ export function buildStatic() {
       const object = objects.get(anchor), [ai, aj] = tileOf(anchor);
       if (object.type === 'tent') drawTent(ai, aj, object.variant);
       if (object.type === 'fire') drawFirePit(ai, aj);
+      if (object.type === 'pile') drawPile(ai, aj, object.stalks);
     }
   }
 }
@@ -385,6 +416,7 @@ export function render(now, overlay, between) {
   }
   if (overlay?.range) drawRange(overlay.range);
   if (overlay?.fuel) drawFuelBar(overlay.fuel);
+  if (overlay?.stock) drawStockBar(overlay.stock);
 
 
   context.putImageData(frame, 0, 0);
@@ -437,13 +469,23 @@ const barFrame = rgb('#14121a'), barEmpty = rgb('#3a3644'), barAmber = rgb('#f2a
 const BAR_LENGTH = 14;
 function drawFuelBar({ i, j, fuel }) {
   const [x, y] = iso(i + 0.5, j + 0.5);
-  const left = Math.round(x - camera.x) - BAR_LENGTH / 2 - 1, top = Math.round(y - camera.y) - 26;
-  const filled = fuel > 0 ? Math.max(1, Math.round(fuel * BAR_LENGTH)) : 0;
-  const color = fuel > 0.5 ? validColor : fuel > 0.2 ? barAmber : invalidColor;
+  drawBar(Math.round(x - camera.x), Math.round(y - camera.y) - 26, fuel, fuel > 0.5 ? validColor : fuel > 0.2 ? barAmber : invalidColor);
+}
+
+// A framed bar centred on (centre, top), filled to `share` from 0 to 1: anything above nothing shows at least one pixel
+function drawBar(centre, top, share, color) {
+  const left = centre - BAR_LENGTH / 2 - 1;
+  const filled = share > 0 ? Math.max(1, Math.round(share * BAR_LENGTH)) : 0;
   for (let dx = 0; dx < BAR_LENGTH + 2; dx++) for (let dy = 0; dy < 4; dy++) {
     const inside = dx > 0 && dx <= BAR_LENGTH && dy > 0 && dy < 3;
     put(left + dx, top + dy, inside ? (dx <= filled ? color : barEmpty) : barFrame, inside ? 1 : 0.85);
   }
+}
+
+// The same kind of bar above a woodpile, in stalk green: how full it is
+function drawStockBar({ i, j, stalks }) {
+  const [x, y] = iso(i + PILE_SIZE / 2, j + PILE_SIZE / 2);
+  drawBar(Math.round(x - camera.x), Math.round(y - camera.y) - 18, stalks / PILE_HOLDS, stalkColors[2]);
 }
 
 // A fire's flame shrinks with its fuel, so the player can read how much is left at a glance.
@@ -497,7 +539,7 @@ function drawPerson(person, i, j, now) {
   const step = person.path.length && !reducedMotion ? Math.floor(now / 180) % 2 : 0;
   const rows = [...personRows, ...walkingLegs[step]];
   // Bending down and up while harvesting or feeding a fire, so the work can be seen
-  const working = (person.task === 'harvesting' || person.task === 'feeding') && !reducedMotion ? Math.floor(now / 250) % 2 : 0;
+  const working = WORKING.has(person.task) && !reducedMotion ? Math.floor(now / 250) % 2 : 0;
   // Behind a wall or a tent, a person still shows as a faint silhouette: the work at the walls,
   // where the mushroom beds are, has to stay readable
   const draw = (px, py, color, ghost) => { if (!put(px, py, color, 1, depth)) put(px, py, ghost, 0.45); };

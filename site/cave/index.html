@@ -12,17 +12,18 @@
 </head>
 
 <body>
-  <canvas class="cave inspecting" aria-label="An isometric cave lit by campfires. Hover a fire or a tent to inspect it, or choose a tool and click a floor tile."></canvas>
+  <canvas class="cave inspecting" aria-label="An isometric cave lit by campfires. Hover a fire, a tent or a woodpile to inspect it, or choose a tool and click a floor tile."></canvas>
 
   <div class="toolbar" role="toolbar" aria-label="Tools">
     <button type="button" data-tool="inspect" aria-pressed="true">Inspect <kbd>1</kbd></button>
     <button type="button" data-tool="fire" aria-pressed="false">Fire <kbd>2</kbd></button>
     <button type="button" data-tool="tent" aria-pressed="false">Tent <kbd>3</kbd></button>
-    <button type="button" data-tool="remove" aria-pressed="false">Remove <kbd>4</kbd></button>
+    <button type="button" data-tool="pile" aria-pressed="false">Woodpile <kbd>4</kbd></button>
+    <button type="button" data-tool="remove" aria-pressed="false">Remove <kbd>5</kbd></button>
     <button type="button" class="new-cave">New cave</button>
   </div>
 
-  <p class="hint" aria-live="polite">Hover a fire or a tent to inspect it. Drag or use the arrow keys to look around.</p>
+  <p class="hint" aria-live="polite">Hover a fire, a tent or a woodpile to inspect it. Drag or use the arrow keys to look around.</p>
 
   <script type="module" src="/cave/main.js?v=ASSET_VERSION"></script>
 </body>

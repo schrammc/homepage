@@ -100,12 +100,14 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   when objects change), the renderer a grid of four samples per tile with flicker, recomputed each frame and
   interpolated per pixel. Render cost per pixel doesn't depend on the number of fires (about 9 ms a frame with
   fifty fires in the check, against about 60 ms before). Shadows go into this field, and rules and picture follow.
-- **Tools:** Inspect (1 or Esc, the default), Fire (2), Tent (3), Remove (4), New cave. A tent covers 3 × 2 tiles
-  and needs open floor under all of them and enough light at its centre. The hovered footprint is outlined in
-  turquoise (valid) or red.
+- **Tools:** Inspect (1 or Esc, the default), Fire (2), Tent (3), Woodpile (4), Remove (5), New cave. A tent covers
+  3 × 2 tiles and needs open floor under all of them and enough light at its centre. A woodpile covers 2 × 2 and
+  only needs open floor; removing it loses what it holds. The hovered footprint is outlined in turquoise (valid)
+  or red.
 - **Inspect:** hovering a fire shows a fuel bar above it, turquoise while the fire has full reach, amber while its
   light shrinks, red when little is left (the same thresholds as the three flame sizes). Hovering a tent outlines
   it and draws a line around the tiles within its working range (`inWorkRange`, the rule the workers use).
+  Hovering a woodpile shows a green bar for how full it is.
 - **Fuel:** a fire burns from full to out in 4 minutes (`FIRE_BURNS_SECONDS`). Its light keeps full reach while it
   has more than half its fuel, then shrinks steadily (`fireStrength`); the flame comes in three sizes. A fire
   that is out leaves coals and no light, and stays in place so it can be fed again.
@@ -120,12 +122,18 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   stalks are a cooler green than grass, which the warm light turns olive, so they stand out.
 - **People:** each lit tent sends out a person every 8–16 seconds, up to three. They wander to open, lit spots
   near their tent (at most 8 tiles' walk), pause, move on, and walk home and go inside when it gets dark.
-- **Work:** everyone is a worker for now, with this priority list: dark around me → go home; carrying stalks →
-  take them to the hungriest fire within 9 tiles of the tent, even one that is out, as long as the tile beside it
-  is lit; a fire near the tent below 90 % → walk to the nearest ripe, lit bed nobody else is on the way to and
+- **Work:** everyone is a worker for now, with this priority list (the woodpile adds to it, see below):
+  dark around me → go home; carrying stalks → take them to the hungriest fire within 9 tiles of the tent, even
+  one that is out, as long as the tile beside it is lit; a fire near the tent below 90 % → walk to the nearest ripe, lit bed nobody else is on the way to and
   harvest it (1.5 s), which sets its stalks back to 0; otherwise wander. A stalk is 7 % of a full fire
   (`FUEL_PER_STALK`), so a bed of 3–5 gives 20–35 %. People bob while they work and carry a bundle over the
   shoulder. Who is on the way to which bed isn't stored; it is read from everyone's task each time.
+- **Woodpile:** holds up to 15 stalks (`PILE_HOLDS`), drawn as bundles stacked like logs (5, 4, 3, 2, 1), so its fill shows
+  without hovering. It is a buffer: when every fire near a worker's tent has at least 75 % (`WELL_FED`), stalks go
+  to the pile instead of a fire, and harvesting goes on while a pile in range has room. When a fire drops below
+  75 % and no ripe bed is in reach, a worker fetches up to 4 stalks (`FETCH_AT_ONCE`) from the pile. Workers use
+  a pile whose centre is within the tent's range and that has a lit tile beside it. The pile is part of the
+  static buffer, which is rebuilt when its contents change (`world.staticChanged`).
 - **Silhouettes:** a person behind a wall or tent shows as a faint silhouette (their bundle in green), because
   the beds are at the walls and tall walls further forward can hide the floor behind them.
 - **Paths:** A* over walkable tiles in eight directions, never diagonally between two walls; the tile path is
@@ -153,6 +161,9 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - Not tuned yet: in a test with one fire, one tent and five lit beds, the people kept the fire between 60 and
   100 % for ten minutes. That is more than the 60–80 % the economy is meant to give (plan step 5).
 - People still vanish when they go inside, and stalks they carry go with them (plan step 3).
+- A woodpile in a one-tile passage blocks it: workers can't get past, and beds behind it can't be harvested.
+  Nothing warns about that yet. A pile right behind a tall wall is hidden by it, like people are.
+- Fetching takes 4 stalks even when the fire needs fewer; what doesn't fit in the fire is lost.
 - Walls are only cut down when they stand directly in front of floor; taller ones further forward still hide
   floor, which the silhouettes work around.
 

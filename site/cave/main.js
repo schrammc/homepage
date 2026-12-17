@@ -6,7 +6,7 @@
 // world.js, the light in light.js, grass and people in simulation.js, and all drawing
 // in render.js.
 
-import { world, MAP, TENT_LENGTH, TENT_DEPTH, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire } from './world.js?v=ASSET_VERSION';
+import { world, MAP, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile } from './world.js?v=ASSET_VERSION';
 import { lit } from './light.js?v=ASSET_VERSION';
 import { STEP, step, inWorkRange } from './simulation.js?v=ASSET_VERSION';
 import { camera, attach, buildStatic, repaintTiles, render, clampCamera, centerOn, fitToWindow, tileAt } from './render.js?v=ASSET_VERSION';
@@ -23,6 +23,7 @@ let tool = 'inspect', hover = null, dragging = false;
 // removing targets the whole object under it
 function targetOf(tile) {
   if (tool === 'tent') return { i: tile.i - 1, j: tile.j, length: TENT_LENGTH, depth: TENT_DEPTH };
+  if (tool === 'pile') return { i: tile.i, j: tile.j, length: PILE_SIZE, depth: PILE_SIZE };
   if (tool === 'remove') {
     const anchor = world.occupied.get(keyOf(tile.i, tile.j));
     if (anchor !== undefined) {
@@ -50,6 +51,7 @@ function useTool(tile) {
   const key = keyOf(target.i, target.j);
   if (tool === 'remove') world.objects.delete(target.anchor);
   else if (tool === 'tent') world.objects.set(key, { type: 'tent', variant: Math.floor(Math.random() * 4), nextSpawn: world.time + 2500 });
+  else if (tool === 'pile') world.objects.set(key, newPile());
   else world.objects.set(key, newFire());
   hint.textContent = 'Tents need light. Hover a fire or a tent to inspect it.';
   rebuildOccupancy();
@@ -57,7 +59,7 @@ function useTool(tile) {
 }
 
 // What the renderer draws over the cave for the cursor: the footprint the next click affects, and when
-// inspecting, a fire's fuel or the tiles a tent's workers look after
+// inspecting, a fire's fuel, the tiles a tent's workers look after, or how full a woodpile is
 function overlay() {
   if (!hover || dragging) return null;
   if (tool !== 'inspect') {
@@ -70,6 +72,7 @@ function overlay() {
   const shown = { footprint: { i, j, length, depth, valid: true } };
   if (object.type === 'fire') shown.fuel = { i, j, fuel: object.fuel };
   if (object.type === 'tent') shown.range = workRangeOf(anchor);
+  if (object.type === 'pile') shown.stock = { i, j, stalks: object.stalks };
   return shown;
 }
 
@@ -134,7 +137,8 @@ addEventListener('keydown', event => {
   if (event.key === '1' || event.key === 'Escape') selectTool('inspect');
   if (event.key === '2') selectTool('fire');
   if (event.key === '3') selectTool('tent');
-  if (event.key === '4') selectTool('remove');
+  if (event.key === '4') selectTool('pile');
+  if (event.key === '5') selectTool('remove');
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's'].includes(event.key)) {
     keys.add(event.key); event.preventDefault();
   }
@@ -158,6 +162,7 @@ function tick(now) {
   if (keys.size) clampCamera();
   unsimulated += delta;
   while (unsimulated >= STEP) { unsimulated -= STEP; repaintTiles(step()); }
+  if (world.staticChanged) { world.staticChanged = false; buildStatic(); }
   sinceDraw += delta;
   if (sinceDraw >= FRAME) {
     // Keep the remainder, so frames come at 30 a second on average whatever the display's rate
