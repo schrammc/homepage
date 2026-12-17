@@ -137,7 +137,9 @@ function pathLength(person) {
 
 // ---------- Work: harvest ripe stalks, carry them to the fires near the tent ----------
 
-const FUEL_PER_STALK = 0.07;      // of a full fire
+// Of a full fire: 10 stalks fill one, which burns 2.5 stalks a minute. An average bed (4 stalks every 90 s)
+// gives 2.7 a minute, so one bed keeps one fire alive with a little to spare for building.
+const FUEL_PER_STALK = 0.1;
 export const WORK_RANGE = 9;      // tiles from the middle of the tent: fires and beds a tent looks after
 const FIRE_WANTS_FUEL_BELOW = 0.9;
 // A fire at full reach (above half) with a reserve: when every fire near a tent is this well fed, stalks go

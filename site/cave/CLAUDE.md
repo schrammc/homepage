@@ -51,8 +51,10 @@ needs a third kind of action (clicking to harvest, steering a soldier, selling b
   a fire shrinks visibly over a minute or two rather than dying in ten seconds.
 - **The economy:** fires burn fuel, ripe mushroom stalks are the first fuel, and mushrooms only grow stalks in
   the light. Mushrooms grow at the walls, so placing a fire trades room (open ground, space for tents) against
-  fuel (walls, mushroom beds). A fire's own beds should cover a bit less than it burns, about 60–80 %; the rest
-  has to come from expanding. A fire that has gone out can be fed again from within a neighbouring fire's light,
+  fuel (walls, mushroom beds). Stalks are also the building material. In stalks per minute: a fire burns 2.5,
+  a bed gives size × pace × 0.67, 1.5 to 4.2 and 2.7 on average, so one average bed keeps one fire alive
+  with a little to spare. Building comes from beds beyond the first per fire: the economy rewards fires that
+  light several beds, and a fire without a bed has to be fed from elsewhere. A fire that has gone out can be fed again from within a neighbouring fire's light,
   so a network of fires holds itself up and a lone outpost can die.
 - **Pause and speed controls** fit a game that is mostly watched; the fixed simulation step makes them cheap.
 
@@ -143,8 +145,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - **Work:** everyone is a worker for now, with this priority list (the woodpile adds to it, see below):
   dark around me → go home; carrying stalks → take them to the hungriest fire within 9 tiles of the tent, even
   one that is out, as long as the tile beside it is lit; a fire near the tent below 90 % → walk to the nearest ripe, lit bed nobody else is on the way to and
-  harvest it (1.5 s), which sets its stalks back to 0; otherwise wander. A stalk is 7 % of a full fire
-  (`FUEL_PER_STALK`), so a bed of 3–5 gives 20–35 %. People bob while they work and carry a bundle over the
+  harvest it (1.5 s), which sets its stalks back to 0; otherwise wander. A stalk is 10 % of a full fire
+  (`FUEL_PER_STALK`), so a bed of 3–5 gives 30–50 %. People bob while they work and carry a bundle over the
   shoulder. Who is on the way to which bed isn't stored; it is read from everyone's task each time.
 - **Woodpile:** holds up to 15 stalks (`PILE_HOLDS`), drawn as bundles stacked like logs (5, 4, 3, 2, 1), so its fill shows
   without hovering. It is a buffer: when every fire near a worker's tent has at least 75 % (`WELL_FED`), stalks go
@@ -180,8 +182,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 
 - Light ignores walls: a fire lights the far side of a rock, and grass grows there.
 - Nothing threatens anyone yet; the watchers only watch.
-- Not tuned yet: in a test with one fire, one tent and five lit beds, the people kept the fire between 60 and
-  100 % for ten minutes. That is more than the 60–80 % the economy is meant to give (plan step 5).
+- Not tuned beyond one bed per fire (plan step 5). A bed's pace can't be seen; only its size can be counted.
 - People still vanish when they go inside, and stalks they carry go with them (plan step 3).
 - A woodpile in a one-tile passage blocks it: workers can't get past, and beds behind it can't be harvested.
   Nothing warns about that yet.
