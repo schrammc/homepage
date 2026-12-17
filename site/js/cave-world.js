@@ -37,6 +37,7 @@ export const world = {
   // and the visible stage (0 to 4) it was last drawn at
   grass: null,
   grassStage: null,
+  changes: 0,       // counts changes to the objects, so derived things like the light know when to update
   people: [],
   time: 0,          // milliseconds of simulation so far
   // The simulation's own random numbers, seeded with the cave, so the same cave and the
@@ -49,7 +50,9 @@ export const tileOf = key => [Math.floor(key / MAP), key % MAP];
 
 export const footprint = object => object.type === 'tent' ? [TENT_LENGTH, TENT_DEPTH] : [1, 1];
 
+// Call after every change to the objects. Also tells the light that it is out of date.
 export function rebuildOccupancy() {
+  world.changes++;
   world.occupied = new Map();
   for (const [key, object] of world.objects) {
     const [length, depth] = footprint(object);

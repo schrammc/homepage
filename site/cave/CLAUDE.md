@@ -6,7 +6,7 @@ A hobby game prototype at `/cave/` (unlinked, `noindex`). Page and style: `site/
 The code is split into ES modules in `site/js/`:
 
 - `cave-world.js` – the cave and all game state, in one `world` object: generation, tiles, objects, occupancy.
-- `cave-light.js` – light for the game's rules (`lightAt`, whether a tent's spot is lit).
+- `cave-light.js` – the light field, for the rules (`lightAt`, whether a tent's spot is lit) and for the picture.
 - `cave-simulation.js` – what happens on its own: grass, people.
 - `cave-render.js` – all drawing: the static buffer, the light pass, sprites, camera.
 - `cave.js` – the entry point: tools, input, the main loop.
@@ -53,7 +53,10 @@ itself that way. Light is not atmosphere here, it's the main mechanic.
   tenth step. Its random numbers are seeded from the cave. People are drawn interpolated between their last
   two positions, so they walk smoothly at 30 fps.
 - **Light:** every fire lights the area around it with an inverse-fourth falloff over about 4.5 tiles, with a
-  slight flicker. `lightAt(i, j)` gives the same falloff in tile coordinates for game rules.
+  slight flicker. One field in world coordinates: the rules read a steady value per tile (`lightAt`, recomputed
+  when objects change), the renderer a grid of four samples per tile with flicker, recomputed each frame and
+  interpolated per pixel. Render cost per pixel doesn't depend on the number of fires (about 9 ms a frame with
+  fifty fires in the check, against about 60 ms before). Shadows go into this field, and rules and picture follow.
 - **Tools:** Fire (1), Tent (2), Remove (3), New cave. A tent covers 3 × 2 tiles and needs open floor under all
   of them and enough light at its centre. The hovered footprint is outlined in turquoise (valid) or red.
 - **Grass:** grows on lit floor through four stages over about two minutes, dies in the dark or under a tent

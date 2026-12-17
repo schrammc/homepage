@@ -5,13 +5,12 @@
 // map, and the glowing things (flames, embers, fungus, eyes) and people are added on top.
 
 import { world, MAP, WALL, WATER, TENT_LENGTH, TENT_DEPTH, hash, keyOf, tileOf, footprint, fires } from './cave-world.js?v=ASSET_VERSION';
-import { LIGHT_RADIUS_TILES, lightAt } from './cave-light.js?v=ASSET_VERSION';
+import { lightAt, updateFrameLight, frameLight, SAMPLES, MARGIN, GRID } from './cave-light.js?v=ASSET_VERSION';
 
 export const VIEW_W = 480, VIEW_H = 270;
 const HALF_W = 12, HALF_H = 6;          // tiles are 24 x 12 pixels
 const OX = MAP * HALF_W + 24, OY = 110;  // where tile (0, 0) sits in the static buffer
 const SW = MAP * HALF_W * 2 + 48, SH = MAP * HALF_H * 2 + 150;
-const LIGHT_RADIUS_PIXELS = LIGHT_RADIUS_TILES * Math.hypot(HALF_W, HALF_W); // same falloff on screen and in the world
 
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(value => (value + 0.5) / 16);
@@ -287,23 +286,24 @@ function glow(x, y, color, radius, strength, depth) {
 // `between` is how far the clock is between the last simulation step and the next, from 0 to 1.
 export function render(now, outline, between) {
   const camX = camera.x, camY = camera.y;
-  const lights = fires().map(fire => {
-    const [x, y] = iso(fire.i + 0.5, fire.j + 0.5);
-    const flicker = reducedMotion ? 1 : 1 + 0.035 * Math.sin(now * 0.011 + fire.phase) + 0.025 * Math.sin(now * 0.027 + fire.phase * 2);
-    const radius = LIGHT_RADIUS_PIXELS * flicker;
-    return { x: x - camX, y: y - camY - 4, inverse: 1 / (radius * radius) };
-  });
+  updateFrameLight(now, reducedMotion);
 
-  // Terrain times light, quantised into a few dithered steps
+  // Terrain times light, quantised into a few dithered steps. Each pixel reads the light of the
+  // ground point it shows (as if everything lay flat), between the four nearest samples.
+  // Along a row that point moves by a fixed step, so it is advanced rather than recomputed.
+  const stepAlong = SAMPLES / (2 * HALF_W);
   for (let y = 0; y < VIEW_H; y++) {
     const row = (y + camY) * SW + camX;
-    for (let x = 0; x < VIEW_W; x++) {
+    const across = (camX - OX) / HALF_W, down = (y + camY - OY) / HALF_H;
+    let u = ((across + down) / 2 + MARGIN) * SAMPLES, v = ((down - across) / 2 + MARGIN) * SAMPLES;
+    for (let x = 0; x < VIEW_W; x++, u += stepAlong, v -= stepAlong) {
       const source = staticBuffer[row + x];
       let light = 0;
-      for (const l of lights) {
-        const dx = x - l.x, dy = (y - l.y) * 2;
-        const d2 = (dx * dx + dy * dy) * l.inverse;
-        if (d2 < 8) light += 1 / (1 + d2 * d2);
+      const u0 = Math.floor(u), v0 = Math.floor(v);
+      if (u0 >= 0 && v0 >= 0 && u0 < GRID - 1 && v0 < GRID - 1) {
+        const fu = u - u0, fv = v - v0, at = u0 * GRID + v0;
+        light = (frameLight[at] * (1 - fv) + frameLight[at + 1] * fv) * (1 - fu)
+          + (frameLight[at + GRID] * (1 - fv) + frameLight[at + GRID + 1] * fv) * fu;
       }
       const level = Math.floor(Math.min(light, 1.1) * 6 + bayer[(y & 3) * 4 + (x & 3)]) / 6;
       const index = (y * VIEW_W + x) * 4;
