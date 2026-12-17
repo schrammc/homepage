@@ -134,8 +134,11 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   75 % and no ripe bed is in reach, a worker fetches up to 4 stalks (`FETCH_AT_ONCE`) from the pile. Workers use
   a pile whose centre is within the tent's range and that has a lit tile beside it. The pile is part of the
   static buffer, which is rebuilt when its contents change (`world.staticChanged`).
-- **Silhouettes:** a person behind a wall or tent shows as a faint silhouette (their bundle in green), because
-  the beds are at the walls and tall walls further forward can hide the floor behind them.
+- **Ghosts:** whatever part of a person, tent, fire pit or woodpile is covered by a wall or by another object in
+  front is drawn as a gray fill with a white outline, so nothing built or working disappears behind rock. Objects
+  record their depth per pixel when the static layer is built (`objectDepth`); a pixel is hidden where the depth
+  buffer ends up further forward. People mark their hidden pixels while they are drawn. One pass per frame then
+  fills and outlines them (`drawGhosts`); the outline only goes on pixels outside every entity.
 - **Paths:** A* over walkable tiles in eight directions, never diagonally between two walls; the tile path is
   then straightened wherever the straight line is clear. People follow it as a list of waypoints.
 - **Watchers:** red eyes in the dark that vanish once light reaches their tile.
@@ -162,10 +165,11 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   100 % for ten minutes. That is more than the 60–80 % the economy is meant to give (plan step 5).
 - People still vanish when they go inside, and stalks they carry go with them (plan step 3).
 - A woodpile in a one-tile passage blocks it: workers can't get past, and beds behind it can't be harvested.
-  Nothing warns about that yet. A pile right behind a tall wall is hidden by it, like people are.
+  Nothing warns about that yet.
 - Fetching takes 4 stalks even when the fire needs fewer; what doesn't fit in the fire is lost.
 - Walls are only cut down when they stand directly in front of floor; taller ones further forward still hide
-  floor, which the silhouettes work around.
+  floor, which the ghosts work around. Mushrooms, flames and watchers behind walls stay hidden (a hidden fire
+  pit shows as a ghost, its flame doesn't).
 
 ## Ideas for next steps
 

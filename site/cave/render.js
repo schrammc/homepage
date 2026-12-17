@@ -22,6 +22,13 @@ const staticBuffer = new Uint32Array(SW * SH);
 // Glowing things are drawn on top later and use it to hide behind walls and tents.
 const depthBuffer = new Uint16Array(SW * SH);
 let drawingDepth = 0;
+// For every static pixel an object (tent, fire pit, woodpile) drew: its depth, 0 for none. Where the depth buffer
+// ends up further forward than that, a wall or another object covers it, and the frame shows a ghost there.
+const objectDepth = new Uint16Array(SW * SH);
+let drawingObject = false;
+// Per frame, for every screen pixel: part of an entity that is SHOWN, HIDDEN behind something, or neither (0)
+let ghost;
+const SHOWN = 1, HIDDEN = 2, OUTLINED = 3;
 // While repainting a single tile later on, only bare floor may be touched, so nothing standing in front is erased
 let floorOnly = false;
 
@@ -32,6 +39,7 @@ export function attach(element) {
   canvas.height = VIEW_H;
   frame = context.createImageData(VIEW_W, VIEW_H);
   out = frame.data;
+  ghost = new Uint8Array(VIEW_W * VIEW_H);
 }
 
 // ---------- Small helpers ----------
@@ -66,6 +74,7 @@ function polygon(points, color) {
     }
     staticBuffer.fill(packed, y * SW + from, y * SW + to);
     depthBuffer.fill(drawingDepth, y * SW + from, y * SW + to);
+    if (drawingObject) objectDepth.fill(drawingDepth, y * SW + from, y * SW + to);
   }
 }
 
@@ -75,6 +84,7 @@ function dot(x, y, color) {
   if (floorOnly && depthBuffer[y * SW + x] !== 0) return;
   staticBuffer[y * SW + x] = pack(color);
   if (!floorOnly) depthBuffer[y * SW + x] = drawingDepth;
+  if (drawingObject) objectDepth[y * SW + x] = drawingDepth;
 }
 
 // ---------- Palette ----------
@@ -222,6 +232,7 @@ export function buildStatic() {
   const { tiles, heights, spires, objects, grassStage } = world;
   staticBuffer.fill(pack(background));
   depthBuffer.fill(0);
+  objectDepth.fill(0);
   // A large object is drawn once its frontmost tile comes up, after the floor beneath it
   const drawAt = new Map();
   for (const [key, object] of objects) {
@@ -243,9 +254,11 @@ export function buildStatic() {
       const anchor = drawAt.get(key);
       if (anchor === undefined) continue;
       const object = objects.get(anchor), [ai, aj] = tileOf(anchor);
+      drawingObject = true;
       if (object.type === 'tent') drawTent(ai, aj, object.variant);
       if (object.type === 'fire') drawFirePit(ai, aj);
       if (object.type === 'pile') drawPile(ai, aj, object.stalks);
+      drawingObject = false;
     }
   }
 }
@@ -331,6 +344,33 @@ function glow(x, y, color, radius, strength, depth) {
   }
 }
 
+// Whatever stands behind a wall or in front of nothing visible: hidden parts of people, tents, fire pits and
+// woodpiles are filled in gray and outlined in white, so nothing the player built or relies on disappears.
+// The outline goes on the pixels just outside the hidden part, never over a visible part of an entity.
+const ghostFill = rgb('#8c8898'), ghostLine = rgb('#f2f0f6');
+function drawGhosts() {
+  const outline = at => {
+    if (ghost[at] !== 0) return;
+    ghost[at] = OUTLINED;
+    blend(at, ghostLine, 0.85);
+  };
+  for (let y = 0; y < VIEW_H; y++) for (let x = 0; x < VIEW_W; x++) {
+    const at = y * VIEW_W + x;
+    if (ghost[at] !== HIDDEN) continue;
+    blend(at, ghostFill, 0.6);
+    if (x > 0) outline(at - 1);
+    if (x < VIEW_W - 1) outline(at + 1);
+    if (y > 0) outline(at - VIEW_W);
+    if (y < VIEW_H - 1) outline(at + VIEW_W);
+  }
+}
+function blend(at, color, alpha) {
+  const index = at * 4;
+  out[index] += (color[0] - out[index]) * alpha;
+  out[index + 1] += (color[1] - out[index + 1]) * alpha;
+  out[index + 2] += (color[2] - out[index + 2]) * alpha;
+}
+
 // `overlay` is what the cursor shows, or null: `footprint` is where the next click goes or what is inspected
 // ({ i, j, length, depth, valid }), `range` a set of tile keys to draw a line around, `fuel` a fire's { i, j, fuel }.
 // `between` is how far the clock is between the last simulation step and the next, from 0 to 1.
@@ -347,7 +387,8 @@ export function render(now, overlay, between) {
     const across = (camX - OX) / HALF_W, down = (y + camY - OY) / HALF_H;
     let u = ((across + down) / 2 + MARGIN) * SAMPLES, v = ((down - across) / 2 + MARGIN) * SAMPLES;
     for (let x = 0; x < VIEW_W; x++, u += stepAlong, v -= stepAlong) {
-      const source = staticBuffer[row + x];
+      const source = staticBuffer[row + x], depthOfObject = objectDepth[row + x];
+      ghost[y * VIEW_W + x] = depthOfObject === 0 ? 0 : depthBuffer[row + x] > depthOfObject ? HIDDEN : SHOWN;
       let light = 0;
       const u0 = Math.floor(u), v0 = Math.floor(v);
       if (u0 >= 0 && v0 >= 0 && u0 < GRID - 1 && v0 < GRID - 1) {
@@ -407,6 +448,7 @@ export function render(now, overlay, between) {
     }),
   ].sort((a, b) => a.depth - b.depth);
   for (const thing of moving) thing.draw();
+  drawGhosts();
 
   if (overlay?.footprint) {
     const footprint = overlay.footprint;
@@ -523,7 +565,6 @@ function drawFlames(fire, now) {
 const personRows = ['.h.', 'hsh', 'ccc', 'ccc', '.c.'];
 const walkingLegs = [['p.p', 'b.b'], ['.p.', '.b.']];
 const trousers = rgb('#2e3644'), boots = rgb('#1f1f24');
-const silhouette = rgb('#9a94a6'), bundleSilhouette = rgb('#5aaa5e');
 const bundle = [[2, -2, stalkColors[0]], [2, -3, stalkColors[1]], [2, -4, stalkColors[1]], [2, -5, stalkColors[2]], [2, -6, ripeBud],
   [3, -4, stalkColors[1]], [3, -5, stalkColors[1]], [3, -6, stalkColors[2]], [3, -7, ripeBud]];
 const colorCache = new Map();
@@ -540,15 +581,18 @@ function drawPerson(person, i, j, now) {
   const rows = [...personRows, ...walkingLegs[step]];
   // Bending down and up while harvesting or feeding a fire, so the work can be seen
   const working = WORKING.has(person.task) && !reducedMotion ? Math.floor(now / 250) % 2 : 0;
-  // Behind a wall or a tent, a person still shows as a faint silhouette: the work at the walls,
+  // Behind a wall or a tent, a person still shows as a ghost (see drawGhosts): the work at the walls,
   // where the mushroom beds are, has to stay readable
-  const draw = (px, py, color, ghost) => { if (!put(px, py, color, 1, depth)) put(px, py, ghost, 0.45); };
+  const draw = (px, py, color) => {
+    if (px < 0 || py < 0 || px >= VIEW_W || py >= VIEW_H) return;
+    ghost[py * VIEW_W + px] = put(px, py, color, 1, depth) ? SHOWN : HIDDEN;
+  };
   put(sx - 1, sy, [0, 0, 0], 0.35, depth); put(sx, sy, [0, 0, 0], 0.35, depth); put(sx + 1, sy, [0, 0, 0], 0.35, depth);
   rows.forEach((row, r) => {
-    for (let c = 0; c < 3; c++) if (row[c] !== '.') draw(sx - 1 + c, sy - rows.length + r + (r < 5 ? working : 0), palette[row[c]], silhouette);
+    for (let c = 0; c < 3; c++) if (row[c] !== '.') draw(sx - 1 + c, sy - rows.length + r + (r < 5 ? working : 0), palette[row[c]]);
   });
   // A bundle of stalks over the shoulder, bud up
   if (person.carrying) {
-    for (const [dx, dy, color] of bundle) draw(sx + dx, sy + dy + working, shadeByLight(color), bundleSilhouette);
+    for (const [dx, dy, color] of bundle) draw(sx + dx, sy + dy + working, shadeByLight(color));
   }
 }
