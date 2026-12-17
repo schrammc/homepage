@@ -167,10 +167,19 @@ async function measurePerformance() {
   }
   await page.waitForTimeout(500);
   await measure('1 fire');
-  await page.keyboard.press('2');
-  for (let x = 40; x < box.width; x += 70) for (let y = 30; y < box.height; y += 50) await page.mouse.click(box.x + x, box.y + y);
+  // Straight through the modules: the build tools only work in the light, and this wants fires everywhere
+  const placed = await page.evaluate(async () => {
+    const { world, MAP, keyOf, roomFor, newFire, rebuildOccupancy } = await import('/cave/world.js?v=ASSET_VERSION');
+    const { buildStatic } = await import('/cave/render.js?v=ASSET_VERSION');
+    let count = 0;
+    for (let i = 2; i < MAP - 2; i += 4) for (let j = 2; j < MAP - 2; j += 4) {
+      if (roomFor({ i, j, length: 1, depth: 1 })) { world.objects.set(keyOf(i, j), newFire()); count++; }
+    }
+    rebuildOccupancy(); buildStatic();
+    return count;
+  });
   await page.mouse.move(0, 0);
-  await measure('many fires');
+  await measure(`${placed} fires`);
 
   // Hide and show the tab a few times: there must still be exactly one loop afterwards
   for (let round = 0; round < 3; round++) {

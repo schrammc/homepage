@@ -7,7 +7,7 @@
 // in render.js.
 
 import { world, MAP, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile } from './world.js?v=ASSET_VERSION';
-import { lit } from './light.js?v=ASSET_VERSION';
+import { lit, litToBuild } from './light.js?v=ASSET_VERSION';
 import { STEP, step, inWorkRange } from './simulation.js?v=ASSET_VERSION';
 import { camera, attach, buildStatic, repaintTiles, render, clampCamera, centerOn, fitToWindow, tileAt } from './render.js?v=ASSET_VERSION';
 
@@ -38,14 +38,22 @@ function targetOf(tile) {
 function canPlace(target) {
   if (tool === 'inspect') return false;
   if (tool === 'remove') return target.anchor !== undefined;
-  if (!roomFor(target)) return false;
+  if (!roomFor(target) || !litToBuild(target)) return false;
   return tool === 'tent' ? lit(target) : true;
+}
+
+// Why a build can't go here, for the hint
+const ROOM_NEEDED = { fire: 'a tile', tent: '3 × 2 tiles', pile: '2 × 2 tiles' };
+function whyNot(target) {
+  if (!roomFor(target)) return `Not enough room here. This needs ${ROOM_NEEDED[tool]} of open floor.`;
+  if (tool === 'tent' && litToBuild(target)) return 'Too dark here. A tent needs to stand close to a fire.';
+  return 'Too dark here. You can only build in the light.';
 }
 
 function useTool(tile) {
   const target = targetOf(tile);
   if (!canPlace(target)) {
-    if (tool === 'tent') hint.textContent = roomFor(target) ? 'Too dark here. A tent needs to stand near a fire.' : 'Not enough room here. A tent needs 3 × 2 tiles of open floor.';
+    if (tool !== 'inspect' && tool !== 'remove') hint.textContent = whyNot(target);
     return;
   }
   const key = keyOf(target.i, target.j);
@@ -53,7 +61,7 @@ function useTool(tile) {
   else if (tool === 'tent') world.objects.set(key, { type: 'tent', variant: Math.floor(Math.random() * 4), nextSpawn: world.time + 2500 });
   else if (tool === 'pile') world.objects.set(key, newPile());
   else world.objects.set(key, newFire());
-  hint.textContent = 'Tents need light. Hover a fire or a tent to inspect it.';
+  hint.textContent = 'You can only build in the light. Hover a fire, a tent or a woodpile to inspect it.';
   rebuildOccupancy();
   buildStatic();
 }

@@ -52,6 +52,17 @@ export function lightAt(i, j) {
     + (tileValue(i0, j0 + 1) * (1 - fi) + tileValue(i0 + 1, j0 + 1) * fi) * fj;
 }
 
+// Anything is built only in the light: on tiles lit at least as much as people need to work there. A new
+// fire can stand at most about 6 tiles out from a burning one, so the light is pushed outward, not dropped
+// into the dark.
+export const BUILD_NEEDS_LIGHT = 0.2;
+export function litToBuild(target) {
+  for (let a = 0; a < target.length; a++) for (let b = 0; b < target.depth; b++) {
+    if (lightAt(target.i + a, target.j + b) < BUILD_NEEDS_LIGHT) return false;
+  }
+  return true;
+}
+
 // Whether a footprint is lit enough at its centre for a tent
 export const lit = target => lightAt(target.i + (target.length - 1) / 2, target.j + (target.depth - 1) / 2) >= TENT_NEEDS_LIGHT;
 

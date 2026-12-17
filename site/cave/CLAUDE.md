@@ -98,11 +98,14 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - **Light:** every fire lights the area around it with an inverse-fourth falloff over about 4.5 tiles, with a
   slight flicker. One field in world coordinates: the rules read a steady value per tile (`lightAt`, recomputed
   when objects change), the renderer a grid of four samples per tile with flicker, recomputed each frame and
-  interpolated per pixel. Render cost per pixel doesn't depend on the number of fires (about 9 ms a frame with
-  fifty fires in the check, against about 60 ms before). Shadows go into this field, and rules and picture follow.
-- **Tools:** Inspect (1 or Esc, the default), Fire (2), Tent (3), Woodpile (4), Remove (5), New cave. A tent covers
-  3 × 2 tiles and needs open floor under all of them and enough light at its centre. A woodpile covers 2 × 2 and
-  only needs open floor; removing it loses what it holds. The hovered footprint is outlined in turquoise (valid)
+  interpolated per pixel. Render cost per pixel doesn't depend on the number of fires (about 7 ms a frame with
+  about ninety fires in the check; it was about 60 ms with fifty before the light grid). Shadows go into this
+  field, and rules and picture follow.
+- **Tools:** Inspect (1 or Esc, the default), Fire (2), Tent (3), Woodpile (4), Remove (5), New cave. Everything is
+  built only in the light: open floor under the whole footprint, every tile lit at least 0.2 (`BUILD_NEEDS_LIGHT`,
+  as much as people need to work). A fire's light reaches that far about 6.4 tiles out, so new fires push the light
+  outward instead of landing in the dark. A tent covers 3 × 2 tiles and needs more light at its centre (0.45,
+  about 4.7 tiles from a fire). A woodpile covers 2 × 2; removing it loses what it holds. The hovered footprint is outlined in turquoise (valid)
   or red.
 - **Inspect:** hovering a fire shows a fuel bar above it, turquoise while the fire has full reach, amber while its
   light shrinks, red when little is left (the same thresholds as the three flame sizes). Hovering a tent outlines
@@ -154,7 +157,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   at 480 × 270 after each step. The same code always gives the same pixels.
 - `node site/cave/tools/check.js compare <dirA> <dirB>` counts differing pixels. A refactor that should change
   nothing must come out identical: take snapshots before and after.
-- `node site/cave/tools/check.js performance` measures render time with one fire and with about fifty, and checks
+- `node site/cave/tools/check.js performance` measures render time with one fire and with a fire on every fourth tile (placed
+  directly, as the build tools only work in the light), and checks
   that there is exactly one animation loop after hiding and showing the tab.
 
 ## Known limitations
