@@ -12,7 +12,8 @@ This file and `tools/` are excluded from the deploy.
 - `paths.js` – finding the way: A* on the tile grid, straightened into waypoints.
 - `render.js` – all drawing: the static buffer, the light pass, sprites, camera.
 - `main.js` – the entry point: tools, input, the main loop.
-- `hud.js` – pixel art outside the canvas, drawn from rows of letters: the stick cursor and the HUD icons.
+- `hud.js` – everything over the cave: the HUD drawn into the frame (pixel font, icons, layout and hit testing)
+  and the stick cursor.
 - `tools/check.js` – snapshot and performance checks, see below.
 
 Only the renderer touches pixels; the simulation reports which tiles changed and the loop hands them over.
@@ -82,7 +83,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 
 ## Decisions so far
 
-- **Desktop browser only.** Mouse, hover, keyboard shortcuts, long sessions, room for overview. No touch UI.
+- **Desktop browser only.** Mouse, hover, keyboard shortcuts, long sessions, room for overview. No touch UI;
+  on a phone the HUD is wider than the screen.
 - **Pixel size, not resolution, is fixed:** a game pixel is 2 device pixels (4 on a high-density screen), and the
   picture fills the window, so a larger window shows more of the cave (960 × 540 game pixels in a 1920 × 1080
   window). It started at a fixed 480 × 270 scaled up, which made the pixels huge and the view narrow. The art
@@ -122,9 +124,14 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   picture per sample. Walls and stalagmites remember which tile drew each pixel (`ownerOf`), and their light
   is read within that tile: read as if everything lay flat, a wall's face would take the light of the ground
   behind it, which is where its shadow falls.
-- **HUD:** along the bottom, the stalk stock and an icon button for each thing to build, Fire (1), Tent (2),
-  Woodpile (3), Remove (4), with its cost and key; the icons are pixel art from `hud.js`. Inspect is the default
-  and comes back with Q or Esc, or by choosing the active tool again (click or key). New cave sits top left.
+- **HUD:** drawn into the canvas, in pixels twice the cave's (`UI`), so the whole tab is the game. Along the
+  bottom the stalk stock and a button for each thing to build, Fire (1), Tent (2), Woodpile (3), Remove (4), with
+  icon, key and cost (green, red when the stock is short), then Inspect (Q). Inspect is the default and comes back
+  with Q or Esc, or by choosing the active tool again (click or key). Above the panel a line of hints, wrapped to
+  its width; New cave sits top left. Text is in a 3 × 5 pixel font of capitals (`GLYPHS`, lowercase is shown
+  as capitals). One `layout` serves drawing and clicking (`hudAt`), so they can't drift apart; a click on the
+  HUD never reaches the cave, and hovering it shows no footprint. About 0.7 ms a frame. There are no HTML
+  controls, so the keys are listed in the canvas's `aria-label`.
 - **Building:** everything is built only in the light: open floor under the whole footprint, every tile lit at
   least 0.2 (`BUILD_NEEDS_LIGHT`, as much as people need to work). A fire's light reaches that far about 6.4 tiles
   out, so new fires push the light outward instead of landing in the dark. A tent covers 3 × 2 tiles and needs more light at its centre (0.45,

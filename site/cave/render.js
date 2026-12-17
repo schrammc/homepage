@@ -319,6 +319,12 @@ export function fitToWindow() {
   canvas.style.height = `${VIEW_H * camera.scale}px`;
 }
 
+// The game pixel in the view under a point on the page
+export function viewAt(clientX, clientY) {
+  const box = canvas.getBoundingClientRect();
+  return { x: Math.floor((clientX - box.left) / camera.scale), y: Math.floor((clientY - box.top) / camera.scale) };
+}
+
 // The tile under a point on the page
 export function tileAt(clientX, clientY) {
   const box = canvas.getBoundingClientRect();
@@ -407,7 +413,8 @@ function blend(at, color, alpha) {
 // `overlay` is what the cursor shows, or null: `footprint` is where the next click goes or what is inspected
 // ({ i, j, length, depth, valid }), `range` a set of tile keys to draw a line around, `fuel` a fire's { i, j, fuel }.
 // `between` is how far the clock is between the last simulation step and the next, from 0 to 1.
-export function render(now, overlay, between) {
+// `drawOver(pixels, width, height)`, if given, draws on top of the finished frame: the HUD.
+export function render(now, overlay, between, drawOver) {
   const camX = camera.x, camY = camera.y;
   updateFrameLight(now, reducedMotion);
 
@@ -500,7 +507,7 @@ export function render(now, overlay, between) {
   if (overlay?.fuel) drawFuelBar(overlay.fuel);
   if (overlay?.stock) drawStockBar(overlay.stock);
 
-
+  drawOver?.(frame.data, VIEW_W, VIEW_H);
   context.putImageData(frame, 0, 0);
 }
 

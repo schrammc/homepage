@@ -9,19 +9,20 @@
 import { world, MAP, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, stock, pay } from './world.js?v=ASSET_VERSION';
 import { lit, litToBuild } from './light.js?v=ASSET_VERSION';
 import { STEP, step, inWorkRange, buildStartingBase } from './simulation.js?v=ASSET_VERSION';
-import { useStickCursor, drawIcons } from './hud.js?v=ASSET_VERSION';
-import { camera, attach, buildStatic, repaintTiles, render, clampCamera, centerOn, fitToWindow, tileAt } from './render.js?v=ASSET_VERSION';
+import { useStickCursor, drawHud, hudAt } from './hud.js?v=ASSET_VERSION';
+import { camera, attach, buildStatic, repaintTiles, render, clampCamera, centerOn, fitToWindow, tileAt, viewAt, VIEW_W, VIEW_H } from './render.js?v=ASSET_VERSION';
 
 const canvas = document.querySelector('.cave');
-const hint = document.querySelector('.hint');
-const stockShown = document.querySelector('.stock');
 attach(canvas);
 useStickCursor();
-drawIcons();
 
 // ---------- Tools ----------
 
 let tool = 'inspect', hover = null, dragging = false;
+// What the pointer is over on the HUD (as hudAt gives it), and the line of hints above it
+let hudHover = null;
+let hint = 'Hover a fire, a tent or a woodpile to inspect it. Pick something to build below, Q to inspect again. Drag or use the arrow keys to look around.';
+
 
 // What a click on the hovered tile would affect: a tent is centred on the cursor,
 // removing targets the whole object under it
@@ -61,7 +62,7 @@ function whyNot(target) {
 function useTool(tile) {
   const target = targetOf(tile);
   if (!canPlace(target)) {
-    if (tool !== 'inspect' && tool !== 'remove') hint.textContent = whyNot(target);
+    if (tool !== 'inspect' && tool !== 'remove') hint = whyNot(target);
     return;
   }
   const key = keyOf(target.i, target.j);
@@ -70,7 +71,7 @@ function useTool(tile) {
   else if (tool === 'tent') world.objects.set(key, { type: 'tent', variant: Math.floor(Math.random() * 4), nextSpawn: world.time + 2500 });
   else if (tool === 'pile') world.objects.set(key, newPile());
   else world.objects.set(key, newFire());
-  hint.textContent = 'You can only build in the light. Hover a fire, a tent or a woodpile to inspect it.';
+  hint = 'You can only build in the light. Hover a fire, a tent or a woodpile to inspect it.';
   rebuildOccupancy();
   buildStatic();
 }
@@ -122,24 +123,35 @@ function newCave(caveSeed) {
 function selectTool(name) {
   if (name === tool && name !== 'inspect') name = 'inspect';
   tool = name;
-  if (name === 'inspect') hint.textContent = 'Hover a fire, a tent or a woodpile to inspect it.';
-  if (COSTS[name] !== undefined) hint.textContent = `${costOf(name)}, taken from the woodpiles. You can only build in the light.`;
-  canvas.classList.toggle('inspecting', name === 'inspect');
-  document.querySelectorAll('[data-tool]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.tool === name)));
+  if (name === 'inspect') hint = 'Hover a fire, a tent or a woodpile to inspect it.';
+  if (COSTS[name] !== undefined) hint = `${costOf(name)}, taken from the woodpiles. You can only build in the light.`;
 }
 
-document.querySelectorAll('[data-tool]').forEach(button => button.addEventListener('click', () => selectTool(button.dataset.tool)));
-document.querySelector('.new-cave').addEventListener('click', () => newCave(randomSeed()));
+// The HUD lies over the cave: what is under the pointer there is the HUD's, not the cave's
+function hudUnder(event) {
+  const { x, y } = viewAt(event.clientX, event.clientY);
+  return hudAt(x, y, VIEW_W, VIEW_H);
+}
+
+const drawOver = (pixels, width, height) =>
+  drawHud(pixels, width, height, { tool, stock: stock(), costs: COSTS, hint, hovered: dragging ? null : hudHover });
 
 // ---------- Input: click to build, drag or arrow keys to look around ----------
 
 let press = null;
 canvas.addEventListener('pointerdown', event => {
+  const onHud = hudUnder(event);
+  if (onHud) {
+    if (onHud.tool) selectTool(onHud.tool);
+    if (onHud.action === 'new-cave') newCave(randomSeed());
+    return;
+  }
   press = { x: event.clientX, y: event.clientY, cameraX: camera.x, cameraY: camera.y };
   canvas.setPointerCapture(event.pointerId);
 });
 canvas.addEventListener('pointermove', event => {
-  hover = tileAt(event.clientX, event.clientY);
+  hudHover = press ? null : hudUnder(event);
+  hover = hudHover ? null : tileAt(event.clientX, event.clientY);
   if (!press) return;
   const dx = event.clientX - press.x, dy = event.clientY - press.y;
   if (!dragging && Math.hypot(dx, dy) > 5) { dragging = true; canvas.classList.add('dragging'); }
@@ -153,7 +165,7 @@ canvas.addEventListener('pointerup', event => {
   if (press && !dragging) useTool(tileAt(event.clientX, event.clientY));
   press = null; dragging = false; canvas.classList.remove('dragging');
 });
-canvas.addEventListener('pointerleave', () => { if (!press) hover = null; });
+canvas.addEventListener('pointerleave', () => { if (!press) { hover = null; hudHover = null; } });
 
 const keys = new Set();
 addEventListener('keydown', event => {
@@ -186,13 +198,11 @@ function tick(now) {
   unsimulated += delta;
   while (unsimulated >= STEP) { unsimulated -= STEP; repaintTiles(step()); }
   if (world.staticChanged) { world.staticChanged = false; buildStatic(); }
-  const stalks = stock();
-  if (stockShown.textContent !== String(stalks)) stockShown.textContent = String(stalks);
   sinceDraw += delta;
   if (sinceDraw >= FRAME) {
     // Keep the remainder, so frames come at 30 a second on average whatever the display's rate
     sinceDraw = Math.min(sinceDraw - FRAME, FRAME);
-    render(now, overlay(), unsimulated / STEP);
+    render(now, overlay(), unsimulated / STEP, drawOver);
   }
   requestAnimationFrame(tick);
 }
@@ -208,5 +218,5 @@ document.addEventListener('visibilitychange', start);
 fitToWindow();
 const seedInAddress = Number.parseInt(new URLSearchParams(location.search).get('seed'), 10);
 newCave(Number.isFinite(seedInAddress) ? seedInAddress : randomSeed());
-render(performance.now(), overlay(), 0);
+render(performance.now(), overlay(), 0, drawOver);
 start();
