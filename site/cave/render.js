@@ -5,7 +5,7 @@
 // map, and the glowing things (flames, embers, fungus, eyes) and people are added on top.
 
 import { world, MAP, WALL, WATER, TENT_LENGTH, TENT_DEPTH, hash, keyOf, tileOf, footprint, fires } from './world.js?v=ASSET_VERSION';
-import { lightAt, updateFrameLight, frameLight, SAMPLES, MARGIN, GRID } from './light.js?v=ASSET_VERSION';
+import { lightAt, updateFrameLight, frameLight, fireStrength, SAMPLES, MARGIN, GRID } from './light.js?v=ASSET_VERSION';
 
 export const VIEW_W = 480, VIEW_H = 270;
 const HALF_W = 12, HALF_H = 6;          // tiles are 24 x 12 pixels
@@ -255,6 +255,10 @@ export function tileAt(clientX, clientY) {
 
 const warm = [1.0, 0.72, 0.42], ambient = [0.09, 0.1, 0.15];
 const flameRows = ['...y...', '..yy...', '..yyy..', '.yyYy..', '.yYYyy.', 'oyYWYyo', 'oyYWWYy', 'oyYWWYo', '.oyYYo.', '..ooo..'];
+const mediumFlameRows = ['...y...', '..yyy..', '.yyYy..', '.yYWYy.', 'oyYWYyo', '.oyYyo.', '..ooo..'];
+const smallFlameRows = ['...y...', '..yYy..', '.oyYyo.', '..ooo..'];
+const coalRows = ['..c.r..', '.rcrcr.'];
+const coalColors = { c: rgb('#a8361c'), r: rgb('#5a1f14') };
 const flameColors = { o: rgb('#d9542b'), y: rgb('#f29a38'), Y: rgb('#ffd166'), W: rgb('#fff3c4') };
 const ember = rgb('#ffb85c'), emberBright = rgb('#ffe39a'), fireGlow = rgb('#ffb347');
 const fungusGlow = rgb('#5fe0cf'), fungusCap = rgb('#9ff5e8'), fungusStem = rgb('#3a8f86');
@@ -407,23 +411,33 @@ function drawStalk(patch, index, sx, sy, shade, depth) {
   }
 }
 
+// A fire's flame shrinks with its fuel, so the player can read how much is left at a glance.
+// Out of fuel, only coals remain: no light, but the fire can still be fed again.
 function drawFlames(fire, now) {
   const [x, y] = iso(fire.i + 0.5, fire.j + 0.5);
   const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y);
   if (sx < -20 || sy < -40 || sx > VIEW_W + 20 || sy > VIEW_H + 20) return;
   const depth = depthOf(fire.i, fire.j);
-  glow(sx, sy - 6, fireGlow, 16, 0.5, depth);
+  if (fire.fuel <= 0) {
+    coalRows.forEach((row, r) => {
+      for (let c = 0; c < row.length; c++) if (row[c] !== '.') put(sx - 3 + c, sy - coalRows.length + r, coalColors[row[c]], 1, depth);
+    });
+    return;
+  }
+  const strength = fireStrength(fire.fuel);
+  const rows = fire.fuel > 0.5 ? flameRows : fire.fuel > 0.2 ? mediumFlameRows : smallFlameRows;
+  glow(sx, sy - 6 * strength, fireGlow, 16 * strength, 0.5, depth);
   const sway = reducedMotion ? 0 : Math.round(Math.sin(now * 0.009 + fire.phase));
-  flameRows.forEach((row, r) => {
+  rows.forEach((row, r) => {
     for (let c = 0; c < row.length; c++) {
       if (row[c] === '.') continue;
-      put(sx - 3 + c + (r < 4 ? sway : 0), sy - flameRows.length + r - 1, flameColors[row[c]], 1, depth);
+      put(sx - 3 + c + (r < rows.length * 0.4 ? sway : 0), sy - rows.length + r - 1, flameColors[row[c]], 1, depth);
     }
   });
-  for (let k = 0; k < 6; k++) {
+  for (let k = 0; k < Math.round(6 * strength); k++) {
     const life = ((now * 0.0006 + hash(fire.i, fire.j, k) * 10) % 1);
     const ex = sx - 3 + hash(fire.i, k, 1) * 7 + Math.sin(life * 6 + k) * 2;
-    const ey = sy - 10 - life * 26;
+    const ey = sy - rows.length - life * 26 * strength;
     put(ex, ey, k % 3 ? ember : emberBright, 1 - life, depth);
   }
 }

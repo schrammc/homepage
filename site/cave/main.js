@@ -6,7 +6,7 @@
 // world.js, the light in light.js, grass and people in simulation.js, and all drawing
 // in render.js.
 
-import { world, TENT_LENGTH, TENT_DEPTH, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate } from './world.js?v=ASSET_VERSION';
+import { world, TENT_LENGTH, TENT_DEPTH, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire } from './world.js?v=ASSET_VERSION';
 import { lit } from './light.js?v=ASSET_VERSION';
 import { STEP, step } from './simulation.js?v=ASSET_VERSION';
 import { camera, attach, buildStatic, repaintTiles, render, clampCamera, centerOn, fitToWindow, tileAt } from './render.js?v=ASSET_VERSION';
@@ -49,7 +49,7 @@ function useTool(tile) {
   const key = keyOf(target.i, target.j);
   if (tool === 'remove') world.objects.delete(target.anchor);
   else if (tool === 'tent') world.objects.set(key, { type: 'tent', variant: Math.floor(Math.random() * 4), nextSpawn: world.time + 2500 });
-  else world.objects.set(key, { type: 'fire', phase: Math.random() * 100 });
+  else world.objects.set(key, newFire());
   hint.textContent = 'Tents need light. Drag or use the arrow keys to look around.';
   rebuildOccupancy();
   buildStatic();

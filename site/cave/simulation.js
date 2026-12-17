@@ -5,8 +5,8 @@
 // frame rate, so rules and their numbers behave the same on every machine and a game
 // can be paused, sped up or replayed. The renderer interpolates between steps.
 
-import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, hash, keyOf, tileOf, walkable } from './world.js?v=ASSET_VERSION';
-import { lightAt, lit } from './light.js?v=ASSET_VERSION';
+import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, hash, keyOf, tileOf, walkable } from './world.js?v=ASSET_VERSION';
+import { lightAt, lit, fireStrength } from './light.js?v=ASSET_VERSION';
 
 export const STEP = 100;               // milliseconds: ten steps a second
 const GRASS_EVERY = 10;                // steps: grass grows once a second
@@ -14,9 +14,21 @@ const GRASS_EVERY = 10;                // steps: grass grows once a second
 // One step of the simulation. Returns the keys of tiles whose look changed, for the renderer to repaint.
 export function step() {
   world.time += STEP;
+  burnFires(STEP / 1000);
   updatePeople(STEP);
   updateMushrooms(STEP / 1000);
   return Math.round(world.time / STEP) % GRASS_EVERY === 0 ? growGrass(STEP * GRASS_EVERY / 1000) : [];
+}
+
+// ---------- Fires burn down ----------
+
+function burnFires(seconds) {
+  for (const object of world.objects.values()) {
+    if (object.type !== 'fire' || object.fuel <= 0) continue;
+    const before = fireStrength(object.fuel);
+    object.fuel = Math.max(0, object.fuel - seconds / FIRE_BURNS_SECONDS);
+    if (fireStrength(object.fuel) !== before) world.changes++;  // the light has moved
+  }
 }
 
 // ---------- Grass: grows slowly in the light, dies in the dark ----------

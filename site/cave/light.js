@@ -14,6 +14,10 @@ export const TENT_NEEDS_LIGHT = 0.45;
 // Past this squared, radius-relative distance a fire's light is too faint to matter (about 1.5 %)
 const CUTOFF = 8;
 
+// How far a fire's light reaches, as a share of the full radius. A fire keeps its full light while it has more
+// than half its fuel, then shrinks steadily: the player sees trouble coming for a minute or two. Out at 0.
+export const fireStrength = fuel => fuel <= 0 ? 0 : Math.min(1, 0.2 + 1.6 * fuel);
+
 // How much a fire lights a point at squared distance `distance2`, in units of its radius squared
 const contribution = distance2 => distance2 < CUTOFF ? 1 / (1 + distance2 * distance2) : 0;
 
@@ -25,11 +29,13 @@ let tileLightFor = -1;
 function updateTileLight() {
   tileLightFor = world.changes;
   tileLight.fill(0);
-  const reach = Math.ceil(Math.sqrt(CUTOFF) * LIGHT_RADIUS_TILES);
   for (const fire of fires()) {
+    const radius = LIGHT_RADIUS_TILES * fireStrength(fire.fuel);
+    if (radius === 0) continue;
+    const reach = Math.ceil(Math.sqrt(CUTOFF) * radius);
     for (let i = Math.max(0, fire.i - reach); i <= Math.min(MAP - 1, fire.i + reach); i++) {
       for (let j = Math.max(0, fire.j - reach); j <= Math.min(MAP - 1, fire.j + reach); j++) {
-        tileLight[i * MAP + j] += contribution(((i - fire.i) ** 2 + (j - fire.j) ** 2) / (LIGHT_RADIUS_TILES * LIGHT_RADIUS_TILES));
+        tileLight[i * MAP + j] += contribution(((i - fire.i) ** 2 + (j - fire.j) ** 2) / (radius * radius));
       }
     }
   }
@@ -62,7 +68,8 @@ export function updateFrameLight(now, steady) {
   frameLight.fill(0);
   for (const fire of fires()) {
     const flicker = steady ? 1 : 1 + 0.035 * Math.sin(now * 0.011 + fire.phase) + 0.025 * Math.sin(now * 0.027 + fire.phase * 2);
-    const radius = LIGHT_RADIUS_TILES * flicker, inverse = 1 / (radius * radius);
+    const radius = LIGHT_RADIUS_TILES * fireStrength(fire.fuel) * flicker, inverse = 1 / (radius * radius);
+    if (radius === 0) continue;
     const ci = fire.i + 0.5 - FLAME_LIFT, cj = fire.j + 0.5 - FLAME_LIFT;
     const reach = Math.sqrt(CUTOFF) * radius;
     const u0 = Math.max(0, Math.ceil((ci - reach + MARGIN) * SAMPLES)), u1 = Math.min(GRID - 1, Math.floor((ci + reach + MARGIN) * SAMPLES));

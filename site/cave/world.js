@@ -5,6 +5,7 @@
 export const MAP = 56;
 export const WALL = 1, FLOOR = 0, WATER = 2;
 export const TENT_LENGTH = 3, TENT_DEPTH = 2;  // tiles along i and along j
+export const FIRE_BURNS_SECONDS = 240;         // from full to out, unless someone feeds it
 
 export function seededRandom(seed) {
   let state = seed >>> 0;
@@ -49,11 +50,15 @@ export const world = {
 };
 
 export const keyOf = (i, j) => i * MAP + j;
+
+// A fire with a full load of fuel, from 0 (out) to 1 (full)
+export const newFire = () => ({ type: 'fire', phase: Math.random() * 100, fuel: 1 });
 export const tileOf = key => [Math.floor(key / MAP), key % MAP];
 
 export const footprint = object => object.type === 'tent' ? [TENT_LENGTH, TENT_DEPTH] : [1, 1];
 
-// Call after every change to the objects. Also tells the light that it is out of date.
+// Call after every change to which objects stand where. Also tells the light that it is out of date.
+// (A fire's fuel changes the light without moving anything: that bumps world.changes on its own.)
 export function rebuildOccupancy() {
   world.changes++;
   world.occupied = new Map();
@@ -67,7 +72,7 @@ export function rebuildOccupancy() {
 export function fires() {
   const list = [];
   for (const [key, object] of world.objects) {
-    if (object.type === 'fire') { const [i, j] = tileOf(key); list.push({ i, j, phase: object.phase }); }
+    if (object.type === 'fire') { const [i, j] = tileOf(key); list.push({ key, i, j, phase: object.phase, fuel: object.fuel }); }
   }
   return list;
 }
@@ -172,7 +177,7 @@ export function generate(seed) {
     const distance = Math.hypot(i - MAP / 2, j - MAP / 2) - open * 0.4;
     if (distance < bestDistance) { bestDistance = distance; start = [i, j]; }
   }
-  world.objects.set(keyOf(start[0], start[1]), { type: 'fire', phase: Math.random() * 100 });
+  world.objects.set(keyOf(start[0], start[1]), newFire());
   rebuildOccupancy();
   return start;
 }

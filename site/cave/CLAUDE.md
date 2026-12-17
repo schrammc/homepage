@@ -57,7 +57,7 @@ needs a third kind of action (clicking to harvest, steering a soldier, selling b
 
 ## Plan
 
-1. Fuel on fires: they burn down, light and flame shrink with them.
+1. ~~Fuel on fires~~ (done).
 2. Pathfinding (A*), because the mushroom beds are at the walls.
 3. Permanent residents: each tent has up to three fixed people with their own look and a role (default: worker),
    who go inside and come out again as the same person.
@@ -101,6 +101,9 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   fifty fires in the check, against about 60 ms before). Shadows go into this field, and rules and picture follow.
 - **Tools:** Fire (1), Tent (2), Remove (3), New cave. A tent covers 3 × 2 tiles and needs open floor under all
   of them and enough light at its centre. The hovered footprint is outlined in turquoise (valid) or red.
+- **Fuel:** a fire burns from full to out in 4 minutes (`FIRE_BURNS_SECONDS`). Its light keeps full reach while it
+  has more than half its fuel, then shrinks steadily (`fireStrength`); the flame comes in three sizes. A fire
+  that is out leaves coals and no light, and stays in place so it can be fed again.
 - **Grass:** grows on lit floor through four stages over about two minutes, dies in the dark or under a tent
   within about half a minute. Only tiles whose stage changes are repainted, on bare floor only.
 - **Mushrooms:** the fungus patches glow cyan in the dark. Lit as strongly as grass needs, they turn green over
