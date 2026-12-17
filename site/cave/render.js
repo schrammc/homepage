@@ -261,7 +261,7 @@ const fungusGlow = rgb('#5fe0cf'), fungusCap = rgb('#9ff5e8'), fungusStem = rgb(
 // Mushrooms in the light, and their stalks: from the root up to the tip, and the bud of a ripe stalk.
 // A cooler green than the grass, which the warm firelight turns olive, so the stalks stand out.
 const greenCap = rgb('#5fae58'), greenStem = rgb('#3a7a44');
-const stalkColors = ['#2f6a3c', '#3f8a4c', '#5aaa5e'].map(rgb), ripeBud = rgb('#f2ecc8');
+const stalkColors = ['#2f6a3c', '#3f8a4c', '#5aaa5e'].map(rgb), ripeBud = rgb('#f2ecc8'), ripeBudShadow = rgb('#c8bf92');
 const eyeColor = rgb('#d8432f'), validColor = rgb('#5CC8CC'), invalidColor = rgb('#d8432f');
 
 // Sprites drawn after the light pass get the same light as the terrain under them, in whole steps
@@ -338,7 +338,7 @@ export function render(now, outline, between) {
     patch.dots.forEach(([a, b], k) => {
       const [x, y] = iso(patch.i + 0.1 + a * 0.8, patch.j + 0.1 + b * 0.8);
       const sx = Math.round(x - camX), sy = Math.round(y - camY);
-      if (sx < -6 || sy < -12 || sx > VIEW_W + 6 || sy > VIEW_H + 6) return;
+      if (sx < -6 || sy < -20 || sx > VIEW_W + 6 || sy > VIEW_H + 6) return;
       if (green < 1) glow(x - camX, y - camY - 1, fungusGlow, 4, 0.35 * (1 - green), depth);
       drawStalk(patch, k, sx, sy, shade, depth);
       put(sx, sy - 1, cap, 1, depth);
@@ -383,17 +383,28 @@ export function render(now, outline, between) {
   context.putImageData(frame, 0, 0);
 }
 
-// One stalk beside each mushroom, growing to between 5 and 9 pixels; a ripe one carries a bud
+// A stalk beside each mushroom, growing to between 8 and 13 pixels: two pixels thick in its lower third,
+// a leaf on either side once it has grown past it, and on a ripe stalk a bud of 2 x 2
 function drawStalk(patch, index, sx, sy, shade, depth) {
-  const tallest = 5 + Math.floor(hash(patch.i * 7 + index, patch.j, 301) * 5);
+  const tallest = 8 + Math.floor(hash(patch.i * 7 + index, patch.j, 301) * 6);
   const height = Math.round(patch.stalks * tallest);
   if (height === 0) return;
-  const x = sx + (hash(patch.i, patch.j * 5 + index, 302) < 0.5 ? -1 : 1);
+  const side = hash(patch.i, patch.j * 5 + index, 302) < 0.5 ? -1 : 1, x = sx + side;
+  const colorAt = h => shade(stalkColors[Math.min(2, Math.floor(h / tallest * 3))]);
   for (let h = 0; h < height; h++) {
-    const color = stalkColors[Math.min(2, Math.floor(h / tallest * 3))];
-    put(x, sy - h, shade(color), 1, depth);
+    put(x, sy - h, colorAt(h), 1, depth);
+    if (height > 3 && h < tallest / 3) put(x + side, sy - h, shade(stalkColors[0]), 1, depth);
   }
-  if (patch.stalks === 1) put(x, sy - height, shade(ripeBud), 1, depth);
+  for (const [at, direction] of [[Math.round(tallest * 0.4), -side], [Math.round(tallest * 0.7), side]]) {
+    if (height <= at + 1) continue;
+    put(x + direction, sy - at, colorAt(at), 1, depth);
+    put(x + 2 * direction, sy - at - 1, colorAt(at + 1), 1, depth);
+  }
+  if (patch.stalks === 1) {
+    const top = sy - height;
+    put(x, top, shade(ripeBud), 1, depth); put(x + side, top, shade(ripeBudShadow), 1, depth);
+    put(x, top - 1, shade(ripeBud), 1, depth); put(x + side, top - 1, shade(ripeBud), 1, depth);
+  }
 }
 
 function drawFlames(fire, now) {

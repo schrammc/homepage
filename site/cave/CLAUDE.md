@@ -65,7 +65,8 @@ itself that way. Light is not atmosphere here, it's the main mechanic.
   within about half a minute. Only tiles whose stage changes are repainted, on bare floor only.
 - **Mushrooms:** the fungus patches glow cyan in the dark. Lit as strongly as grass needs, they turn green over
   about 2 s, stop glowing, take the firelight like everything else and grow one stalk per mushroom over about
-  90 s (each patch at its own pace). A ripe stalk carries a pale bud. In the dark they turn back within 2 s and
+  90 s (each patch at its own pace): 8–13 px tall, two pixels thick at the base, with two small leaves.
+  A ripe stalk carries a pale 2 × 2 bud. In the dark they turn back within 2 s and
   the stalks wither over 15 s; in between the two thresholds they hold. State per patch in `world.fungus`
   (`green`, `stalks` from 0 to 1, 1 is ripe), ready for harvesting. No grass grows on a mushroom bed, and the
   stalks are a cooler green than grass, which the warm light turns olive, so they stand out.
