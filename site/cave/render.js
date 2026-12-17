@@ -454,6 +454,7 @@ export function render(now, overlay, between) {
     const footprint = overlay.footprint;
     const color = footprint.valid ? validColor : invalidColor;
     const corners = [iso(footprint.i, footprint.j), iso(footprint.i + footprint.length, footprint.j), iso(footprint.i + footprint.length, footprint.j + footprint.depth), iso(footprint.i, footprint.j + footprint.depth)];
+    if (footprint.shaded) tintFootprint(corners, color);
     for (let k = 0; k < 4; k++) line(corners[k], corners[(k + 1) % 4], color, 0.8);
   }
   if (overlay?.range) drawRange(overlay.range);
@@ -492,6 +493,22 @@ function drawStalk(patch, index, sx, sy, shade, depth) {
 function line([x0, y0], [x1, y1], color, alpha) {
   const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
   for (let t = 0; t <= steps; t++) put(x0 + (x1 - x0) * t / steps - camera.x, y0 + (y1 - y0) * t / steps - camera.y, color, alpha);
+}
+
+// Fill the diamond between these corners (in the static buffer's coordinates) with a dithered tint: every other
+// pixel in a checkerboard fixed to the cave, not the screen, so it doesn't shimmer as the footprint moves
+function tintFootprint(corners, color) {
+  const ys = corners.map(([, y]) => y), top = Math.ceil(Math.min(...ys)), bottom = Math.floor(Math.max(...ys));
+  for (let y = top; y <= bottom; y++) {
+    let left = Infinity, right = -Infinity;
+    for (let k = 0; k < 4; k++) {
+      const [x0, y0] = corners[k], [x1, y1] = corners[(k + 1) % 4];
+      if ((y < y0) === (y < y1) || y0 === y1) continue;
+      const x = x0 + (x1 - x0) * (y - y0) / (y1 - y0);
+      left = Math.min(left, x); right = Math.max(right, x);
+    }
+    for (let x = Math.ceil(left); x < right; x++) if (((x + y) & 1) === 0) put(x - camera.x, y - camera.y, color, 0.45);
+  }
 }
 
 // The outer edge of a set of tiles: every tile side whose neighbour isn't in the set

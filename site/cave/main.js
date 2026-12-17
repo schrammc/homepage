@@ -81,7 +81,8 @@ function overlay() {
   if (!hover || dragging) return null;
   if (tool !== 'inspect') {
     const target = targetOf(hover);
-    return { footprint: { ...target, valid: canPlace(target) } };
+    // What is about to be built is shaded in; removing only outlines what would go
+    return { footprint: { ...target, valid: canPlace(target), shaded: tool !== 'remove' } };
   }
   const anchor = world.occupied?.get(keyOf(hover.i, hover.j));
   if (anchor === undefined) return null;

@@ -126,7 +126,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   (half full) within the tent's range, each placed where the most tiles around it stay open and about three tiles
   from the fire, never right next to a mushroom bed (a bed at a wall may have only one open side). The start
   ignores how many beds it lights, so how hard a cave starts varies a lot: see the balance check below.
-- **Placing:** the hovered footprint is outlined in turquoise (valid) or red.
+- **Placing:** the hovered footprint is outlined and shaded in turquoise (valid) or red: the shade is every other
+  pixel in a checkerboard fixed to the cave, so it doesn't shimmer as it moves. Remove only outlines.
 - **Inspect:** hovering a fire shows a fuel bar above it, turquoise while the fire has full reach, amber while its
   light shrinks, red when little is left (the same thresholds as the three flame sizes). Hovering a tent outlines
   it and draws a line around the tiles within its working range (`inWorkRange`, the rule the workers use).
