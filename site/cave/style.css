@@ -72,6 +72,18 @@ body {
     outline-offset: 2px;
 }
 
+.toolbar .stock-line {
+    margin: 0 0 0 10px;
+    align-self: center;
+    font-size: 13px;
+    color: #7b7886;
+}
+
+.toolbar .stock {
+    color: #5aaa5e;
+    font-variant-numeric: tabular-nums;
+}
+
 .toolbar .new-cave {
     margin-left: 10px;
 }

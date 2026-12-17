@@ -6,13 +6,14 @@
 // world.js, the light in light.js, grass and people in simulation.js, and all drawing
 // in render.js.
 
-import { world, MAP, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile } from './world.js?v=ASSET_VERSION';
+import { world, MAP, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, PILE_HOLDS, COSTS, keyOf, tileOf, hash, footprint, rebuildOccupancy, roomFor, walkable, generate, newFire, newPile, stock, pay } from './world.js?v=ASSET_VERSION';
 import { lit, litToBuild } from './light.js?v=ASSET_VERSION';
 import { STEP, step, inWorkRange } from './simulation.js?v=ASSET_VERSION';
 import { camera, attach, buildStatic, repaintTiles, render, clampCamera, centerOn, fitToWindow, tileAt } from './render.js?v=ASSET_VERSION';
 
 const canvas = document.querySelector('.cave');
 const hint = document.querySelector('.hint');
+const stockShown = document.querySelector('.stock');
 attach(canvas);
 
 // ---------- Tools ----------
@@ -38,13 +39,17 @@ function targetOf(tile) {
 function canPlace(target) {
   if (tool === 'inspect') return false;
   if (tool === 'remove') return target.anchor !== undefined;
-  if (!roomFor(target) || !litToBuild(target)) return false;
+  if (!roomFor(target) || !litToBuild(target) || stock() < COSTS[tool]) return false;
   return tool === 'tent' ? lit(target) : true;
 }
+
+const NAMES = { fire: 'A fire', tent: 'A tent', pile: 'A woodpile' };
+const costOf = name => `${NAMES[name]} costs ${COSTS[name] || 'nothing'}${COSTS[name] ? ' stalks' : ''}`;
 
 // Why a build can't go here, for the hint
 const ROOM_NEEDED = { fire: 'a tile', tent: '3 × 2 tiles', pile: '2 × 2 tiles' };
 function whyNot(target) {
+  if (stock() < COSTS[tool]) return `Not enough stalks. ${costOf(tool)}, and the woodpiles hold ${stock()}.`;
   if (!roomFor(target)) return `Not enough room here. This needs ${ROOM_NEEDED[tool]} of open floor.`;
   if (tool === 'tent' && litToBuild(target)) return 'Too dark here. A tent needs to stand close to a fire.';
   return 'Too dark here. You can only build in the light.';
@@ -57,6 +62,7 @@ function useTool(tile) {
     return;
   }
   const key = keyOf(target.i, target.j);
+  if (tool !== 'remove' && COSTS[tool]) pay(COSTS[tool], target.i + (target.length - 1) / 2, target.j + (target.depth - 1) / 2);
   if (tool === 'remove') world.objects.delete(target.anchor);
   else if (tool === 'tent') world.objects.set(key, { type: 'tent', variant: Math.floor(Math.random() * 4), nextSpawn: world.time + 2500 });
   else if (tool === 'pile') world.objects.set(key, newPile());
@@ -100,6 +106,7 @@ const randomSeed = () => Math.floor(Math.random() * 2 ** 31);
 // The seed goes into the address, so a cave worth keeping can be reloaded or shared
 function newCave(caveSeed) {
   const [i, j] = generate(caveSeed);
+  buildStartingBase(i, j);
   buildStatic();
   centerOn(i, j);
   const address = new URL(location.href);
@@ -107,8 +114,44 @@ function newCave(caveSeed) {
   history.replaceState(null, '', address);
 }
 
+// The starting base: the fire generate() placed, a tent in its light and a half-full woodpile, everything
+// else has to be paid for. Each goes where the most tiles around it stay open, so the base doesn't close a
+// passage, and about three tiles from the fire.
+function buildStartingBase(fireI, fireJ) {
+  const openAround = target => {
+    let open = 0;
+    for (let i = target.i - 1; i <= target.i + target.length; i++) for (let j = target.j - 1; j <= target.j + target.depth; j++) {
+      const inside = i >= target.i && i < target.i + target.length && j >= target.j && j < target.j + target.depth;
+      if (!inside && walkable(i, j)) open++;
+    }
+    return open;
+  };
+  const place = (length, depth, fits) => {
+    let best = null, bestScore = -Infinity;
+    for (let i = fireI - 7; i <= fireI + 7; i++) for (let j = fireJ - 7; j <= fireJ + 7; j++) {
+      const target = { i, j, length, depth };
+      if (!roomFor(target) || !litToBuild(target) || !fits(target)) continue;
+      const fromFire = Math.hypot(i + (length - 1) / 2 - fireI, j + (depth - 1) / 2 - fireJ);
+      const score = openAround(target) - 2 * Math.abs(fromFire - 3);
+      if (score > bestScore) { bestScore = score; best = target; }
+    }
+    return best;
+  };
+  const tent = place(TENT_LENGTH, TENT_DEPTH, lit);
+  if (!tent) return;
+  const tentKey = keyOf(tent.i, tent.j);
+  world.objects.set(tentKey, { type: 'tent', variant: Math.floor(hash(tent.i, tent.j, world.seed) * 4), nextSpawn: world.time + 1500 });
+  rebuildOccupancy();
+  const pile = place(PILE_SIZE, PILE_SIZE, target => inWorkRange(tentKey, target.i + 0.5, target.j + 0.5));
+  if (pile) {
+    world.objects.set(keyOf(pile.i, pile.j), { ...newPile(), stalks: Math.floor(PILE_HOLDS / 2) });
+    rebuildOccupancy();
+  }
+}
+
 function selectTool(name) {
   tool = name;
+  if (COSTS[name] !== undefined) hint.textContent = `${costOf(name)}, taken from the woodpiles. You can only build in the light.`;
   canvas.classList.toggle('inspecting', name === 'inspect');
   document.querySelectorAll('[data-tool]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.tool === name)));
 }
@@ -171,6 +214,8 @@ function tick(now) {
   unsimulated += delta;
   while (unsimulated >= STEP) { unsimulated -= STEP; repaintTiles(step()); }
   if (world.staticChanged) { world.staticChanged = false; buildStatic(); }
+  const stalks = stock();
+  if (stockShown.textContent !== String(stalks)) stockShown.textContent = String(stalks);
   sinceDraw += delta;
   if (sinceDraw >= FRAME) {
     // Keep the remainder, so frames come at 30 a second on average whatever the display's rate

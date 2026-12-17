@@ -59,6 +59,28 @@ export const newFire = () => ({ type: 'fire', phase: Math.random() * 100, fuel: 
 export const newPile = () => ({ type: 'pile', stalks: 0 });
 export const tileOf = key => [Math.floor(key / MAP), key % MAP];
 
+// What building costs, in stalks taken from the woodpiles. Removing gives nothing back.
+export const COSTS = { fire: 2, tent: 4, pile: 0 };
+
+// All stalks in all woodpiles: what there is to build with
+export const stock = () => {
+  let stalks = 0;
+  for (const object of world.objects.values()) if (object.type === 'pile') stalks += object.stalks;
+  return stalks;
+};
+
+// Take stalks for building at (i, j), from the nearest woodpile first
+export function pay(stalks, i, j) {
+  const piles = [...world.objects].filter(([, object]) => object.type === 'pile' && object.stalks > 0)
+    .map(([key, pile]) => { const [pi, pj] = tileOf(key); return { pile, distance: Math.hypot(pi - i, pj - j) }; })
+    .sort((a, b) => a.distance - b.distance);
+  for (const { pile } of piles) {
+    const taken = Math.min(stalks, pile.stalks);
+    pile.stalks -= taken; stalks -= taken;
+  }
+  world.staticChanged = true;
+}
+
 export const footprint = object => object.type === 'tent' ? [TENT_LENGTH, TENT_DEPTH] : object.type === 'pile' ? [PILE_SIZE, PILE_SIZE] : [1, 1];
 
 // Call after every change to which objects stand where. Also tells the light that it is out of date.

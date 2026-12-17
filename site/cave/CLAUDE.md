@@ -35,8 +35,8 @@ itself that way. Light is not atmosphere here, it's the main mechanic.
 their own, inside that frame. Every new feature is checked against this: is it infrastructure or a role? If it
 needs a third kind of action (clicking to harvest, steering a soldier, selling by hand), it doesn't fit.
 
-- **Infrastructure** is everything built or taken away: fires (light is what you build), tents, later stores,
-  guard posts, trading posts. Removing a fire is a decision too.
+- **Infrastructure** is everything built or taken away: fires (light is what you build), tents, woodpiles, later
+  guard posts, trading posts. Building costs stalks and is only possible in the light. Removing a fire is a decision too.
 - **Roles:** people start as workers and harvest (stalks now, food later). The player can give them other roles
   (soldier, trader, …). Soldiers and traders don't get commands either: you assign them and build the frame they
   act in, such as a guard post at the dark edge or a trading post.
@@ -105,7 +105,15 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   built only in the light: open floor under the whole footprint, every tile lit at least 0.2 (`BUILD_NEEDS_LIGHT`,
   as much as people need to work). A fire's light reaches that far about 6.4 tiles out, so new fires push the light
   outward instead of landing in the dark. A tent covers 3 × 2 tiles and needs more light at its centre (0.45,
-  about 4.7 tiles from a fire). A woodpile covers 2 × 2; removing it loses what it holds. The hovered footprint is outlined in turquoise (valid)
+  about 4.7 tiles from a fire). A woodpile covers 2 × 2; removing it loses what it holds.
+- **Costs:** a fire costs 2 stalks, a tent 4, a woodpile nothing (`COSTS`). They are taken at once from the
+  woodpiles, nearest to the build first; all piles together are the stock, shown in the toolbar. Removing gives
+  nothing back. A new fire still starts full.
+- **Starting base:** one fire in open ground near the middle, a tent in its light and a woodpile with 7 stalks
+  (half full) within the tent's range, each placed where the most tiles around it stay open and about three tiles
+  from the fire. Left alone for eight minutes (seeds 424242, 99, 7): with two lit beds the stock held at 5–10;
+  with three it ran empty and the fire sank to about 60 %; with one the stock was gone after three minutes and
+  the fire out after seven. The start ignores where the beds are, so how hard a cave starts varies a lot. The hovered footprint is outlined in turquoise (valid)
   or red.
 - **Inspect:** hovering a fire shows a fuel bar above it, turquoise while the fire has full reach, amber while its
   light shrinks, red when little is left (the same thresholds as the three flame sizes). Hovering a tent outlines
@@ -157,9 +165,9 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   at 480 × 270 after each step. The same code always gives the same pixels.
 - `node site/cave/tools/check.js compare <dirA> <dirB>` counts differing pixels. A refactor that should change
   nothing must come out identical: take snapshots before and after.
-- `node site/cave/tools/check.js performance` measures render time with one fire and with a fire on every fourth tile (placed
-  directly, as the build tools only work in the light), and checks
-  that there is exactly one animation loop after hiding and showing the tab.
+- `node site/cave/tools/check.js performance` measures render time with one fire and with a fire on every fourth
+  tile (placed directly, as the build tools only work in the light), and checks that there is exactly one
+  animation loop after hiding and showing the tab.
 
 ## Known limitations
 
