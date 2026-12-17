@@ -39,6 +39,9 @@ export const world = {
   grassStage: null,
   people: [],
   time: 0,          // milliseconds of simulation so far
+  // The simulation's own random numbers, seeded with the cave, so the same cave and the
+  // same actions at the same ticks play out the same way
+  random: Math.random,
 };
 
 export const keyOf = (i, j) => i * MAP + j;
@@ -80,6 +83,8 @@ export function roomFor(target) {
 // A new cave from a seed. Returns the tile of the first fire, for the camera to start on.
 export function generate(seed) {
   world.seed = seed;
+  world.time = 0;
+  world.random = seededRandom(seed ^ 0x5EED);
   const random = seededRandom(seed);
   for (let attempt = 0; attempt < 20; attempt++) {
     // Cellular automaton: random rock, smoothed into caverns

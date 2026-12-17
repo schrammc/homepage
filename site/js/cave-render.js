@@ -283,8 +283,9 @@ function glow(x, y, color, radius, strength, depth) {
   }
 }
 
-// `outline` is where the next click goes: { i, j, length, depth, valid }, or null
-export function render(now, outline) {
+// `outline` is where the next click goes: { i, j, length, depth, valid }, or null.
+// `between` is how far the clock is between the last simulation step and the next, from 0 to 1.
+export function render(now, outline, between) {
   const camX = camera.x, camY = camera.y;
   const lights = fires().map(fire => {
     const [x, y] = iso(fire.i + 0.5, fire.j + 0.5);
@@ -343,7 +344,11 @@ export function render(now, outline) {
   // Flames and people, back to front, so someone standing in front of a fire covers it and not the other way round
   const moving = [
     ...fires().map(fire => ({ depth: depthOf(fire.i, fire.j), draw: () => drawFlames(fire, now) })),
-    ...world.people.map(person => ({ depth: depthOf(Math.floor(person.i), Math.floor(person.j)) + 0.5, draw: () => drawPerson(person, now) })),
+    ...world.people.map(person => {
+      // People move in steps; drawing them part of the way along keeps their walk smooth
+      const i = person.fromI + (person.i - person.fromI) * between, j = person.fromJ + (person.j - person.fromJ) * between;
+      return { depth: depthOf(Math.floor(i), Math.floor(j)) + 0.5, draw: () => drawPerson(person, i, j, now) };
+    }),
   ].sort((a, b) => a.depth - b.depth);
   for (const thing of moving) thing.draw();
 
@@ -388,15 +393,15 @@ const trousers = rgb('#2e3644'), boots = rgb('#1f1f24');
 const colorCache = new Map();
 const colorOf = value => { if (!colorCache.has(value)) colorCache.set(value, rgb(value)); return colorCache.get(value); };
 
-function drawPerson(person, now) {
-  const [x, y] = iso(person.i, person.j);
+function drawPerson(person, i, j, now) {
+  const [x, y] = iso(i, j);
   const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y);
   if (sx < -4 || sy < 0 || sx > VIEW_W + 4 || sy > VIEW_H + 10) return;
-  const light = lightAt(person.i - 0.5, person.j - 0.5);
+  const light = lightAt(i - 0.5, j - 0.5);
   const level = Math.floor(Math.min(light, 1.1) * 6 + 0.5) / 6;
   const shadeByLight = color => color.map((channel, k) => Math.min(255, channel * (ambient[k] + level * 1.35 * warm[k])));
   const palette = { h: shadeByLight(colorOf(person.hair)), s: shadeByLight(colorOf(person.skin)), c: shadeByLight(colorOf(person.shirt)), p: shadeByLight(trousers), b: shadeByLight(boots) };
-  const depth = depthOf(Math.floor(person.i), Math.floor(person.j)) + 1;
+  const depth = depthOf(Math.floor(i), Math.floor(j)) + 1;
   const step = person.target && !reducedMotion ? Math.floor(now / 180) % 2 : 0;
   const rows = [...personRows, ...walkingLegs[step]];
   put(sx - 1, sy, [0, 0, 0], 0.35, depth); put(sx, sy, [0, 0, 0], 0.35, depth); put(sx + 1, sy, [0, 0, 0], 0.35, depth);

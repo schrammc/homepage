@@ -1,15 +1,29 @@
 // What happens on its own: grass grows in the light and dies in the dark, and people
 // come out of lit tents, wander in the light and go home when it gets dark.
+//
+// The simulation advances in fixed steps of STEP milliseconds, whatever the display's
+// frame rate, so rules and their numbers behave the same on every machine and a game
+// can be paused, sped up or replayed. The renderer interpolates between steps.
 
 import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, hash, keyOf, tileOf, walkable } from './cave-world.js?v=ASSET_VERSION';
 import { lightAt, lit } from './cave-light.js?v=ASSET_VERSION';
+
+export const STEP = 100;               // milliseconds: ten steps a second
+const GRASS_EVERY = 10;                // steps: grass grows once a second
+
+// One step of the simulation. Returns the keys of tiles whose look changed, for the renderer to repaint.
+export function step() {
+  world.time += STEP;
+  updatePeople(STEP);
+  return Math.round(world.time / STEP) % GRASS_EVERY === 0 ? growGrass(STEP * GRASS_EVERY / 1000) : [];
+}
 
 // ---------- Grass: grows slowly in the light, dies in the dark ----------
 
 const GRASS_GROWS_ABOVE = 0.35, GRASS_DIES_BELOW = 0.15;
 
 // Returns the keys of tiles whose visible stage changed, in order, for the renderer to repaint
-export function growGrass(seconds) {
+function growGrass(seconds) {
   const changed = [];
   const { tiles, spires, occupied, grass, grassStage, seed } = world;
   for (let i = 1; i < MAP - 1; i++) for (let j = 1; j < MAP - 1; j++) {
@@ -33,7 +47,7 @@ const PEOPLE_PER_TENT = 3, WALKING_SPEED = 0.0009;  // tiles per millisecond
 const hairColors = ['#3b2a22', '#6b4a2a', '#2a2a2e', '#8a6a3a'];
 const skinColors = ['#e8b48e', '#c48e6a', '#8a5e44'];
 const shirtColors = ['#3b4c5c', '#6a3b36', '#4c5c3b', '#5a4a6a', '#7a6a3a'];
-const pick = list => list[Math.floor(Math.random() * list.length)];
+const pick = list => list[Math.floor(world.random() * list.length)];
 
 // The open tile in front of the tent's entrance, or any open tile next to the tent
 function doorOf(anchor) {
@@ -50,19 +64,21 @@ function clearPath(i0, j0, i1, j1) {
   return true;
 }
 
-export function updatePeople(delta) {
-  world.time += delta;
+function updatePeople(delta) {
+  // Where everyone was at the start of this step, for the renderer to interpolate from
+  for (const person of world.people) { person.fromI = person.i; person.fromJ = person.j; }
   // New people come out of lit tents, one at a time
   for (const [key, object] of world.objects) {
     if (object.type !== 'tent') continue;
     const [i, j] = tileOf(key);
     const tent = { i, j, length: TENT_LENGTH, depth: TENT_DEPTH };
     if (world.time < object.nextSpawn || world.people.filter(person => person.tent === key).length >= PEOPLE_PER_TENT || !lit(tent)) continue;
-    object.nextSpawn = world.time + 8000 + Math.random() * 8000;
+    object.nextSpawn = world.time + 8000 + world.random() * 8000;
     const door = doorOf(key);
     if (!door) continue;
     world.people.push({
-      tent: key, i: door[0] + 0.5, j: door[1] + 0.5, target: null, wait: 800 + Math.random() * 1500,
+      tent: key, i: door[0] + 0.5, j: door[1] + 0.5, fromI: door[0] + 0.5, fromJ: door[1] + 0.5,
+      target: null, wait: 800 + world.random() * 1500,
       hair: pick(hairColors), skin: pick(skinColors), shirt: pick(shirtColors),
     });
   }
@@ -79,9 +95,9 @@ export function updatePeople(delta) {
     if (!person.target) {
       // Wander to a lit, open spot near the tent
       for (let tries = 0; tries < 8; tries++) {
-        const i = Math.floor(ti + 1 - 4 + Math.random() * 9), j = Math.floor(tj + 0.5 - 4 + Math.random() * 9);
+        const i = Math.floor(ti + 1 - 4 + world.random() * 9), j = Math.floor(tj + 0.5 - 4 + world.random() * 9);
         if (!walkable(i, j) || lightAt(i, j) < 0.3 || !clearPath(person.i, person.j, i + 0.5, j + 0.5)) continue;
-        person.target = { i: i + 0.2 + Math.random() * 0.6, j: j + 0.2 + Math.random() * 0.6 };
+        person.target = { i: i + 0.2 + world.random() * 0.6, j: j + 0.2 + world.random() * 0.6 };
         break;
       }
       if (!person.target) person.wait = 1500;
@@ -92,7 +108,7 @@ export function updatePeople(delta) {
     if (distance <= step) {
       person.i = person.target.i; person.j = person.target.j; person.target = null;
       if (person.goingHome) return false;  // inside the tent again
-      person.wait = 1500 + Math.random() * 4500;
+      person.wait = 1500 + world.random() * 4500;
     } else {
       person.i += di / distance * step; person.j += dj / distance * step;
     }

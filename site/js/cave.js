@@ -8,7 +8,7 @@
 
 import { world, TENT_LENGTH, TENT_DEPTH, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate } from './cave-world.js?v=ASSET_VERSION';
 import { lit } from './cave-light.js?v=ASSET_VERSION';
-import { growGrass, updatePeople } from './cave-simulation.js?v=ASSET_VERSION';
+import { STEP, step } from './cave-simulation.js?v=ASSET_VERSION';
 import { camera, attach, buildStatic, repaintTiles, render, clampCamera, centerOn, fitToWindow, tileAt } from './cave-render.js?v=ASSET_VERSION';
 
 const canvas = document.querySelector('.cave');
@@ -119,10 +119,12 @@ addEventListener('keyup', event => keys.delete(event.key));
 
 // ---------- Main loop: 30 fps, exactly one loop, paused in hidden tabs ----------
 
-let last = performance.now(), sinceDraw = 0, sinceGrowth = 0, running = false;
+const FRAME = 1000 / 30;
+let last = performance.now(), sinceDraw = 0, unsimulated = 0, running = false;
 function tick(now) {
   if (document.hidden) { running = false; return; }
-  const delta = Math.max(0, Math.min(now - last, 100));
+  // A long gap (a slow frame, a breakpoint) is not made up for: the cave just carries on
+  const delta = Math.max(0, Math.min(now - last, 250));
   last = now;
   const speed = 0.25 * delta;
   if (keys.has('ArrowLeft') || keys.has('a')) camera.x -= speed;
@@ -130,11 +132,14 @@ function tick(now) {
   if (keys.has('ArrowUp') || keys.has('w')) camera.y -= speed;
   if (keys.has('ArrowDown') || keys.has('s')) camera.y += speed;
   if (keys.size) clampCamera();
-  updatePeople(delta);
-  sinceGrowth += delta;
-  if (sinceGrowth >= 1000) { repaintTiles(growGrass(sinceGrowth / 1000)); sinceGrowth = 0; }
+  unsimulated += delta;
+  while (unsimulated >= STEP) { unsimulated -= STEP; repaintTiles(step()); }
   sinceDraw += delta;
-  if (sinceDraw >= 1000 / 30) { sinceDraw = 0; render(now, outline()); }
+  if (sinceDraw >= FRAME) {
+    // Keep the remainder, so frames come at 30 a second on average whatever the display's rate
+    sinceDraw = Math.min(sinceDraw - FRAME, FRAME);
+    render(now, outline(), unsimulated / STEP);
+  }
   requestAnimationFrame(tick);
 }
 function start() {
@@ -149,5 +154,5 @@ document.addEventListener('visibilitychange', start);
 fitToWindow();
 const seedInAddress = Number.parseInt(new URLSearchParams(location.search).get('seed'), 10);
 newCave(Number.isFinite(seedInAddress) ? seedInAddress : randomSeed());
-render(performance.now(), outline());
+render(performance.now(), outline(), 0);
 start();

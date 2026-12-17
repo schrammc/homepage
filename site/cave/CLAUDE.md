@@ -49,6 +49,9 @@ itself that way. Light is not atmosphere here, it's the main mechanic.
   order, with a depth buffer for raised things. Each frame copies the visible part, multiplies it by a light
   map quantised into dithered steps, then draws glowing things (fungus, eyes, flames, embers) and people on
   top, depth-tested so tents and walls hide what stands behind them. 30 fps, paused in hidden tabs.
+- **Simulation:** fixed steps of 100 ms (ten a second), independent of the display's frame rate; grass every
+  tenth step. Its random numbers are seeded from the cave. People are drawn interpolated between their last
+  two positions, so they walk smoothly at 30 fps.
 - **Light:** every fire lights the area around it with an inverse-fourth falloff over about 4.5 tiles, with a
   slight flicker. `lightAt(i, j)` gives the same falloff in tile coordinates for game rules.
 - **Tools:** Fire (1), Tent (2), Remove (3), New cave. A tent covers 3 × 2 tiles and needs open floor under all
