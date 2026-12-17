@@ -18,19 +18,6 @@ jobs:
       - name: Version asset URLs
         run: find site -name '*.html' -exec sed -i "s/ASSET_VERSION/${GITHUB_SHA::8}/g" {} +
 
-      # One-off: the cave notes went up once before the exclusion above worked,
-      # and mirror leaves excluded files alone, so remove that copy explicitly
-      - name: Remove notes uploaded by mistake
-        env:
-          SFTP_HOST: ${{ secrets.SFTP_HOST }}
-          SFTP_PORT: ${{ secrets.SFTP_PORT }}
-          SFTP_USER: ${{ secrets.SFTP_USER }}
-          SFTP_PASS: ${{ secrets.SFTP_PASS }}
-        run: |
-          sudo apt-get install -y -qq lftp > /dev/null
-          lftp -u "$SFTP_USER,$SFTP_PASS" -p "$SFTP_PORT" "sftp://$SFTP_HOST" \
-            -e "set sftp:auto-confirm yes; rm -f cave/CLAUDE.md; bye"
-
       - name: Deploy via FTP
         uses: pressidium/lftp-mirror-action@v1
         with:
