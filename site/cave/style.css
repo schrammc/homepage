@@ -27,12 +27,9 @@ body {
     display: block;
     image-rendering: pixelated;
     image-rendering: crisp-edges;
-    cursor: crosshair;
+    /* A little wooden stick, drawn in hud.js */
+    cursor: var(--stick-cursor, default);
     touch-action: none;
-}
-
-.cave.inspecting {
-    cursor: default;
 }
 
 .cave.dragging {

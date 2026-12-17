@@ -9,12 +9,14 @@
 import { world, MAP, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, stock, pay } from './world.js?v=ASSET_VERSION';
 import { lit, litToBuild } from './light.js?v=ASSET_VERSION';
 import { STEP, step, inWorkRange, buildStartingBase } from './simulation.js?v=ASSET_VERSION';
+import { useStickCursor } from './hud.js?v=ASSET_VERSION';
 import { camera, attach, buildStatic, repaintTiles, render, clampCamera, centerOn, fitToWindow, tileAt } from './render.js?v=ASSET_VERSION';
 
 const canvas = document.querySelector('.cave');
 const hint = document.querySelector('.hint');
 const stockShown = document.querySelector('.stock');
 attach(canvas);
+useStickCursor();
 
 // ---------- Tools ----------
 

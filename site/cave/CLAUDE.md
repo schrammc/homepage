@@ -12,6 +12,7 @@ This file and `tools/` are excluded from the deploy.
 - `paths.js` – finding the way: A* on the tile grid, straightened into waypoints.
 - `render.js` – all drawing: the static buffer, the light pass, sprites, camera.
 - `main.js` – the entry point: tools, input, the main loop.
+- `hud.js` – pixel art outside the canvas, drawn from rows of letters: the stick cursor and the HUD icons.
 - `tools/check.js` – snapshot and performance checks, see below.
 
 Only the renderer touches pixels; the simulation reports which tiles changed and the loop hands them over.
@@ -164,6 +165,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   wandering keep to tiles lit at least 0.2, the light below which people turn back and go home (checked on the
   tile they stand on); only the way home may cross the dark.
 - **Watchers:** red eyes in the dark that vanish once light reaches their tile.
+- **Cursor:** a little wooden stick over the cave, its whittled tip the hotspot; drawn in `hud.js` at two sizes
+  (`image-set`, sharp on high-density screens) and handed to the stylesheet as `--stick-cursor`.
 - Camera: drag with the mouse, or arrow keys / WASD.
 - The seed is in the address (`/cave/?seed=424242`), so a cave can be reloaded or shared.
 
