@@ -64,6 +64,13 @@ needs a third kind of action (clicking to harvest, steering a soldier, selling b
    who go inside and come out again as the same person.
 4. ~~Worker jobs~~ (done, still with people who come and go; step 3 is still open).
 5. Tuning with a fast-forward check: run half an hour of game time in seconds and report each fire's fuel balance.
+6. Costs, to be adjusted (decided, not designed yet):
+   - A new fire starts full, so 2 stalks buy about 4 minutes of light, while 2 stalks fed to a fire are only
+     about 14 %. Building and fuel should be priced consistently.
+   - The stock is one shared pool: any woodpile pays for any build, however far away. Probably the cost should
+     come from piles near the build, or be carried there by workers.
+   - Related: the starting base ignores the mushroom beds, so a cave can start with one lit bed and die within
+     minutes, or with three and drift slowly (see Starting base).
 
 Assigning roles (click a tent, see its three residents, set their roles) comes once a second role is worth
 choosing: soldiers once there is something to defend against, traders once there is someone to trade with.
