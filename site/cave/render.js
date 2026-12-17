@@ -5,7 +5,7 @@
 // map, and the glowing things (flames, embers, fungus, eyes) and people are added on top.
 
 import { world, MAP, WALL, WATER, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, LARDER_SIZE, hash, keyOf, tileOf, footprint, fires } from './world.js?v=ASSET_VERSION';
-import { WORKING } from './simulation.js?v=ASSET_VERSION';
+import { WORKING, tentsServedBy } from './simulation.js?v=ASSET_VERSION';
 import { lightAt, updateFrameLight, frameLight, fireStrength, SAMPLES, MARGIN, GRID } from './light.js?v=ASSET_VERSION';
 
 // The picture's size in game pixels: as much as fills the window at PIXEL_SIZE (set in fitToWindow)
@@ -298,6 +298,15 @@ function drawLarder(i, j, potatoes) {
   post(LARDER_INNER, LARDER_INNER);
 }
 
+// A marker: a pole with an arm at the top, on which the lantern hangs (drawn each frame, see drawLantern)
+const MARKER_HEIGHT = 18;
+function drawMarker(i, j) {
+  const [x, y] = iso(i + 0.5, j + 0.5);
+  for (let h = 0; h < MARKER_HEIGHT; h++) { dot(x, y - h, logDark); dot(x + 1, y - h, h % 5 === 2 ? logDark : log); }
+  dot(x - 1, y, logDark); dot(x + 2, y, logDark);  // a few stones at the foot
+  for (let k = 2; k <= 4; k++) dot(x + k, y - MARKER_HEIGHT + 1, logDark);
+}
+
 function drawFirePit(i, j) {
   const [x, y] = iso(i + 0.5, j + 0.5);
   for (let k = 0; k < 8; k++) {
@@ -347,6 +356,7 @@ export function buildStatic() {
       if (object.type === 'fire') drawFirePit(ai, aj);
       if (object.type === 'pile') drawPile(ai, aj, object.stalks);
       if (object.type === 'larder') drawLarder(ai, aj, object.potatoes);
+      if (object.type === 'marker') drawMarker(ai, aj);
       drawingObject = false;
       // A field lies flat: no ghost, nothing hides behind it. Its depth is 1 rather than 0 so that grass
       // repainted around it (which only touches depth 0, bare floor) leaves it alone.
@@ -564,6 +574,8 @@ export function render(now, overlay, between, drawOver) {
   // Flames and people, back to front, so someone standing in front of a fire covers it and not the other way round
   const moving = [
     ...fires().map(fire => ({ depth: depthOf(fire.i, fire.j), draw: () => drawFlames(fire, now) })),
+    ...[...world.objects].filter(([, object]) => object.type === 'marker')
+      .map(([key]) => { const [i, j] = tileOf(key); return { depth: depthOf(i, j), draw: () => drawLantern(key, now) }; }),
     ...world.people.map(person => {
       // People move in steps; drawing them part of the way along keeps their walk smooth
       const i = person.fromI + (person.i - person.fromI) * between, j = person.fromJ + (person.j - person.fromJ) * between;
@@ -581,6 +593,7 @@ export function render(now, overlay, between, drawOver) {
     for (let k = 0; k < 4; k++) line(corners[k], corners[(k + 1) % 4], color, 0.8);
   }
   if (overlay?.range) drawRange(overlay.range);
+  if (overlay?.markerRange) drawRange(overlay.markerRange, markerRangeColor);
   if (overlay?.fuel) drawFuelBar(overlay.fuel);
   if (overlay?.stock) drawStockBar(overlay.stock);
 
@@ -635,13 +648,14 @@ function tintFootprint(corners, color) {
 }
 
 // The outer edge of a set of tiles: every tile side whose neighbour isn't in the set
-function drawRange(tiles) {
+const markerRangeColor = rgb('#ffd27a');
+function drawRange(tiles, color = validColor) {
   for (const key of tiles) {
     const [i, j] = tileOf(key);
-    if (!tiles.has(keyOf(i - 1, j))) line(iso(i, j), iso(i, j + 1), validColor, 0.6);
-    if (!tiles.has(keyOf(i + 1, j))) line(iso(i + 1, j), iso(i + 1, j + 1), validColor, 0.6);
-    if (!tiles.has(keyOf(i, j - 1))) line(iso(i, j), iso(i + 1, j), validColor, 0.6);
-    if (!tiles.has(keyOf(i, j + 1))) line(iso(i, j + 1), iso(i + 1, j + 1), validColor, 0.6);
+    if (!tiles.has(keyOf(i - 1, j))) line(iso(i, j), iso(i, j + 1), color, 0.6);
+    if (!tiles.has(keyOf(i + 1, j))) line(iso(i + 1, j), iso(i + 1, j + 1), color, 0.6);
+    if (!tiles.has(keyOf(i, j - 1))) line(iso(i, j), iso(i + 1, j), color, 0.6);
+    if (!tiles.has(keyOf(i, j + 1))) line(iso(i, j + 1), iso(i + 1, j + 1), color, 0.6);
   }
 }
 
@@ -670,6 +684,27 @@ const barColors = { stalks: stalkColors[2], potatoes: potatoLight, crop: rgb('#6
 function drawStockBar({ i, j, share, kind, above = 18 }) {
   const [x, y] = iso(i + PILE_SIZE / 2, j + PILE_SIZE / 2);
   drawBar(Math.round(x - camera.x), Math.round(y - camera.y) - above, share, barColors[kind]);
+}
+
+// The lantern on a marker: lit while the marker stretches some tent's range, dark while it doesn't, so a
+// marker out of reach shows at a glance. Its glow is only for the eye: it lights nothing and adds no room to build.
+const lanternFrame = rgb('#2a2630'), lanternLit = rgb('#ffd27a'), lanternCore = rgb('#fff1c4'), lanternDark = rgb('#4a4650');
+function drawLantern(key, now) {
+  const [i, j] = tileOf(key);
+  const [x, y] = iso(i + 0.5, j + 0.5);
+  const sx = Math.round(x - camera.x) + 4, sy = Math.round(y - camera.y) - MARKER_HEIGHT + 2;
+  if (sx < -10 || sy < -10 || sx > VIEW_W + 10 || sy > VIEW_H + 10) return;
+  const depth = depthOf(i, j) + 1, lit = tentsServedBy(key).length > 0;
+  const flicker = reducedMotion ? 0 : Math.sin(now * 0.004 + world.objects.get(key).phase) * 0.06;
+  if (lit) glow(sx, sy + 2, lanternLit, 7, 0.4 + flicker, depth);
+  const shadeOf = shadedByLight(lightAt(i, j));
+  put(sx, sy, shadeOf(lanternFrame), 1, depth);
+  for (let dy = 1; dy <= 3; dy++) {
+    put(sx - 1, sy + dy, shadeOf(lanternFrame), 1, depth);
+    put(sx, sy + dy, lit ? (dy === 2 ? lanternCore : lanternLit) : shadeOf(lanternDark), 1, depth);
+    put(sx + 1, sy + dy, shadeOf(lanternFrame), 1, depth);
+  }
+  put(sx - 1, sy + 4, shadeOf(lanternFrame), 1, depth); put(sx, sy + 4, shadeOf(lanternFrame), 1, depth); put(sx + 1, sy + 4, shadeOf(lanternFrame), 1, depth);
 }
 
 // A fire's flame shrinks with its fuel, so the player can read how much is left at a glance.

@@ -69,6 +69,8 @@ export const newFire = () => ({ type: 'fire', phase: Math.random() * 100, fuel: 
 export const newPile = () => ({ type: 'pile', stalks: 0 });
 // A field, bare until a worker plants it: `growth` runs from 0 (just planted) to 1 (ripe)
 export const newField = () => ({ type: 'field', crop: 'potato', planted: false, growth: 0, stage: 0 });
+// A marker: a pole with a lantern that stretches the working range of the tents that reach it
+export const newMarker = () => ({ type: 'marker', phase: Math.random() * 100 });
 // An empty larder, the food store
 export const newLarder = () => ({ type: 'larder', potatoes: 0 });
 // A tent eats once a minute from a larder near it; `hungrySince` is when it last found none (null while fed)
@@ -76,7 +78,7 @@ export const newTent = (variant, nextSpawn) => ({ type: 'tent', variant, nextSpa
 export const tileOf = key => [Math.floor(key / MAP), key % MAP];
 
 // What building costs, in stalks taken from the woodpiles. Removing gives nothing back.
-export const COSTS = { fire: 2, tent: 4, pile: 0, field: 2, larder: 0 };
+export const COSTS = { fire: 2, tent: 4, pile: 0, field: 2, larder: 0, marker: 3 };
 
 // All stalks in all woodpiles: what there is to build with
 export const stock = () => {

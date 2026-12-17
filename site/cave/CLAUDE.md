@@ -38,7 +38,7 @@ their own, inside that frame. Every new feature is checked against this: is it i
 needs a third kind of action (clicking to harvest, steering a soldier, selling by hand), it doesn't fit.
 
 - **Infrastructure** is everything built or taken away: fires (light is what you build), tents, woodpiles, fields,
-  larders, later guard posts, trading posts. Building costs stalks and is only possible in the light. Removing a fire is a decision too.
+  larders, markers, later guard posts, trading posts. Building costs stalks and is only possible in the light. Removing a fire is a decision too.
 - **Roles:** people start as workers and harvest (stalks now, food later). The player can give them other roles
   (soldier, trader, …). Soldiers and traders don't get commands either: you assign them and build the frame they
   act in, such as a guard post at the dark edge or a trading post.
@@ -129,8 +129,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   is read within that tile: read as if everything lay flat, a wall's face would take the light of the ground
   behind it, which is where its shadow falls.
 - **HUD:** drawn into the canvas, in pixels twice the cave's (`UI`), so the whole tab is the game. Along the
-  bottom the stalk and food stock and a button for each thing to build, Fire (1), Tent (2), Woodpile (3), Field (4),
-  Larder (5), Remove (6), with
+  bottom the stalk and food stock and a button for each thing to build, Fire (1), Tent (2), Woodpile (3, labelled
+  Wood to fit), Field (4), Larder (5), Marker (6), Remove (7), with
   icon, key and cost (green, red when the stock is short), then Inspect (Q). Inspect is the default and comes back
   with Q or Esc, or by choosing the active tool again (click or key). Above the panel a line of hints, wrapped to
   its width; New cave sits top left. Text is in a 3 × 5 pixel font of capitals (`GLYPHS`, lowercase is shown
@@ -141,7 +141,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   least 0.2 (`BUILD_NEEDS_LIGHT`, as much as people need to work). A fire's light reaches that far about 6.4 tiles
   out, so new fires push the light outward instead of landing in the dark. A tent covers 3 × 2 tiles and needs more light at its centre (0.45,
   about 4.7 tiles from a fire). A woodpile covers 2 × 2; removing it loses what it holds.
-- **Costs:** a fire costs 2 stalks, a tent 4, a field 2, a woodpile and a larder nothing (`COSTS`). They are taken at once from the
+- **Costs:** a fire costs 2 stalks, a tent 4, a field 2, a marker 3, a woodpile and a larder nothing (`COSTS`). They are taken at once from the
   woodpiles, nearest to the build first; all piles together are the stock, shown in the HUD. Removing gives
   nothing back. A new fire still starts full.
 - **Starting base:** one fire in open ground near the middle, a tent in its light, a woodpile with 7 stalks
@@ -198,6 +198,16 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   dig up a ripe field if a larder has room; plant a bare field; harvest stalks for a woodpile with room; wander.
   Light first, then food, then the stock of stalks. A field, like a woodpile, is only worked by people whose
   tent's range covers its centre and who can stand on a lit tile beside it.
+- **Markers:** a pole with a small lantern on top, 1 tile, 3 stalks, built in the light like everything else.
+  A lit marker (0.2, the light to work in) whose tile lies within a tent's own range adds a circle of 5 tiles
+  around it (`MARKER_RANGE`) to that tent's range; a lit marker within such a marker's circle adds 5 more. Two
+  hops, no more (`MARKER_HOPS`), so people still belong to a place. A marker counts for every tent that reaches
+  it. The range is the union of the circles (`rangeCircles`, cached per tent until objects or light change), and
+  everything that used the range uses it: work, woodpiles, fields, larders and eating. The lantern glows while
+  the marker stretches some tent's range and is dark while it doesn't; its glow is only for the eye, it adds no
+  light to the rules and no room to build. Hovering a tent draws the stretched range; hovering a marker or
+  placing one draws its own circle in lantern yellow, and the hint says how many tents it serves. Decided over
+  roads (cheaper walking on painted tiles): one click instead of painting, and circles read at a glance.
 - **Ghosts:** whatever part of a person, tent, fire pit or woodpile is covered by a wall or by another object in
   front is drawn as a gray fill with a white outline, so nothing built or working disappears behind rock. Objects
   record their depth per pixel when the static layer is built (`objectDepth`); a pixel is hidden where the depth
@@ -250,6 +260,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - Overfilling: whole bundles go into a fire even when only part fits, and a fetch takes 4 stalks whatever the
   fire needs; 30–40 % of a surplus is lost that way (see the balance check).
 - People still vanish when they go inside, and stalks they carry go with them (plan step 3).
+- Ranges, with markers or without, are circles and ignore walls: a bed behind a wall can be in range while the walk
+  there is long. Cutting the circles down to tiles reachable in the light would make the outline truthful.
 - People carrying potatoes with no larder in range that has room keep carrying them and wander.
 - Tents eat without anyone carrying food to them, and a dark, empty tent eats as much as a busy one.
 - A woodpile (or a field, or a larder) in a one-tile passage blocks it: workers can't get past, and beds behind it can't be harvested.

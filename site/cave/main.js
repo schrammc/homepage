@@ -6,9 +6,9 @@
 // world.js, the light in light.js, grass and people in simulation.js, and all drawing
 // in render.js.
 
-import { world, MAP, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, LARDER_SIZE, LARDER_HOLDS, COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newLarder, newTent, stock, food, pay } from './world.js?v=ASSET_VERSION';
+import { world, MAP, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, LARDER_SIZE, LARDER_HOLDS, COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newLarder, newMarker, newTent, stock, food, pay } from './world.js?v=ASSET_VERSION';
 import { lit, litToBuild } from './light.js?v=ASSET_VERSION';
-import { STEP, step, inWorkRange, buildStartingBase, fieldLight, STARVES_AFTER } from './simulation.js?v=ASSET_VERSION';
+import { STEP, step, inWorkRange, buildStartingBase, fieldLight, STARVES_AFTER, MARKER_RANGE, tentsServedBy } from './simulation.js?v=ASSET_VERSION';
 import { useStickCursor, drawHud, hudAt } from './hud.js?v=ASSET_VERSION';
 import { camera, attach, buildStatic, repaintTiles, render, clampCamera, centerOn, fitToWindow, tileAt, viewAt, VIEW_W, VIEW_H } from './render.js?v=ASSET_VERSION';
 
@@ -49,11 +49,11 @@ function canPlace(target) {
   return tool === 'tent' ? lit(target) : true;
 }
 
-const NAMES = { fire: 'A fire', tent: 'A tent', pile: 'A woodpile', field: 'A field', larder: 'A larder' };
+const NAMES = { fire: 'A fire', tent: 'A tent', pile: 'A woodpile', field: 'A field', larder: 'A larder', marker: 'A marker' };
 const costOf = name => `${NAMES[name]} costs ${COSTS[name] || 'nothing'}${COSTS[name] ? ' stalks' : ''}`;
 
 // Why a build can't go here, for the hint
-const ROOM_NEEDED = { fire: 'a tile', tent: '3 × 2 tiles', pile: '2 × 2 tiles', field: '2 × 2 tiles', larder: '2 × 2 tiles' };
+const ROOM_NEEDED = { fire: 'a tile', tent: '3 × 2 tiles', pile: '2 × 2 tiles', field: '2 × 2 tiles', larder: '2 × 2 tiles', marker: 'a tile' };
 function whyNot(target) {
   if (stock() < COSTS[tool]) return `Not enough stalks. ${costOf(tool)}, and the woodpiles hold ${stock()}.`;
   if (!roomFor(target)) return `Not enough room here. This needs ${ROOM_NEEDED[tool]} of open floor.`;
@@ -74,9 +74,12 @@ function useTool(tile) {
   else if (tool === 'pile') world.objects.set(key, newPile());
   else if (tool === 'field') world.objects.set(key, newField());
   else if (tool === 'larder') world.objects.set(key, newLarder());
+  else if (tool === 'marker') world.objects.set(key, newMarker());
   else world.objects.set(key, newFire());
   hint = tool === 'field' ? 'Workers plant a field near their tent once it is lit well enough to grow, and bring the potatoes to a larder.'
-    : tool === 'larder' ? 'Every tent eats a potato a minute from a larder within its range.' : 'You can only build in the light.';
+    : tool === 'larder' ? 'Every tent eats a potato a minute from a larder within its range.'
+    : tool === 'marker' ? `A marker within a tent's range stretches it by ${MARKER_RANGE} tiles around the marker, and a second marker within that circle by ${MARKER_RANGE} more, as long as both are lit.`
+    : 'You can only build in the light.';
   rebuildOccupancy();
   buildStatic();
 }
@@ -88,7 +91,10 @@ function overlay() {
   if (tool !== 'inspect') {
     const target = targetOf(hover);
     // What is about to be built is shaded in; removing only outlines what would go
-    return { footprint: { ...target, valid: canPlace(target), shaded: tool !== 'remove' } };
+    const shown = { footprint: { ...target, valid: canPlace(target), shaded: tool !== 'remove' } };
+    // A marker about to be placed shows the circle it would add
+    if (tool === 'marker') shown.markerRange = circleOf(target.i + 0.5, target.j + 0.5, MARKER_RANGE);
+    return shown;
   }
   const anchor = world.occupied?.get(keyOf(hover.i, hover.j));
   if (anchor === undefined) return null;
@@ -96,6 +102,7 @@ function overlay() {
   const shown = { footprint: { i, j, length, depth, valid: true } };
   if (object.type === 'fire') shown.fuel = { i, j, fuel: object.fuel };
   if (object.type === 'tent') shown.range = workRangeOf(anchor);
+  if (object.type === 'marker') shown.markerRange = circleOf(i + 0.5, j + 0.5, MARKER_RANGE);
   if (object.type === 'pile') shown.stock = { i, j, share: object.stalks / PILE_HOLDS, kind: 'stalks' };
   if (object.type === 'larder') shown.stock = { i, j, share: object.potatoes / LARDER_HOLDS, kind: 'potatoes' };
   if (object.type === 'field' && object.planted) shown.stock = { i, j, share: object.growth, kind: 'crop', above: 12 };
@@ -116,6 +123,11 @@ const minutes = milliseconds => {
 function describe(object, i, j) {
   if (object.type === 'fire') return `A fire, ${Math.round(object.fuel * 100)} % fuel.`;
   if (object.type === 'pile') return `A woodpile with ${object.stalks} of ${PILE_HOLDS} stalks.`;
+  if (object.type === 'marker') {
+    const served = tentsServedBy(keyOf(i, j)).length;
+    return served ? `A marker, stretching the range of ${served === 1 ? 'one tent' : `${served} tents`}.`
+      : 'A marker no tent reaches: it has to stand lit within a tent\'s range, or within the circle of a marker that does.';
+  }
   if (object.type === 'larder') return `A larder with ${object.potatoes} of ${LARDER_HOLDS} potatoes.`;
   if (object.type === 'field') {
     if (object.planted) return `Potatoes, ${object.growth === 1 ? 'ripe, to be dug up' : `${Math.floor(object.growth * 100)} % grown`}.`;
@@ -126,15 +138,25 @@ function describe(object, i, j) {
   return `A tent. Its people eat again in ${minutes(object.nextMeal - world.time)}, from a larder within its range.`;
 }
 
-// The tiles within a tent's working range, kept until another tent is hovered
-let rangeShown = { anchor: null, tiles: null };
+// The tiles within a tent's working range, kept until another tent is hovered or something changes
+// (markers come and go with the light)
+let rangeShown = { anchor: null, changes: -1, tiles: null };
 function workRangeOf(anchor) {
-  if (rangeShown.anchor !== anchor) {
+  if (rangeShown.anchor !== anchor || rangeShown.changes !== world.changes) {
     const tiles = new Set();
     for (let i = 0; i < MAP; i++) for (let j = 0; j < MAP; j++) if (inWorkRange(anchor, i, j)) tiles.add(keyOf(i, j));
-    rangeShown = { anchor, tiles };
+    rangeShown = { anchor, changes: world.changes, tiles };
   }
   return rangeShown.tiles;
+}
+
+// The tiles whose middle lies within `radius` of (ci, cj)
+function circleOf(ci, cj, radius) {
+  const tiles = new Set();
+  for (let i = Math.floor(ci - radius); i <= ci + radius; i++) for (let j = Math.floor(cj - radius); j <= cj + radius; j++) {
+    if (Math.hypot(i + 0.5 - ci, j + 0.5 - cj) <= radius) tiles.add(keyOf(i, j));
+  }
+  return tiles;
 }
 
 const randomSeed = () => Math.floor(Math.random() * 2 ** 31);
@@ -156,6 +178,7 @@ function selectTool(name) {
   tool = name;
   if (name === 'inspect') hint = 'Hover anything built to inspect it.';
   if (COSTS[name] !== undefined) hint = `${costOf(name)}, taken from the woodpiles. You can only build in the light.`;
+  if (name === 'marker') hint = `${costOf(name)}. Lit within a tent's range, it stretches the range ${MARKER_RANGE} tiles around itself; a second marker within that circle, ${MARKER_RANGE} more.`;
 }
 
 // The HUD lies over the cave: what is under the pointer there is the HUD's, not the cave's
@@ -208,7 +231,8 @@ addEventListener('keydown', event => {
   if (event.key === '3') selectTool('pile');
   if (event.key === '4') selectTool('field');
   if (event.key === '5') selectTool('larder');
-  if (event.key === '6') selectTool('remove');
+  if (event.key === '6') selectTool('marker');
+  if (event.key === '7') selectTool('remove');
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's'].includes(event.key)) {
     keys.add(event.key); event.preventDefault();
   }

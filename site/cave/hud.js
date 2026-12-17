@@ -132,6 +132,23 @@ const icons = {
     ],
     colors: { l: '#8a7456', L: '#c4ad88', d: '#5e4a34', p: '#4a2e1c' },
   },
+  marker: {
+    rows: [
+      '....ppppa...',
+      '....p...a...',
+      '....p..aYa..',
+      '....p..aWa..',
+      '....p..aYa..',
+      '....p...a...',
+      '....p.......',
+      '....p.......',
+      '....p.......',
+      '....p.......',
+      '...sps......',
+      '..ssss......',
+    ],
+    colors: { p: '#6b4428', a: '#2a2630', Y: '#ffd27a', W: '#fff1c4', s: '#5b5662' },
+  },
   remove: {
     rows: [
       '............',
@@ -246,10 +263,12 @@ function wrap(sentence, limit) {
 
 export const TOOLS = [
   { tool: 'fire', label: 'Fire', key: '1' }, { tool: 'tent', label: 'Tent', key: '2' },
-  { tool: 'pile', label: 'Woodpile', key: '3' }, { tool: 'field', label: 'Field', key: '4' },
-  { tool: 'larder', label: 'Larder', key: '5' }, { tool: 'remove', label: 'Remove', key: '6' },
+  { tool: 'pile', label: 'Wood', key: '3' }, { tool: 'field', label: 'Field', key: '4' },
+  { tool: 'larder', label: 'Larder', key: '5' }, { tool: 'marker', label: 'Marker', key: '6' },
+  { tool: 'remove', label: 'Remove', key: '7' },
 ];
-const BUTTON = { w: 36 * UI, h: 28 * UI }, GAP = 2 * UI, PAD = 3 * UI, STOCK_W = 56 * UI;
+// Narrow enough for seven buttons and Inspect in a window 1400 pixels wide (700 game pixels)
+const BUTTON = { w: 30 * UI, h: 28 * UI }, GAP = 2 * UI, PAD = 3 * UI, STOCK_W = 56 * UI;
 const INSPECT_W = (textWidth('Q') + textWidth('Inspect') + 14) * UI;
 
 // Every place on the HUD that answers a click, plus the panel itself, in game pixels

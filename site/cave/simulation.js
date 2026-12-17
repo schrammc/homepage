@@ -227,11 +227,57 @@ const FETCH_AT_ONCE = 4;          // stalks taken from a woodpile in one go
 const HARVEST_MILLISECONDS = 1500, FEED_MILLISECONDS = 800, PILE_MILLISECONDS = 800, FIELD_MILLISECONDS = 2500;
 const LIGHT_TO_WORK_IN = 0.2;     // the same as the light below which people go home
 
-// Whether the tile (i, j) is within the working range of the tent anchored at tentKey.
-// Also what the inspect tool draws, so the circle on screen is exactly the rule.
-export function inWorkRange(tentKey, i, j) {
+// A marker stretches a tent's range: a lit marker within the tent's own range adds a circle of MARKER_RANGE
+// around it, and so does a lit marker within such a marker's circle. Two hops and no more, so people still
+// belong to a place; light and the walk set the rest of the limit.
+export const MARKER_RANGE = 5;
+export const MARKER_HOPS = 2;
+
+// The circles that make up a tent's range: { i, j, radius } around the tent's middle and each marker that counts.
+// Worked out again when the objects or the light change (world.changes), as a marker only counts while lit.
+const circlesCache = new Map();
+let circlesFor = -1;
+export function rangeCircles(tentKey) {
+  if (circlesFor !== world.changes) { circlesCache.clear(); circlesFor = world.changes; }
+  let circles = circlesCache.get(tentKey);
+  if (circles) return circles;
   const [ti, tj] = tileOf(tentKey);
-  return Math.hypot(i + 0.5 - (ti + TENT_LENGTH / 2), j + 0.5 - (tj + TENT_DEPTH / 2)) <= WORK_RANGE;
+  circles = [{ i: ti + TENT_LENGTH / 2, j: tj + TENT_DEPTH / 2, radius: WORK_RANGE, marker: null }];
+  const markers = [];
+  for (const [key, object] of world.objects) {
+    if (object.type !== 'marker') continue;
+    const [i, j] = tileOf(key);
+    if (lightAt(i, j) >= LIGHT_TO_WORK_IN) markers.push({ key, i: i + 0.5, j: j + 0.5 });
+  }
+  let reached = circles;
+  for (let hop = 0; hop < MARKER_HOPS; hop++) {
+    const next = [];
+    for (const marker of markers) {
+      if (circles.some(circle => circle.marker === marker.key)) continue;
+      if (reached.some(circle => Math.hypot(marker.i - circle.i, marker.j - circle.j) <= circle.radius)) {
+        next.push({ i: marker.i, j: marker.j, radius: MARKER_RANGE, marker: marker.key });
+      }
+    }
+    circles = circles.concat(next);
+    reached = next;
+  }
+  circlesCache.set(tentKey, circles);
+  return circles;
+}
+
+// Whether the tile (i, j) is within the working range of the tent anchored at tentKey.
+// Also what the inspect tool draws, so the outline on screen is exactly the rule.
+export function inWorkRange(tentKey, i, j) {
+  return rangeCircles(tentKey).some(circle => Math.hypot(i + 0.5 - circle.i, j + 0.5 - circle.j) <= circle.radius);
+}
+
+// The tents a marker stretches the range of
+export function tentsServedBy(markerKey) {
+  const served = [];
+  for (const [key, object] of world.objects) {
+    if (object.type === 'tent' && !object.abandoned && rangeCircles(key).some(circle => circle.marker === markerKey)) served.push(key);
+  }
+  return served;
 }
 
 const nearTent = (person, i, j) => inWorkRange(person.tent, i, j);
