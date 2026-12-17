@@ -28,6 +28,46 @@ itself that way. Light is not atmosphere here, it's the main mechanic.
 - Nothing about it is tied to the haiku pages. The two are separate projects that share a pixel style and
   rendering ideas, not content: the haiku pages are for writing, the cave is for building.
 
+## How it plays
+
+**The player does two things: lays down infrastructure and assigns roles.** Everything else the people do on
+their own, inside that frame. Every new feature is checked against this: is it infrastructure or a role? If it
+needs a third kind of action (clicking to harvest, steering a soldier, selling by hand), it doesn't fit.
+
+- **Infrastructure** is everything built or taken away: fires (light is what you build), tents, later stores,
+  guard posts, trading posts. Removing a fire is a decision too.
+- **Roles:** people start as workers and harvest (stalks now, food later). The player can give them other roles
+  (soldier, trader, …). Soldiers and traders don't get commands either: you assign them and build the frame they
+  act in, such as a guard post at the dark edge or a trading post.
+- **People stay close to their tent** and do what is needed there. They follow a short priority list per role,
+  for example for a worker: dark around me → go home; carrying stalks → feed the hungriest fire near my tent;
+  a ripe patch in the light → harvest it; otherwise wander.
+- **Watching is the third, unspoken activity**, so it has to be readable: flame size shows fuel, people visibly
+  carry what they harvested, roles show on the sprite, hovering a tent or fire tells its state.
+- **Few, predictable rules.** The player plans by predicting what people will do; simple priority lists beat
+  clever behaviour.
+- **Trouble builds slowly.** With indirect control the player needs time to react by building or reassigning:
+  a fire shrinks visibly over a minute or two rather than dying in ten seconds.
+- **The economy:** fires burn fuel, ripe mushroom stalks are the first fuel, and mushrooms only grow stalks in
+  the light. Mushrooms grow at the walls, so placing a fire trades room (open ground, space for tents) against
+  fuel (walls, mushroom beds). A fire's own beds should cover a bit less than it burns, about 60–80 %; the rest
+  has to come from expanding. A fire that has gone out can be fed again from within a neighbouring fire's light,
+  so a network of fires holds itself up and a lone outpost can die.
+- **Pause and speed controls** fit a game that is mostly watched; the fixed simulation step makes them cheap.
+
+## Plan
+
+1. Fuel on fires: they burn down, light and flame shrink with them.
+2. Pathfinding (A*), because the mushroom beds are at the walls.
+3. Permanent residents: each tent has up to three fixed people with their own look and a role (default: worker),
+   who go inside and come out again as the same person.
+4. Worker jobs: harvest ripe stalks, carry them, feed the fires near the tent; carrying visible on the sprite.
+5. Tuning with a fast-forward check: run half an hour of game time in seconds and report each fire's fuel balance.
+
+Assigning roles (click a tent, see its three residents, set their roles) comes once a second role is worth
+choosing: soldiers once there is something to defend against, traders once there is someone to trade with.
+Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
+
 ## Decisions so far
 
 - **Desktop browser only.** Mouse, hover, keyboard shortcuts, long sessions, room for overview. No touch UI.
@@ -97,9 +137,7 @@ itself that way. Light is not atmosphere here, it's the main mechanic.
 ## Ideas for next steps
 
 - Shadows: light blocked by rock (per-tile visibility from each fire), so the dark behind a rock becomes a mechanic.
-- Pathfinding (A*, or shared flow fields like "everyone to the nearest light").
-- Fuel: fires burn down and need feeding; the light radius shrinks when they starve.
-  Ripe mushroom stalks (`stalks === 1`) are meant to be the first fuel: harvested, they reset to 0.
+- Shared flow fields for pathfinding ("everyone to the nearest light") once there are many people.
 - Light sources with character: torches (cheap, burn out), glowworm colonies (living, need feeding),
   crystals that redirect light, shafts from the surface that move with the time of day.
 - Creatures that treat light differently: most flee it, some are drawn to it, some eat lamps.
