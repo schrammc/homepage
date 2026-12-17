@@ -7,7 +7,7 @@
 // the player sees is what the rules decide. Shadows belong in `contribution`'s callers:
 // once light is blocked per tile, both rules and picture follow.
 
-import { world, MAP, fires } from './cave-world.js?v=ASSET_VERSION';
+import { world, MAP, fires } from './world.js?v=ASSET_VERSION';
 
 export const LIGHT_RADIUS_TILES = 4.5;
 export const TENT_NEEDS_LIGHT = 0.45;

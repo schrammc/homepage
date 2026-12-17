@@ -1,15 +1,17 @@
 # Cave: an underground colony where light is the territory
 
-A hobby game prototype at `/cave/` (unlinked, `noindex`). Page and style: `site/cave/index.html`,
-`site/css/cave.css`. This file is excluded from the deploy (see `.github/workflows/deploy.yml`).
+A hobby game prototype at `/cave/` (unlinked, `noindex`), and an experiment that may be thrown away.
+Everything that belongs to it lives in this folder, `site/cave/`, and nothing outside uses it, so deleting the
+folder removes it completely (plus the `cave/tools/` exclusion in `.github/workflows/deploy.yml`).
+This file and `tools/` are excluded from the deploy.
 
-The code is split into ES modules in `site/js/`:
-
-- `cave-world.js` – the cave and all game state, in one `world` object: generation, tiles, objects, occupancy.
-- `cave-light.js` – the light field, for the rules (`lightAt`, whether a tent's spot is lit) and for the picture.
-- `cave-simulation.js` – what happens on its own: grass, people.
-- `cave-render.js` – all drawing: the static buffer, the light pass, sprites, camera.
-- `cave.js` – the entry point: tools, input, the main loop.
+- `index.html`, `style.css` – the page.
+- `world.js` – the cave and all game state, in one `world` object: generation, tiles, objects, occupancy.
+- `light.js` – the light field, for the rules (`lightAt`, whether a tent's spot is lit) and for the picture.
+- `simulation.js` – what happens on its own: grass, people.
+- `render.js` – all drawing: the static buffer, the light pass, sprites, camera.
+- `main.js` – the entry point: tools, input, the main loop.
+- `tools/check.js` – snapshot and performance checks, see below.
 
 Only the renderer touches pixels; the simulation reports which tiles changed and the loop hands them over.
 
@@ -69,14 +71,14 @@ itself that way. Light is not atmosphere here, it's the main mechanic.
 
 ## Checking changes
 
-`tools/cave-check.js` (Node and Playwright, outside `site/`, so it isn't deployed):
+`tools/check.js` (Node and Playwright, run from the repository root; not deployed):
 
-- `node tools/cave-check.js snapshots <dir>` plays a fixed scenario on seed 424242 (build fires and tents,
+- `node site/cave/tools/check.js snapshots <dir>` plays a fixed scenario on seed 424242 (build fires and tents,
   wait 40 s, remove a fire, pan) on Playwright's fake clock with a seeded `Math.random`, and saves the canvas
   at 480 × 270 after each step. The same code always gives the same pixels.
-- `node tools/cave-check.js compare <dirA> <dirB>` counts differing pixels. A refactor that should change
+- `node site/cave/tools/check.js compare <dirA> <dirB>` counts differing pixels. A refactor that should change
   nothing must come out identical: take snapshots before and after.
-- `node tools/cave-check.js performance` measures render time with one fire and with about fifty, and checks
+- `node site/cave/tools/check.js performance` measures render time with one fire and with about fifty, and checks
   that there is exactly one animation loop after hiding and showing the tab.
 
 ## Known limitations

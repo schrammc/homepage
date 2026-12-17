@@ -37,7 +37,8 @@ jobs:
           ignoreFile: '.lftp_ignore'
           # --delete removes remote files that are no longer in the build,
           # replacing the separate wipe step so the site is never left empty.
-          # CLAUDE.md files are notes for working on the code, not part of the site.
+          # CLAUDE.md files are notes for working on the code, not part of the site,
+          # and cave/tools/ holds development scripts for the cave.
           # Written with '=' because the action splits options on spaces and would
           # otherwise turn the pattern itself into a flag.
-          options: '--verbose --delete --exclude-glob=CLAUDE.md --exclude-glob=*/CLAUDE.md'
+          options: '--verbose --delete --exclude-glob=CLAUDE.md --exclude-glob=*/CLAUDE.md --exclude-glob=cave/tools/'

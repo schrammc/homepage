@@ -5,8 +5,8 @@
 // frame rate, so rules and their numbers behave the same on every machine and a game
 // can be paused, sped up or replayed. The renderer interpolates between steps.
 
-import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, hash, keyOf, tileOf, walkable } from './cave-world.js?v=ASSET_VERSION';
-import { lightAt, lit } from './cave-light.js?v=ASSET_VERSION';
+import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, hash, keyOf, tileOf, walkable } from './world.js?v=ASSET_VERSION';
+import { lightAt, lit } from './light.js?v=ASSET_VERSION';
 
 export const STEP = 100;               // milliseconds: ten steps a second
 const GRASS_EVERY = 10;                // steps: grass grows once a second

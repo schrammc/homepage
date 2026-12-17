@@ -3,13 +3,13 @@
 // in the light, and eyes watch from wherever the light doesn't reach.
 //
 // This file holds the tools, the input and the main loop. The cave and its state are in
-// cave-world.js, light for the game's rules in cave-light.js, grass and people in
-// cave-simulation.js, and all drawing in cave-render.js.
+// world.js, the light in light.js, grass and people in simulation.js, and all drawing
+// in render.js.
 
-import { world, TENT_LENGTH, TENT_DEPTH, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate } from './cave-world.js?v=ASSET_VERSION';
-import { lit } from './cave-light.js?v=ASSET_VERSION';
-import { STEP, step } from './cave-simulation.js?v=ASSET_VERSION';
-import { camera, attach, buildStatic, repaintTiles, render, clampCamera, centerOn, fitToWindow, tileAt } from './cave-render.js?v=ASSET_VERSION';
+import { world, TENT_LENGTH, TENT_DEPTH, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate } from './world.js?v=ASSET_VERSION';
+import { lit } from './light.js?v=ASSET_VERSION';
+import { STEP, step } from './simulation.js?v=ASSET_VERSION';
+import { camera, attach, buildStatic, repaintTiles, render, clampCamera, centerOn, fitToWindow, tileAt } from './render.js?v=ASSET_VERSION';
 
 const canvas = document.querySelector('.cave');
 const hint = document.querySelector('.hint');

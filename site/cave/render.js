@@ -4,8 +4,8 @@
 // changes), then every frame the visible part is copied out, multiplied by a dithered light
 // map, and the glowing things (flames, embers, fungus, eyes) and people are added on top.
 
-import { world, MAP, WALL, WATER, TENT_LENGTH, TENT_DEPTH, hash, keyOf, tileOf, footprint, fires } from './cave-world.js?v=ASSET_VERSION';
-import { lightAt, updateFrameLight, frameLight, SAMPLES, MARGIN, GRID } from './cave-light.js?v=ASSET_VERSION';
+import { world, MAP, WALL, WATER, TENT_LENGTH, TENT_DEPTH, hash, keyOf, tileOf, footprint, fires } from './world.js?v=ASSET_VERSION';
+import { lightAt, updateFrameLight, frameLight, SAMPLES, MARGIN, GRID } from './light.js?v=ASSET_VERSION';
 
 export const VIEW_W = 480, VIEW_H = 270;
 const HALF_W = 12, HALF_H = 6;          // tiles are 24 x 12 pixels

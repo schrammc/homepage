@@ -28,12 +28,13 @@ is exactly one animation loop, including after switching tabs back and forth.
   resume (older roles in a collapsible), publications, footer with the ensō.
 - `site/haiku/` – hidden haiku pages, reached only by clicking the ensō in the footer.
   `/haiku/` redirects to a random poem; each poem has its own page and scene.
-- `site/cave/` – a hidden game prototype (see `site/cave/CLAUDE.md`).
+- `site/cave/` – a hidden game prototype, an experiment that may be thrown away. Everything that belongs to it
+  (page, style, scripts, its check script in `tools/`, notes in `site/cave/CLAUDE.md`) stays in that folder, so it
+  can be removed in one go. It uses the shared fonts and favicon; nothing outside the folder uses it.
 - `site/legal/`, `site/privacy/` – imprint and privacy policy (German law requires them).
 - `site/css/`, `site/js/` – one stylesheet and script per page or feature, no shared framework.
 - `site/fonts/` – self-hosted fonts (Poppins, Cormorant Garamond). Don't load fonts from Google or other third parties.
 - `site/static/img/` – favicon, icons, the ensō, the Open Graph image.
-- `tools/` – development scripts (checks for the cave), not deployed.
 - `site/.htaccess` – `ErrorDocument 404`, and `Cache-Control: no-cache` for HTML.
 
 ## Conventions
@@ -41,7 +42,7 @@ is exactly one animation loop, including after switching tabs back and forth.
 - No build step, no npm dependencies, no frameworks. Plain HTML, CSS and ES modules.
 - Reference stylesheets and scripts as `/css/name.css?v=ASSET_VERSION`; the deploy replaces `ASSET_VERSION`
   with the commit hash, so browsers never keep stale files. Modules import each other the same way
-  (`./cave-world.js?v=ASSET_VERSION`); always with the same suffix, or the browser loads a module twice.
+  (`./world.js?v=ASSET_VERSION`); always with the same suffix, or the browser loads a module twice.
 - Names are written out in full: `fireflies`, `buildStatic`, `TENT_LENGTH`, not `ff`, `bs`, `TL`.
 - Comments explain why, not what.
 - Hidden pages carry `<meta name="robots" content="noindex">` and are not linked from anywhere except where

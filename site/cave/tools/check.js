@@ -1,9 +1,11 @@
-// Checks for the cave prototype (site/cave/), run with Node and Playwright:
+// Checks for the cave prototype, run with Node and Playwright from the repository root:
 //
-//   node tools/cave-check.js snapshots <dir>       render fixed scenes into <dir>
-//   node tools/cave-check.js compare <dirA> <dirB> count differing pixels between two runs
-//   node tools/cave-check.js performance           render cost with one fire and with many,
-//                                                  and the number of animation loops
+//   node site/cave/tools/check.js snapshots <dir>       render fixed scenes into <dir>
+//   node site/cave/tools/check.js compare <dirA> <dirB> count differing pixels between two runs
+//   node site/cave/tools/check.js performance           render cost with one fire and with many,
+//                                                       and the number of animation loops
+//
+// This folder is excluded from the deploy (see .github/workflows/deploy.yml).
 //
 // Snapshots run on Playwright's fake clock with a seeded Math.random, so the same code
 // draws the same pixels every time. A refactor that should change nothing must come
@@ -16,7 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const SITE = path.join(__dirname, '..', 'site');
+const SITE = path.join(__dirname, '..', '..');
 const SEED = 424242;
 const VIEW_W = 480, VIEW_H = 270;
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.png': 'image/png' };
@@ -200,4 +202,4 @@ const [command, ...rest] = process.argv.slice(2);
 if (command === 'snapshots' && rest[0]) snapshots(rest[0]);
 else if (command === 'compare' && rest.length === 2) compare(rest[0], rest[1]);
 else if (command === 'performance') measurePerformance();
-else { console.error('Usage: node tools/cave-check.js snapshots <dir> | compare <dirA> <dirB> | performance'); process.exitCode = 2; }
+else { console.error('Usage: node site/cave/tools/check.js snapshots <dir> | compare <dirA> <dirB> | performance'); process.exitCode = 2; }
