@@ -25,7 +25,7 @@ This file and `tools/` are excluded from the deploy.
 - `static.js` – the static layer: terrain and objects drawn into a large buffer, full builds and redraws.
 - `render.js` – each frame: the light pass over the static layer, sprites, overlays; the camera.
 - `main.js` – the entry point: the start screen's cave, tools, input, the main loop.
-- `title.js` – the menu, over the start screen's cave or a paused game: the title and buttons in a gold blackletter of its own.
+- `title.js` – the menu, over the start screen's cave or a paused game, and Game Over: the title and buttons in a gold blackletter of its own.
 - `sound.js` – the sound, made in code: fires, lurkers, building.
 - `save.js` – saving and loading: the game as plain JSON and back.
 - `hud.js` – everything over the cave: the HUD drawn into the frame (pixel font, icons, layout and hit testing)
@@ -243,6 +243,14 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   over a game), N starts a new game, M still turns the sound on or off. The first game takes the seed in the
   address, if there is one; New game after that a random cave. Until December 2026 New cave and the sound sat as
   two buttons at the top left of the HUD, and Escape went back to inspecting (now Q alone).
+  **Game Over** (December 2026): the game is lost when nobody is left and nobody can come (`anyoneLeft` in
+  `newcomers.js`): no one living in a camp or on the way in, no exploration party, and no camp that could still take
+  someone in (a free lit bed and food to spare; nobody eats in an empty camp, so it waits until its light goes out or
+  the lurkers eat its potatoes). Caravans don't count. Three seconds later (`GAME_OVER_AFTER`, so a party taken or the
+  last one leaving is seen first) the menu opens on its own page: Game Over in the title's gold blackletter in place
+  of Dark Cave, the cave behind dimmed more than when paused and stopped, and one button, Main Menu (Enter), which
+  goes back to the start screen and its cave. Escape doesn't go back into a lost game. A camp left without food is
+  over after 21 minutes on three caves. Until then the hint said "nothing is left" and the player had to find New game.
 - **HUD:** drawn into the canvas, in pixels twice the cave's (`UI`), so the whole tab is the game. Along the
   bottom the stalk and food stock (two rows, a small icon and the number each) and a button for each thing to build, Fire (1), Tent (2, a campground), Pile (3, a stockpile,
   which has a menu of its own), Field (4), Remove (5), Party (6, an exploration party; the buttons were
@@ -312,8 +320,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   settlement's light it is safe. Hovering a party, or having one chosen, shows a bar for its lantern and says how long
   it has left in the dark, or in the light how long until it is full; the chosen one's tile and where it goes are outlined. Drawn as a light gray donkey with a dark outline
   (the lantern turns anything mid-toned the floor's brown) and a pack, a person on its far side, one behind and the
-  leader in front with the lantern, glowing while it burns. The hint says when the lurkers took a party, and when
-  nothing is left. A camp holds 10 minutes on the party's
+  leader in front with the lantern, glowing while it burns. The hint says when the lurkers took a party; when that
+  was the last of the game, Game Over follows (see Start screen). A camp holds 10 minutes on the party's
   potatoes, so the first field is the first job (the starting base had 15).
 - **Trading posts** (`caravans.js`, December 2026): a stall of planks under an awning striped red and cream, 2 × 2,
   6 stalks, one to a settlement ("Camp 1 has its trading post already"). Each is named when it is built: a box in

@@ -10,7 +10,7 @@
 import { world, PILE_HOLDS, COSTS, FOOD_COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newTent, newPost, newMine, newForge, newBrazier, besideVein, goodsIn, TOOL_COSTS, MINE_SIZE, FORGE_SIZE, MINE_HOLDS, FORGE_HOLDS_IRON, FORGE_MAKES, IRON_PER_PIECE, stock, food, pay, fieldOnSoil, walkable, toClear, redrawObject, bedsOf, BEDS_PER_TENT } from './world.js?v=ASSET_VERSION';
 import { lit, litToBuild, inPlaceLight, nearLight, fieldLight, GRASS_GROWS_ABOVE, FIRE_BEYOND_LIGHT } from './light.js?v=ASSET_VERSION';
 import { STEP, step, foundCamp, FIRST_LEAVES_AFTER, EATS_EVERY, residentsIn } from './simulation.js?v=ASSET_VERSION';
-import { rehome, takeResidents, FOOD_PER_HEAD } from './newcomers.js?v=ASSET_VERSION';
+import { rehome, takeResidents, anyoneLeft, FOOD_PER_HEAD } from './newcomers.js?v=ASSET_VERSION';
 import { MINE_CREW, FORGE_CREW, crewOf } from './people.js?v=ASSET_VERSION';
 import { newParty, sendParty, partyAt, PARTY_LIGHT_SECONDS, PARTY_REFILLS } from './parties.js?v=ASSET_VERSION';
 import { newCaravan, caravanAt, caravansOf, postOf, plan, suggestName, CARAVANS_PER_POST, CARAVAN_COSTS, GOODS, STACK, KEEPS, NAME_LONGEST, HEALS_SECONDS } from './caravans.js?v=ASSET_VERSION';
@@ -536,8 +536,9 @@ function newCave(caveSeed) {
 const TITLE_SEED = 1042;
 // Simulated before the screen shows, so grass has grown in the firelight and the lurkers have found its edge
 const TITLE_HEAD_START = 1200;
-// `screen` is 'game' or 'menu'; `page` the menu's page, 'main' or 'settings'. `inGame` once a game has started:
-// the menu then lies over it, and the game is paused while it is open. Before, it lies over the start screen's cave.
+// `screen` is 'game' or 'menu'; `page` the menu's page, 'main', 'settings' or 'over' (the game is lost). `inGame`
+// once a game has started: the menu then lies over it, and the game is paused while it is open. Before, it lies over
+// the start screen's cave.
 let screen = 'menu', page = 'main', inGame = false, menuHover = null;
 const stillTitle = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const gameLabel = canvas.getAttribute('aria-label');
@@ -561,6 +562,10 @@ function openMenu(onPage = 'main') {
   screen = 'menu'; page = onPage; menuHover = null; keys.clear();
   hover = null; hudHover = null; press = null; dragging = false; canvas.classList.remove('dragging');
   const offers = menuButtons(menuState()).filter(button => button.enabled).map(button => button.label).join(', ');
+  if (onPage === 'over') {
+    canvas.setAttribute('aria-label', 'Game over: nobody is left in the cave. Menu: Main Menu. Enter chooses it.');
+    return;
+  }
   canvas.setAttribute('aria-label', `Dark Cave${inGame ? ', paused' : ': a campfire in a dark cave, with eyes watching from the dark'}. Menu: ${offers}. Enter chooses the first${inGame ? ', Escape resumes' : ''}. Load game and Save game are not available yet.`);
 }
 
@@ -574,7 +579,7 @@ let addressSeedUsed = false;
 function startGame() {
   const caveSeed = !addressSeedUsed && Number.isFinite(seedInAddress) ? seedInAddress : randomSeed();
   addressSeedUsed = true;
-  inGame = true;
+  inGame = true; lostSince = null;
   newCave(caveSeed);
   resume();
 }
@@ -586,6 +591,18 @@ function choose(button) {
   if (button.action === 'settings') openMenu('settings');
   if (button.action === 'back') openMenu('main');
   if (button.action === 'sound') { toggleSound(); openMenu('settings'); }
+  if (button.action === 'main-menu') { inGame = false; showTitle(); openMenu('main'); }
+}
+
+// The game is lost when nobody is left and nobody can come: no one in a camp or on the way, no party, no camp that
+// could take someone in. Game Over shows a few seconds later, so the last of it (a party taken, a fire going out) is
+// seen first.
+const GAME_OVER_AFTER = 3000;
+let lostSince = null;
+function checkLost(now) {
+  if (anyoneLeft()) { lostSince = null; return; }
+  lostSince ??= now;
+  if (now - lostSince >= GAME_OVER_AFTER) { lostSince = null; openMenu('over'); }
 }
 
 function menuUnder(event) {
@@ -636,15 +653,13 @@ function settlementShown() {
 }
 
 // What became of the parties since the last frame: founded or lost, the chosen one is let go of; a party the lurkers
-// took is told in the hint, and so is the end, when nothing is left
+// took is told in the hint
 let partiesLost = 0;
 function followParties() {
   if (chosenParty && !world.parties.includes(chosenParty)) chosenParty = null;
   if (world.tally.partiesLost === partiesLost) return;
   partiesLost = world.tally.partiesLost;
-  const anyTent = [...world.objects.values()].some(object => object.type === 'tent');
-  hint = world.parties.length || anyTent ? 'The lurkers took an exploration party in the dark.'
-    : 'The lurkers took the exploration party in the dark, and nothing is left. Escape and New game for another cave.';
+  hint = 'The lurkers took an exploration party in the dark.';
 }
 
 // A caravan struck or brought down by lurkers since the last frame, from the simulation's notes, which the sound
@@ -728,7 +743,7 @@ addEventListener('keydown', event => {
   if (screen === 'menu') {
     if (event.key === 'Enter') choose(menuButtons(menuState()).find(button => button.enabled));
     if (event.key === 'n' || event.key === 'N') startGame();
-    if (event.key === 'Escape') { if (page === 'settings') openMenu('main'); else if (inGame) resume(); }
+    if (event.key === 'Escape') { if (page === 'settings') openMenu('main'); else if (inGame && page === 'main') resume(); }
     return;
   }
   if (event.key === 'Escape') { if (objectMenu !== null) objectMenu = null; else openMenu('main'); return; }
@@ -766,6 +781,7 @@ function tick(now) {
     if (!inGame) keepFiresBurning();
     repaintTiles(step());
   }
+  if (screen === 'game' && inGame) checkLost(now);
   if (world.redraw.length) redrawAreas(world.redraw.splice(0));
   sinceDraw += delta;
   if (sinceDraw >= FRAME) {

@@ -216,3 +216,14 @@ export function newcomerTaken(walker) {
   const tent = walker.leaving ? null : world.objects.get(walker.tent);
   if (tent?.beds[walker.bed]?.arriving) tent.beds[walker.bed] = null;
 }
+
+// Whether the game can still go on: someone lives in a camp or is on the way to one, a party is out, or a camp could
+// still take someone in (a free lit bed and food to spare: nobody eats in an empty camp, so it waits for the
+// next newcomer until its light goes out or the lurkers eat its potatoes). Caravans don't count: they bring nobody.
+export function anyoneLeft() {
+  if (world.parties.length || world.newcomers.some(walker => !walker.leaving)) return true;
+  return settlements().some(settlement => {
+    const { settled, arriving } = bedsOf(settlement);
+    return settled + arriving > 0 || (food(settlement) >= FOOD_PER_HEAD && freeBeds(settlement).length > 0);
+  });
+}

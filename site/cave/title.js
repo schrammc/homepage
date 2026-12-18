@@ -1,7 +1,7 @@
 // The menu: the start screen, drawn over a cave of its own (main.js keeps its fire burning), and the same screen
 // over a game, which Escape opens and pauses. The title, Dark Cave, and a column of buttons: Resume (over a game),
 // New game, Load game and Save game (grayed out until saving is part of the game) and Settings, which has the
-// sound and Back.
+// sound and Back. When a game is lost, Game Over in place of the title, over the last of the cave, with Main Menu.
 //
 // The lettering is a blackletter of our own, drawn as pixel rows like everything else, so no font is loaded:
 // heavy two-pixel stems with pointed tops and diamond feet, angular bowls, thin hairlines. Capitals only, and
@@ -120,9 +120,10 @@ function vignette() {
 
 // ---------- Layout, shared by drawing and clicking ----------
 
-// The buttons of a page. `state`: { page ('main' or 'settings'), inGame (a game is paused behind), sound (on or off) }.
-// The first enabled button is what Enter chooses.
+// The buttons of a page. `state`: { page ('main', 'settings' or 'over', when the game is lost), inGame (a game is
+// paused behind), sound (on or off) }. The first enabled button is what Enter chooses.
 export function menuButtons({ page, inGame, sound }) {
+  if (page === 'over') return [{ action: 'main-menu', label: 'Main Menu', enabled: true }];
   if (page === 'settings') return [
     { action: 'sound', label: sound ? 'Sound: on' : 'Sound: off', enabled: true },
     { action: 'back', label: 'Back', enabled: true },
@@ -136,11 +137,14 @@ export function menuButtons({ page, inGame, sound }) {
   ];
 }
 // All buttons are as wide as the widest label any page has, so they don't change size from page to page
-const WIDEST = Math.max(...['Resume', 'New game', 'Load game', 'Save game', 'Settings', 'Sound: off', 'Back'].map(textWidth));
+const WIDEST = Math.max(...['Resume', 'New game', 'Load game', 'Save game', 'Settings', 'Sound: off', 'Back', 'Main Menu'].map(textWidth));
+
+const titleOf = state => state.page === 'over' ? 'Game Over' : 'Dark Cave';
 
 function layout(viewWidth, viewHeight, state) {
-  const titleScale = Math.max(2, Math.min(6, Math.floor(viewWidth * 0.55 / textWidth('Dark Cave'))));
-  const title = { scale: titleScale, x: Math.round((viewWidth - textWidth('Dark Cave') * titleScale) / 2), y: Math.round(viewHeight * 0.1) };
+  const text = titleOf(state);
+  const titleScale = Math.max(2, Math.min(6, Math.floor(viewWidth * 0.55 / textWidth(text))));
+  const title = { text, scale: titleScale, x: Math.round((viewWidth - textWidth(text) * titleScale) / 2), y: Math.round(viewHeight * 0.1) };
   const scale = viewWidth >= 560 ? 2 : 1;
   const w = (WIDEST + 16) * scale, h = (LETTER_HEIGHT + 7) * scale, gap = 3 * scale;
   const list = menuButtons(state), stack = list.length * (h + gap) - gap;
@@ -180,13 +184,14 @@ function slab(button, hovered) {
 export function drawMenu(frame, viewWidth, viewHeight, state) {
   out = frame; width = viewWidth; height = viewHeight;
   const { title, buttons } = layout(width, height, state);
-  // Over a game the whole cave is dimmed a little as well: it is paused
-  if (state.inGame) for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) put(x, y, colors.shadow, 0.4);
+  // Over a game the whole cave is dimmed a little as well: it is paused. A lost game more, it is over.
+  const dim = state.page === 'over' ? 0.6 : state.inGame ? 0.4 : 0;
+  if (dim) for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) put(x, y, colors.shadow, dim);
   vignette();
   // The glint crosses the title in two seconds, then rests for six
   const cycle = (state.now % 8000) / 2000;
   const glint = state.still || cycle > 1 ? null : cycle * 1.3 - 0.15;
-  letters('Dark Cave', title.x, title.y, title.scale, GOLD, glint);
+  letters(title.text, title.x, title.y, title.scale, GOLD, glint);
   for (const button of buttons) {
     const hovered = button.enabled && state.hovered?.action === button.action;
     slab(button, hovered);
