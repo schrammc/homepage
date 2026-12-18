@@ -13,6 +13,8 @@ This file and `tools/` are excluded from the deploy.
 - `people.js` – the people: coming out of tents and going home, and the worker's priority list.
 - `range.js` – how far a tent's people go: the walk from the tent and what markers add.
 - `explored.js` – what the player has seen of the cave: the fog over the unknown.
+- `parties.js` – exploration parties: a donkey, three people and a lantern, walked through the dark to found a
+  settlement.
 - `lurkers.js` – the creatures of the dark: lurking at the edge of the light, raiding what is left in the dark.
 - `paths.js` – finding the way: A* on the tile grid, straightened into waypoints; walking distances and flow fields.
 - `tools/colony.js` – a grown colony for the stress check.
@@ -46,6 +48,10 @@ itself that way. Light is not atmosphere here, it's the main mechanic.
 **The player does two things: lays down infrastructure and assigns roles.** Everything else the people do on
 their own, inside that frame. Every new feature is checked against this: is it infrastructure or a role? If it
 needs a third kind of action (clicking to harvest, steering a soldier, selling by hand), it doesn't fit.
+
+Exceptions are made on purpose and named here; there will probably be others. **The exploration party**
+(December 2026) is steered by hand: the player walks it through the dark and says where it founds a new
+settlement. Settlements are meant to stay small and apart, and something has to carry a new one out into the dark.
 
 - **Infrastructure** is everything built or taken away: fires (light is what you build), tents, woodpiles, fields,
   larders, markers, later guard posts, trading posts. Building costs stalks and is only possible in the light. Removing a fire is a decision too.
@@ -148,7 +154,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - **Simulation:** fixed steps of 100 ms (ten a second), independent of the display's frame rate; grass every
   tenth step. Its random numbers are seeded from the cave. People are drawn interpolated between their last
   two positions, so they walk smoothly at 30 fps.
-- **Light:** every fire lights the area around it with an inverse-fourth falloff over about 4.5 tiles, with a
+- **Light:** every fire lights the area around it (and every exploration party's lantern, a smaller light) with an inverse-fourth falloff over about 4.5 tiles, with a
   slight flicker. One field in world coordinates: the rules read a steady value per tile (`lightAt`, recomputed
   when the light changes, `world.lightChanges`), the renderer a grid of four samples per tile with flicker, recomputed each frame for
   the part of the cave on screen (`visibleSamples`) and interpolated per pixel. Render cost per pixel doesn't depend on the number of fires (about 7 ms a frame with
@@ -194,8 +200,9 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   two buttons at the top left of the HUD, and Escape went back to inspecting (now Q alone).
 - **HUD:** drawn into the canvas, in pixels twice the cave's (`UI`), so the whole tab is the game. Along the
   bottom the stalk and food stock and a button for each thing to build, Fire (1), Tent (2), Woodpile (3, labelled
-  Wood to fit), Field (4), Larder (5), Marker (6), Remove (7), with
-  icon, key and cost (green, red when the stock is short), then a column of two half-height buttons: Inspect (Q)
+  Wood to fit), Field (4), Larder (5), Marker (6), Remove (7), Party (8, an exploration party; the buttons were
+  narrowed from 30 to 27 HUD pixels for it), with
+  icon, key and cost (green, red when the stock is short; the party's 20 also when the larders are short), then a column of two half-height buttons: Inspect (Q)
   over the speed (F, "Speed 1x" or "Speed 2x", lit turquoise while fast). At 2x the simulation takes twice the
   steps per frame (at most five in one, as a gap of more than 250 ms isn't made up for); the camera keeps its
   pace and the menu still pauses. The step costs 0.2–1.6 ms, so doubling it fits the frame easily. Inspect is the default and comes back
@@ -218,13 +225,37 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   fires. While a build tool is chosen, that settlement's range is outlined. A settlement whose tents are all
   abandoned has no range. The HUD shows the stock of the settlement under the pointer, else the last one, and a
   plaque top left names it ("Camp 1"). New settlements are founded (the starting base is settlement 1, numbered
-  by `newSettlementId`); they never grow together, even where their ranges touch. Abandoning a tent counts as an
+  by `newSettlementId`) by exploration parties; they never grow together, even where their ranges touch. Abandoning a tent counts as an
   object change, as it shrinks the range. On the stress colony each starting base is its own settlement; the step
   time stayed the same (median 0.20 ms, 99th percentile 1.8 ms).
-- **Costs:** a fire costs 2 stalks, a tent 4, a field 2, a marker 3, a woodpile and a larder nothing (`COSTS`). They are taken at once from the
+- **Costs:** a fire costs 2 stalks, a tent 4, a field 2, a marker 3, a woodpile and a larder nothing, an exploration
+  party 20 stalks and 10 potatoes (`COSTS`, `FOOD_COSTS`, potatoes from the settlement's larders, nearest first). They are taken at once from the
   settlement's woodpiles, nearest to the build first; its piles together are its stock, shown in the HUD. Removing
   gives nothing back. A new fire still starts full.
-- **Starting base:** one fire in open ground towards the middle and beside mushroom beds (up to three beds
+- **Exploration parties** (`parties.js`, December 2026): a donkey carrying provisions, three people, and one of them
+  holding a lantern on a pole. The game starts with one and nothing built, where the first fire would have stood
+  (generate() still picks that spot, by mushroom beds with soil near) and chosen, so the first click sends it.
+  A settlement equips more with the Party tool (8): 20 stalks and 10 potatoes, set out from a lit tile in its range.
+  Click a party to choose it (or let go of it), click a tile to send it there: it finds its own way, through the dark
+  as through the light, at 0.6 tiles a second (a lurker hunts at 1). Enter founds a camp where it stands
+  (`foundCamp` in `simulation.js`): a fire on the best open tile within two of it (open ground, beds near, as close
+  as that allows, off soil), then a tent, a woodpile with the party's 14 stalks and a larder with its 10 potatoes,
+  placed as the starting base (`buildStartingBase` with `supplies`); the other 6 stalks are the tent and the fire.
+  The party is gone into the camp. It is refused, and nothing changes, where the camp doesn't fit, where it would
+  stand in another settlement's range (`coveredByAnother`: settlements stay apart), or in the dark.
+  Its lantern burns 4 minutes (`PARTY_LIGHT_SECONDS`), a light of 0.6 of a fire's radius (`PARTY_LIGHT`) that dims as
+  a fire does: enough to keep the lurkers about four tiles off and to show the cave around it (`lightSources` in
+  `light.js` adds it to the fires; the rules' light is worked out again each time it enters another tile, about 4 ms
+  for each tile it hasn't lit from before). When it is out the party stops; in the dark the three lurkers nearest to it,
+  from however far, hunt it down and it is lost (26–33 s after the lantern went out on three caves); standing in a
+  settlement's light it is safe. Hovering a party, or having one chosen, shows a bar for its lantern and says how long
+  it has left; the chosen one's tile and where it goes are outlined. Drawn as a light gray donkey with a dark outline
+  (the lantern turns anything mid-toned the floor's brown) and a pack, a person on its far side, one behind and the
+  leader in front with the lantern, glowing while it burns. The hint says when the lurkers took a party, and when
+  nothing is left. On ten caves a party founds its camp where the game starts it; the camp holds 10 minutes on its
+  potatoes, so the first field is the first job (the starting base had 15).
+- **Starting base** (now how a party lays out its camp, and what the balance, roundtrip and stress checks start
+  from): one fire in open ground towards the middle and beside mushroom beds (up to three beds
   within 4 tiles weigh as much as the most open ground; without that, the cave of 168 × 168 put 6 of 10 first fires
   in the middle of a hall with no bed in reach), a tent in its light, a woodpile with 7 stalks
   (half full) and a full larder (15 potatoes, a quarter of an hour of food; no field) within the tent's range, each placed where the most tiles around it stay open and about three tiles
@@ -349,6 +380,9 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   a gnawed building says how far it is gone. They replaced the watchers, eyes that only watched. On a base
   whose fire goes out, the lurkers have eaten the larder and brought down fire, tent, woodpile and larder about
   two minutes later; while the fire still glows, they already raid whatever its shrinking light has left.
+  An exploration party whose lantern has gone out in the dark draws the three lurkers nearest to it, by a field over
+  the whole dark cave worked out with the others while such a party exists; they come at 1 tile a second and take it
+  (`hunt`), and growl as they set off.
 - **Sound** (`sound.js`): the cave is the one place on the site with sound, on by default (browsers start it
   only with the first click or key); M or Settings in the menu turns it off, remembered in
   `localStorage`, and it stops in a hidden tab. All made in code with the Web Audio API from two seconds of
@@ -369,7 +403,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   arrays), each mushroom bed's green and stalks, the objects in their order, the people (a person's bed as its
   index), the lurkers, the tally and what has been seen (version 2; a version 1 save loads with nothing seen,
   and what is lit is seen again at once), and each object's settlement (version 3; an older save puts everything
-  in settlement 1); about 235 KB, nearly all of it grass. Derived things (occupancy, light, ranges, the static layer)
+  in settlement 1), and the exploration parties (version 4; none before); about 235 KB, nearly all of it grass. Derived things (occupancy, light, ranges, the static layer)
   are worked out again. A save names its format (`dark-cave`) and version; a change that old saves can't be
   read into raises `SAVE_VERSION` and adds an upgrade step. A save that isn't one, is newer, or is for another
   cave size is refused before anything is touched. The lurkers work out their fields on a clock of cave time
@@ -388,7 +422,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   `Math.random` again at that moment, so the game draws the same numbers whatever the start screen's cave used.
 - `node site/cave/tools/check.js snapshots <dir>` plays a fixed scenario on seed 424242 (build fires and tents,
   wait 40 s, remove a fire, pan) on Playwright's fake clock with a seeded `Math.random`, and saves the canvas
-  at its own size (700 × 425 in the check's 1400 × 850 window) after each step. The same code always gives the same pixels.
+  at its own size (700 × 425 in the check's 1400 × 850 window) after each step. The game starts with an
+  exploration party, so the scenario first presses Enter to found the camp (`1-founded`). The same code always gives the same pixels.
 - `node site/cave/tools/check.js compare <dirA> <dirB>` counts differing pixels. A refactor that should change
   nothing must come out identical: take snapshots before and after.
 - `node site/cave/tools/check.js balance [field] [minutes] [seed ...]` runs the simulation alone in Node (no browser, no
@@ -428,7 +463,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   screen). On the cave of 56 × 56 nothing got slower.
 - `node site/cave/tools/check.js roundtrip` saves five games after 4 minutes, plays each on for 4 more, then plays
   another cave, loads the save and plays the same 4 minutes: both must end the same, down to every number (they
-  do, a lost base included; leaving out the random state is caught). Also checks that broken, newer and
+  do, a lost base included; leaving out the random state is caught). Each game also sends an exploration party into
+  the dark, whose lantern goes out as the game is saved, so the lurkers hunt it across the save. Also checks that broken, newer and
   wrong-size saves are refused and leave the world alone.
 - `node site/cave/tools/check.js performance` measures render time with one fire and with a fire on every fourth
   tile (placed directly, as the build tools only work in the light), and checks that there is exactly one

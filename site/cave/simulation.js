@@ -5,11 +5,12 @@
 // frame rate, so rules and their numbers behave the same on every machine and a game
 // can be paused, sped up or replayed. The renderer interpolates between steps.
 
-import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, LARDER_SIZE, LARDER_HOLDS, CROPS, hash, keyOf, tileOf, walkable, roomFor, rebuildOccupancy, redrawObject, newPile, newLarder, newTent, newSettlementId } from './world.js?v=ASSET_VERSION';
+import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, LARDER_SIZE, LARDER_HOLDS, CROPS, hash, keyOf, tileOf, footprint, walkable, roomFor, rebuildOccupancy, redrawObject, newFire, newPile, newLarder, newTent, newSettlementId } from './world.js?v=ASSET_VERSION';
 import { lightAt, lit, litToBuild, fireStrength, fieldLight, GRASS_GROWS_ABOVE, GRASS_DIES_BELOW, LIGHT_TO_WORK_IN } from './light.js?v=ASSET_VERSION';
-import { footprintInRange } from './range.js?v=ASSET_VERSION';
+import { footprintInRange, coveredByAnother } from './range.js?v=ASSET_VERSION';
 import { updatePeople, doorSpots } from './people.js?v=ASSET_VERSION';
 import { updateLurkers } from './lurkers.js?v=ASSET_VERSION';
+import { updateParties, PARTY_SUPPLIES } from './parties.js?v=ASSET_VERSION';
 
 export const STEP = 100;               // milliseconds: ten steps a second
 const GRASS_EVERY = 10;                // steps: grass grows once a second
@@ -18,6 +19,7 @@ const GRASS_EVERY = 10;                // steps: grass grows once a second
 export function step() {
   world.time += STEP;
   burnFires(STEP / 1000);
+  updateParties(STEP);
   updatePeople(STEP);
   updateLurkers(STEP);
   updateMushrooms(STEP / 1000);
@@ -151,8 +153,10 @@ function feedTents() {
 
 // The starting base: the fire generate() placed, a tent in its light, a half-full woodpile and a full larder
 // (food for a quarter of an hour, time enough to build a field), everything else has to be paid for. Each goes where the most tiles around it stay open, so the base doesn't close a
-// passage, and about three tiles from the fire.
-export function buildStartingBase(fireI, fireJ) {
+// passage, and about three tiles from the fire. An exploration party founds its camp the same way, with what it
+// carried in the woodpile and the larder (`supplies`). Returns the keys of the tent, woodpile and larder (null for
+// any that found no room).
+export function buildStartingBase(fireI, fireJ, supplies = { stalks: Math.floor(PILE_HOLDS / 2), potatoes: LARDER_HOLDS }) {
   // A settlement of its own, the fire's if it has one already
   const fire = world.objects.get(keyOf(fireI, fireJ));
   const settlement = fire.settlement ??= newSettlementId();
@@ -212,20 +216,79 @@ export function buildStartingBase(fireI, fireJ) {
     }
     return best;
   };
+  const built = { tent: null, pile: null, larder: null };
   const tent = place(TENT_LENGTH, TENT_DEPTH, target => lit(target) && doorReachesFire(target, null));
-  if (!tent) return;
+  if (!tent) return built;
   const tentKey = keyOf(tent.i, tent.j);
   world.objects.set(tentKey, { ...newTent(Math.floor(hash(tent.i, tent.j, world.seed) * 4), world.time + 1500), settlement });
+  built.tent = tentKey;
   rebuildOccupancy();
   const inRange = target => footprintInRange(tentKey, target.i, target.j, target.length, target.depth) && doorReachesFire(tent, target);
   const pile = place(PILE_SIZE, PILE_SIZE, inRange);
   if (pile) {
-    world.objects.set(keyOf(pile.i, pile.j), { ...newPile(), stalks: Math.floor(PILE_HOLDS / 2), settlement });
+    built.pile = keyOf(pile.i, pile.j);
+    world.objects.set(built.pile, { ...newPile(), stalks: supplies.stalks, settlement });
     rebuildOccupancy();
   }
   const larder = place(LARDER_SIZE, LARDER_SIZE, inRange);
   if (larder) {
-    world.objects.set(keyOf(larder.i, larder.j), { ...newLarder(), potatoes: LARDER_HOLDS, settlement });
+    built.larder = keyOf(larder.i, larder.j);
+    world.objects.set(built.larder, { ...newLarder(), potatoes: supplies.potatoes, settlement });
     rebuildOccupancy();
   }
+  return built;
+}
+
+// ---------- Founding a settlement ----------
+
+// Where an exploration party lights its fire: on open floor within two tiles of where it stands, chosen like the
+// first fire of the game (open ground, mushroom beds within reach), as close to the party as that allows and off
+// the soil, which is for fields
+const CAMP_FIRE_WITHIN = 2, BEDS_NEAR_FIRE = 4;
+function campFireSpot(partyI, partyJ) {
+  let best = null, bestScore = -Infinity;
+  for (let i = partyI - CAMP_FIRE_WITHIN; i <= partyI + CAMP_FIRE_WITHIN; i++) for (let j = partyJ - CAMP_FIRE_WITHIN; j <= partyJ + CAMP_FIRE_WITHIN; j++) {
+    if (!roomFor({ i, j, length: 1, depth: 1 }) || world.mushroomTiles.has(keyOf(i, j))) continue;
+    let open = 0;
+    for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) open += walkable(i + a, j + b) ? 1 : 0;
+    let beds = 0;
+    for (const patch of world.fungus) if (Math.hypot(patch.i - i, patch.j - j) <= BEDS_NEAR_FIRE) beds++;
+    const score = open * 0.4 + Math.min(beds, 3) * 3 - Math.hypot(i - partyI, j - partyJ) * 1.5 - world.soil[keyOf(i, j)] * 4;
+    if (score > bestScore) { bestScore = score; best = [i, j]; }
+  }
+  return best;
+}
+
+// The party founds a settlement of its own where it stands: a fire, a tent, a woodpile with its 14 stalks and a
+// larder with its 10 potatoes, placed as the starting base is. The party is gone into it. Returns null once done,
+// or why it can't, changing nothing: 'dark' (its lantern is out, and it stands in no other light), 'room' (no room
+// for the whole camp in the light), or 'near' and the settlement it would be too close to, as settlements stay
+// apart: nothing of the new camp may stand within another settlement's range.
+export function foundCamp(party) {
+  if (lightAt(party.i - 0.5, party.j - 0.5) < LIGHT_TO_WORK_IN) return { why: 'dark' };
+  const spot = campFireSpot(Math.floor(party.i), Math.floor(party.j));
+  if (!spot) return { why: 'room' };
+  const [fireI, fireJ] = spot, settlement = newSettlementId();
+  const near = coveredByAnother({ i: fireI, j: fireJ, length: 1, depth: 1 }, settlement);
+  if (near !== null) return { why: 'near', settlement: near };
+  world.objects.set(keyOf(fireI, fireJ), { ...newFire(), settlement });
+  rebuildOccupancy();
+  const built = buildStartingBase(fireI, fireJ, PARTY_SUPPLIES);
+  const keys = [keyOf(fireI, fireJ), built.tent, built.pile, built.larder];
+  let why = keys.includes(null) ? { why: 'room' } : null;
+  for (const key of keys) {
+    if (why || key === null) continue;
+    const [i, j] = tileOf(key), [length, depth] = footprint(world.objects.get(key));
+    const other = coveredByAnother({ i, j, length, depth }, settlement);
+    if (other !== null) why = { why: 'near', settlement: other };
+  }
+  if (why) {
+    for (const key of keys) if (key !== null) world.objects.delete(key);
+    rebuildOccupancy();
+    return why;
+  }
+  for (const key of keys) redrawObject(key);
+  world.parties.splice(world.parties.indexOf(party), 1);
+  world.lightChanges++;
+  return null;
 }

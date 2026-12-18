@@ -146,13 +146,14 @@ export function updateSound() {
     pops -= 1;
   }
 
-  // A lurker snarls, sometimes, when it settles at the edge of the light, and when it goes for a building
+  // A lurker snarls, sometimes, when it settles at the edge of the light, and when it goes for a building or for a
+  // party whose lantern has gone out
   if (world.lurkers) for (const lurker of world.lurkers) {
     const before = lastState.get(lurker);
     lastState.set(lurker, lurker.state);
     if (before === undefined || before === lurker.state || now < nextSnarl) continue;
     const settles = lurker.state === 'lurk' && random() < 0.5;
-    const attacks = lurker.state === 'feed';
+    const attacks = lurker.state === 'feed' || lurker.state === 'hunt';
     if (!settles && !attacks) continue;
     const [x, y] = iso(lurker.i, lurker.j);
     if (snarl(x, y, attacks ? 1 : 0.7)) nextSnarl = now + between(4, 9);

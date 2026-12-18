@@ -149,6 +149,23 @@ const icons = {
     ],
     colors: { p: '#6b4428', a: '#2a2630', Y: '#ffd27a', W: '#fff1c4', s: '#5b5662' },
   },
+  party: {
+    rows: [
+      '.a..........',
+      'aYa......e..',
+      '.a......eh..',
+      '.s..ppp.hhh.',
+      '.s.pPPPphhhm',
+      '.stbbbbbbb..',
+      '.tbbbbbbbb..',
+      '.s.bbbbbb...',
+      '.s.l.l.l.l..',
+      '.s.l.l.l.l..',
+      '.s.l.l.l.l..',
+      '............',
+    ],
+    colors: { a: '#2a2630', Y: '#ffd27a', s: '#6b4428', b: '#7d7064', h: '#7d7064', m: '#b3a898', e: '#4a4038', t: '#4a4038', p: '#5e4024', P: '#a07a48', l: '#4a4038' },
+  },
   remove: {
     rows: [
       '............',
@@ -265,11 +282,11 @@ export const TOOLS = [
   { tool: 'fire', label: 'Fire', key: '1' }, { tool: 'tent', label: 'Tent', key: '2' },
   { tool: 'pile', label: 'Wood', key: '3' }, { tool: 'field', label: 'Field', key: '4' },
   { tool: 'larder', label: 'Larder', key: '5' }, { tool: 'marker', label: 'Marker', key: '6' },
-  { tool: 'remove', label: 'Remove', key: '7' },
+  { tool: 'remove', label: 'Remove', key: '7' }, { tool: 'party', label: 'Party', key: '8' },
 ];
-// Narrow enough for seven buttons and the last column (Inspect over the speed) in a window 1400 pixels wide
+// Narrow enough for eight buttons and the last column (Inspect over the speed) in a window 1400 pixels wide
 // (700 game pixels)
-const BUTTON = { w: 30 * UI, h: 28 * UI }, GAP = 2 * UI, PAD = 3 * UI, STOCK_W = 56 * UI;
+const BUTTON = { w: 27 * UI, h: 28 * UI }, GAP = 2 * UI, PAD = 3 * UI, STOCK_W = 56 * UI;
 const LAST_W = (textWidth('F') + Math.max(textWidth('Inspect'), textWidth('Speed 2x')) + 14) * UI, HALF_H = (BUTTON.h - GAP) / 2;
 
 // Every place on the HUD that answers a click, plus the panel itself, in game pixels
@@ -298,7 +315,7 @@ export function hudAt(x, y, viewWidth, viewHeight) {
 }
 
 // Draws the HUD into the frame. `state`: { tool, stock, food (the shown settlement's), settlement (its number, or
-// null), costs, hint, fast (twice the speed), hovered (what hudAt gave, or null) }
+// null), costs, foodCosts (in potatoes), hint, fast (twice the speed), hovered (what hudAt gave, or null) }
 export function drawHud(frame, viewWidth, viewHeight, state) {
   out = frame; width = viewWidth; height = viewHeight;
   const { panel, buttons } = layout(width, height);
@@ -344,7 +361,9 @@ export function drawHud(frame, viewWidth, viewHeight, state) {
     const cost = state.costs[button.tool];
     if (cost !== undefined) {
       const costText = String(cost);
-      text(costText, button.x + button.w - (3 + textWidth(costText)) * UI, button.y + 3 * UI, state.stock >= cost ? colors.stalks : colors.short);
+      // A party's cost shows in stalks; red as well when the larders are short of its potatoes
+      const affordable = state.stock >= cost && state.food >= (state.foodCosts?.[button.tool] ?? 0);
+      text(costText, button.x + button.w - (3 + textWidth(costText)) * UI, button.y + 3 * UI, affordable ? colors.stalks : colors.short);
     }
     icon(button.tool, button.x + (button.w - 12 * UI) / 2, button.y + 4 * UI);
     text(button.label, button.x + Math.round((button.w - textWidth(button.label) * UI) / 2 / UI) * UI, button.y + 19 * UI, labelColor);

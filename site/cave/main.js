@@ -7,9 +7,10 @@
 // people.js and their range in range.js; the static layer is drawn in static.js and each
 // frame in render.js, the sound made in sound.js. It opens on the menu (title.js), which Escape brings back.
 
-import { world, TENT_LENGTH, TENT_DEPTH, PILE_HOLDS, LARDER_HOLDS, COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newLarder, newMarker, newTent, stock, food, pay, fieldOnSoil } from './world.js?v=ASSET_VERSION';
+import { world, TENT_LENGTH, TENT_DEPTH, PILE_HOLDS, LARDER_HOLDS, COSTS, FOOD_COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newLarder, newMarker, newTent, stock, food, pay, fieldOnSoil, walkable } from './world.js?v=ASSET_VERSION';
 import { lit, litToBuild, fieldLight, GRASS_GROWS_ABOVE } from './light.js?v=ASSET_VERSION';
-import { STEP, step, buildStartingBase, STARVES_AFTER } from './simulation.js?v=ASSET_VERSION';
+import { STEP, step, foundCamp, STARVES_AFTER } from './simulation.js?v=ASSET_VERSION';
+import { newParty, sendParty, partyAt, PARTY_LIGHT_SECONDS } from './parties.js?v=ASSET_VERSION';
 import { MARKER_RANGE, tentsServedBy, tentsAMarkerWouldServe, rangeTiles, markerReach, settlementCovering, settlementRangeTiles } from './range.js?v=ASSET_VERSION';
 import { useStickCursor, drawHud, hudAt, TOOLS } from './hud.js?v=ASSET_VERSION';
 import { buildStatic, redrawAreas, repaintTiles } from './static.js?v=ASSET_VERSION';
@@ -32,8 +33,11 @@ function toggleSpeed() {
 }
 // What the pointer is over on the HUD (as hudAt gives it), and the line of hints above it
 let hudHover = null;
-const START_HINT = 'Hover anything built to inspect it. Pick something to build below, Q to inspect again. Drag or use the arrow keys to look around. Escape for the menu.';
+const START_HINT = 'Your exploration party carries what a camp needs. Click where it should go, and press Enter to found a camp where it stands, before its lantern goes out. Drag or use the arrow keys to look around. Escape for the menu.';
 let hint = START_HINT;
+// The exploration party the player has chosen (parties.js): a click on the cave sends it there, Enter founds a camp
+let chosenParty = null;
+const CHOSEN_HINT = 'Click where the party should go. Enter founds a camp where it stands. Q lets go of it.';
 
 
 // What each tool builds
@@ -61,23 +65,27 @@ function targetOf(tile) {
 // Which settlement a build here would belong to, and be paid by: the one whose range covers it, or null
 const ownerOf = target => settlementCovering(target);
 
+// Whether a settlement has what a build costs, in stalks and in potatoes
+const affords = (owner, name) => stock(owner) >= COSTS[name] && food(owner) >= (FOOD_COSTS[name] ?? 0);
+
 function canPlace(target) {
   if (tool === 'inspect') return false;
   if (tool === 'remove') return target.anchor !== undefined;
   const owner = ownerOf(target);
-  if (owner === null || !roomFor(target) || !litToBuild(target) || stock(owner) < COSTS[tool]) return false;
+  if (owner === null || !roomFor(target) || !litToBuild(target) || !affords(owner, tool)) return false;
   if (tool === 'field' && !fieldOnSoil(target.i, target.j)) return false;
   return tool === 'tent' ? lit(target) : true;
 }
 
-const NAMES = { fire: 'A fire', tent: 'A tent', pile: 'A woodpile', field: 'A field', larder: 'A larder', marker: 'A marker' };
-const costOf = name => `${NAMES[name]} costs ${COSTS[name] || 'nothing'}${COSTS[name] ? ' stalks' : ''}`;
+const NAMES = { fire: 'A fire', tent: 'A tent', pile: 'A woodpile', field: 'A field', larder: 'A larder', marker: 'A marker', party: 'An exploration party' };
+const costOf = name => `${NAMES[name]} costs ${COSTS[name] || 'nothing'}${COSTS[name] ? ' stalks' : ''}${FOOD_COSTS[name] ? ` and ${FOOD_COSTS[name]} potatoes` : ''}`;
 
 // Why a build can't go here, for the hint
 function whyNot(target) {
   const owner = ownerOf(target);
   if (owner === null) return 'Out of reach. You can only build within the range of a settlement, where its people walk to work.';
   if (stock(owner) < COSTS[tool]) return `Not enough stalks. ${costOf(tool)}, and this settlement's woodpiles hold ${stock(owner)}.`;
+  if (!affords(owner, tool)) return `Not enough potatoes. ${costOf(tool)}, and this settlement's larders hold ${food(owner)}.`;
   const room = target.length * target.depth === 1 ? 'a tile' : `${target.length} × ${target.depth} tiles`;
   if (!roomFor(target)) return `Not enough room here. This needs ${room} of open floor.`;
   if (tool === 'field' && !fieldOnSoil(target.i, target.j)) return 'Fields need soil: all four tiles on the dark, crumbly earth.';
@@ -99,6 +107,20 @@ function useTool(tile) {
     return;
   }
   const middleI = target.i + target.length / 2, middleJ = target.j + target.depth / 2;
+  // A party isn't built into the cave: it sets out from here, with the stalks and potatoes it takes along, and is
+  // the one chosen at once
+  if (tool === 'party') {
+    const owner = ownerOf(target);
+    pay(COSTS.party, target.i, target.j, owner);
+    pay(FOOD_COSTS.party, target.i, target.j, owner, 'potatoes');
+    chosenParty = newParty(target.i, target.j);
+    world.parties.push(chosenParty);
+    world.lightChanges++;
+    playBuild(tool, middleI, middleJ);
+    tool = 'inspect';
+    hint = `An exploration party sets out from Camp ${owner}. ${CHOSEN_HINT}`;
+    return;
+  }
   if (tool === 'remove') { world.objects.delete(target.anchor); playRemove(middleI, middleJ); }
   else {
     const owner = ownerOf(target);
@@ -112,17 +134,57 @@ function useTool(tile) {
   world.redraw.push(target);
 }
 
+// A click while inspecting: on a party, chooses it (or lets go of it, if it is the chosen one); anywhere else,
+// sends the chosen party there
+function clickWhileInspecting(tile) {
+  const party = partyAt(tile.i, tile.j);
+  if (party) {
+    chosenParty = party === chosenParty ? null : party;
+    hint = chosenParty ? CHOSEN_HINT : 'Hover anything built to inspect it.';
+    return;
+  }
+  if (!chosenParty) return;
+  if (chosenParty.light <= 0) hint = 'The party\'s lantern is out. It goes nowhere in the dark.';
+  else if (!sendParty(chosenParty, tile.i, tile.j)) hint = 'The party can\'t get there: it needs open floor and a way to it.';
+  else hint = CHOSEN_HINT;
+}
+
+// Enter: the chosen party founds a camp where it stands
+function found() {
+  if (!chosenParty) return;
+  const failed = foundCamp(chosenParty);
+  if (!failed) {
+    shownSettlement = null;
+    chosenParty = null;
+    hint = 'A new camp: a fire, a tent, a woodpile with the 14 stalks the party carried and a larder with its 10 potatoes. Its people need a field on soil before the food runs out.';
+    return;
+  }
+  hint = {
+    dark: 'The party\'s lantern is out. It can\'t found a camp in the dark.',
+    room: 'No room for a camp here: a fire, a tent, a woodpile and a larder need open ground around the party.',
+    near: `Too close to Camp ${failed.settlement}. Settlements stay apart: take the party out of its range.`,
+  }[failed.why];
+}
+
+const minutesLeft = party => minutes(party.light * PARTY_LIGHT_SECONDS * 1000);
+function describeParty(party) {
+  const lantern = party.light > 0 ? `its lantern burns ${minutesLeft(party)} more.` : 'its lantern is out, and the lurkers are coming.';
+  return `An exploration party: three people and a donkey with 14 stalks and 10 potatoes for a new camp; ${lantern}`;
+}
+
 // What the renderer draws over the cave for the cursor: the footprint the next click affects, and when
 // inspecting, a fire's fuel, the tiles a tent's workers look after, or how full a woodpile is
 function overlay() {
-  if (!hover || dragging) return null;
+  // The chosen party is marked wherever the pointer is, with how much light it has left
+  const partyShown = chosenParty && tool === 'inspect' ? { party: chosenParty, chosen: true } : null;
+  if (!hover || dragging) return partyShown && { party: partyShown, text: describeParty(chosenParty) };
   if (tool !== 'inspect') {
     const target = targetOf(hover);
     // What is about to be built is shaded in; removing only outlines what would go
     const shown = { footprint: { ...target, valid: canPlace(target), shaded: tool !== 'remove' } };
     // Building is bound to a settlement's range: outline the range of the one that would build here, or of the
     // one shown in the HUD
-    if (BUILD[tool]) {
+    if (BUILD[tool] || tool === 'party') {
       const settlement = ownerOf(target) ?? settlementShown();
       if (settlement !== null) shown.range = settlementRangeTiles(settlement);
     }
@@ -138,6 +200,14 @@ function overlay() {
     }
     return shown;
   }
+  const hoveredParty = partyAt(hover.i, hover.j);
+  if (partyShown) {
+    // Where a click would send it: the tile under the pointer, unless that is the party itself
+    const shown = { party: partyShown, text: `${describeParty(chosenParty)} ${CHOSEN_HINT}` };
+    if (hoveredParty !== chosenParty) shown.footprint = { i: hover.i, j: hover.j, length: 1, depth: 1, valid: chosenParty.light > 0 && walkable(hover.i, hover.j) };
+    return shown;
+  }
+  if (hoveredParty) return { party: { party: hoveredParty, chosen: false }, text: `${describeParty(hoveredParty)} Click it to choose it.` };
   const anchor = world.occupied?.get(keyOf(hover.i, hover.j));
   if (anchor === undefined) return null;
   const object = world.objects.get(anchor), [i, j] = tileOf(anchor), [length, depth] = footprint(object);
@@ -185,10 +255,16 @@ const randomSeed = () => Math.floor(Math.random() * 2 ** 31);
 const seedInAddress = Number.parseInt(new URLSearchParams(location.search).get('seed'), 10);
 
 // The seed goes into the address, so a cave worth keeping can be reloaded or shared
+// The game starts with nothing built: one exploration party where generate() put the first fire, in open ground by
+// mushroom beds with soil near, to found the first camp there or wherever the player finds better
 function newCave(caveSeed) {
   tool = 'inspect'; hint = START_HINT; hover = null; hudHover = null; shownSettlement = null;
   const [i, j] = generate(caveSeed);
-  buildStartingBase(i, j);
+  world.objects.delete(keyOf(i, j));
+  rebuildOccupancy();
+  chosenParty = newParty(i, j);
+  world.parties.push(chosenParty);
+  partiesLost = 0;
   buildStatic();
   centerOn(i, j);
   const address = new URL(location.href);
@@ -264,9 +340,11 @@ function menuUnder(event) {
 function selectTool(name) {
   if (name === tool && name !== 'inspect') name = 'inspect';
   tool = name;
+  chosenParty = null;
   if (name === 'inspect') hint = 'Hover anything built to inspect it.';
   if (name === 'remove') hint = 'Click anything built to take it away. Nothing comes back, and a woodpile or a larder loses what it holds.';
   if (COSTS[name] !== undefined) hint = `${costOf(name)}, taken from the woodpiles. You can only build in the light.`;
+  if (name === 'party') hint = `${costOf(name)}, taken from the woodpiles and larders. It sets out from the light within a settlement's range, to found a new camp away from the others.`;
   if (name === 'marker') hint = `${costOf(name)}. Lit within a tent's range, it stretches the range by ${MARKER_RANGE} steps of walking from itself; a second marker within that, ${MARKER_RANGE} more.`;
 }
 
@@ -294,9 +372,22 @@ function settlementShown() {
   return shownSettlement;
 }
 
+// What became of the parties since the last frame: founded or lost, the chosen one is let go of; a party the lurkers
+// took is told in the hint, and so is the end, when nothing is left
+let partiesLost = 0;
+function followParties() {
+  if (chosenParty && !world.parties.includes(chosenParty)) chosenParty = null;
+  if (world.tally.partiesLost === partiesLost) return;
+  partiesLost = world.tally.partiesLost;
+  const anyTent = [...world.objects.values()].some(object => object.type === 'tent' && !object.abandoned);
+  hint = world.parties.length || anyTent ? 'The lurkers took an exploration party in the dark.'
+    : 'The lurkers took the exploration party in the dark, and nothing is left. Escape and New game for another cave.';
+}
+
 const drawGame = (pixels, width, height) => {
+  followParties();
   const settlement = settlementShown();
-  drawHud(pixels, width, height, { tool, stock: stock(settlement), food: food(settlement), settlement, costs: COSTS, hint: inspected ?? hint, fast, hovered: dragging ? null : hudHover });
+  drawHud(pixels, width, height, { tool, stock: stock(settlement), food: food(settlement), settlement, costs: COSTS, foodCosts: FOOD_COSTS, hint: inspected ?? hint, fast, hovered: dragging ? null : hudHover });
 };
 
 const drawMenuScreen = (pixels, width, height) =>
@@ -333,7 +424,10 @@ canvas.addEventListener('pointermove', event => {
 });
 canvas.addEventListener('pointerup', event => {
   if (screen === 'menu') return;
-  if (press && !dragging) useTool(tileAt(event.clientX, event.clientY));
+  if (press && !dragging) {
+    const tile = tileAt(event.clientX, event.clientY);
+    if (tool === 'inspect') clickWhileInspecting(tile); else useTool(tile);
+  }
   press = null; dragging = false; canvas.classList.remove('dragging');
 });
 canvas.addEventListener('pointerleave', () => { if (!press) { hover = null; hudHover = null; } });
@@ -352,6 +446,7 @@ addEventListener('keydown', event => {
     return;
   }
   if (event.key === 'Escape') { openMenu('main'); return; }
+  if (event.key === 'Enter') found();
   if (event.key === 'q' || event.key === 'Q') selectTool('inspect');
   if (event.key === 'f' || event.key === 'F') toggleSpeed();
   if (TOOL_KEYS.has(event.key)) selectTool(TOOL_KEYS.get(event.key));

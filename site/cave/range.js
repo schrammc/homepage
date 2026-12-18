@@ -130,6 +130,17 @@ export function settlementCovering(target) {
   return best;
 }
 
+// Another settlement than `settlement` whose range covers any tile of a footprint, or null: a new settlement may
+// not be founded within another's range, so settlements stay apart
+export function coveredByAnother(target, settlement) {
+  for (const other of livingSettlements()) {
+    if (other === settlement) continue;
+    const { tiles } = rangeOfSettlement(other);
+    for (let a = 0; a < target.length; a++) for (let b = 0; b < target.depth; b++) if (tiles.has(keyOf(target.i + a, target.j + b))) return other;
+  }
+  return null;
+}
+
 // The tiles of a settlement's range, for outlining where it can build
 export const settlementRangeTiles = settlement => rangeOfSettlement(settlement).tiles;
 

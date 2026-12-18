@@ -101,7 +101,7 @@ const canvasPixels = page => page.evaluate(() => {
   return { data: Array.from(context.getImageData(0, 0, copy.width, copy.height).data), png: copy.toDataURL('image/png') };
 });
 
-// Clicks relative to the middle of the canvas, where the first fire stands. Clicks that
+// Clicks relative to the middle of the canvas, where the party founds the first camp. Clicks that
 // can't build anything simply do nothing, which is the same on every run.
 const FIRES = [[-150, 60], [150, 60], [0, -120], [-260, -40], [260, -40]];
 const TENTS = [[-60, 0], [90, 30], [-200, 90], [20, -90], [200, -100], [-120, -110]];
@@ -125,6 +125,11 @@ async function snapshots(directory) {
 
   await page.clock.runFor(500);
   await take('1-start');
+
+  // The game starts with an exploration party, chosen: Enter founds the first camp where it stands
+  await page.keyboard.press('Enter');
+  await page.clock.runFor(500);
+  await take('1-founded');
 
   await page.keyboard.press('1');
   for (const [dx, dy] of FIRES) await page.mouse.click(middle[0] + dx, middle[1] + dy);
@@ -479,6 +484,7 @@ async function roundtrip(seeds, minutes) {
   const { step, buildStartingBase } = await load('simulation.js');
   const { saveGame, loadGame } = await load('save.js');
   const { FIELDS_PHASE } = await load('lurkers.js');
+  const { newParty, sendParty } = await load('parties.js');
   const run = steps => { for (let k = 0; k < steps; k++) step(); };
   const snapshot = () => { const saved = saveGame({ view: [1, 2] }); delete saved.savedAt; return JSON.stringify(saved); };
   const firstDifference = (a, b, where = '') => {
@@ -495,11 +501,16 @@ async function roundtrip(seeds, minutes) {
   for (const seed of seeds) {
     const [i, j] = generate(seed);
     buildStartingBase(i, j);
+    // An exploration party sent off into the dark: its lantern goes out as the game is saved, so the lurkers hunt it
+    // in the minutes played after
+    const party = newParty(i, j);
+    world.parties.push(party);
+    for (let r = 20; r > 5 && !party.path.length; r--) for (const [a, b] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) if (sendParty(party, i + a * r, j + b * r)) break;
     run(steps);
     const saved = snapshot();
     run(steps);
     const played = snapshot();
-    const summary = `${world.people.length} people, ${world.lurkers.length} lurkers, ${world.objects.size} objects, ${world.tally.destroyed} lost`;
+    const summary = `${world.people.length} people, ${world.lurkers.length} lurkers, ${world.objects.size} objects, ${world.tally.destroyed} lost, ${world.tally.partiesLost} parties lost`;
     generate(seed + 1); run(300);
     const extra = loadGame(JSON.parse(saved));
     run(steps);

@@ -1,7 +1,8 @@
 // Lurkers: four-legged creatures of the dark, black, with glowing red eyes. They never set foot on lit ground
 // (LIGHT_TO_WORK_IN, the light people work in). They come up to the edge of the light, lurk there a while and
 // withdraw again. Where a light has gone out they eat the potatoes in the larders left in the dark, and gnaw at
-// whatever else was built there until it falls. Nothing fights them: light is the only defence, and once the
+// whatever else was built there until it falls, and an exploration party whose lantern has gone out in the dark is
+// theirs. Nothing fights them: light is the only defence, and once the
 // ground under one is lit, it runs for the dark, across the light if it has to. Those too far from any light to sense it roam the dark on their own, and
 // one that wanders close enough comes to look.
 //
@@ -19,12 +20,16 @@ const STARTS_AT_LEAST = 10;            // steps into the dark from the edge of t
 const APPROACH_SPEED = 0.0005, WITHDRAW_SPEED = 0.0008, RAID_SPEED = 0.0007, ROAM_SPEED = 0.0004;
 // Caught in the light: a run, so the player sees them scatter when a new fire flares up
 const FLEE_SPEED = 0.002;
+// After a party whose lantern is out: the nearest few come, quickly, from however far away
+const HUNT_SPEED = 0.001, HUNTERS = 3;
 const LURK_SECONDS = [10, 25], REST_SECONDS = [15, 45];
 // Roaming: a few steps in about the same direction, then a pause
 const ROAM_STEPS = [3, 8], ROAM_REST_SECONDS = [6, 20];
 const WITHDRAW_STEPS = 8;
 // How far a lurker comes for a building in the dark, in steps: on a large cave not every lurker in it comes at once
 const SCENTS_PREY_WITHIN = 25;
+// How close, in tiles, a hunting lurker has to come to a lost party to take it
+const CATCHES_WITHIN = 0.8;
 const EATS_EVERY = 4000;               // milliseconds per potato, per lurker
 // Seconds one lurker takes to bring a building down; two take half as long
 const TOUGHNESS = { tent: 180, fire: 120, pile: 90, larder: 120, field: 60, marker: 60 };
@@ -47,7 +52,7 @@ function inDark(i, j, length, depth) {
 
 // ---------- The flow fields ----------
 
-let toEdge = null, toPrey = null, toDark = null, preyBeside = new Map(), fieldsAt = -Infinity, fieldsForObjects = -1;
+let toEdge = null, toPrey = null, toDark = null, toParty = null, preyBeside = new Map(), fieldsAt = -Infinity, fieldsForObjects = -1;
 
 // From lit ground back to the dark, across anything walkable. Only needed while a lurker is caught in the light,
 // so it is worked out then, once per set of fields. A caught lurker may stand on an object built over it, so the
@@ -95,7 +100,19 @@ function updateFields() {
     }
   }
   toPrey = preyBeside.size ? walkingDistances([...preyBeside.keys()], SCENTS_PREY_WITHIN, dark).cost : null;
+  // A party with its lantern out, in the dark: the HUNTERS lurkers nearest to it, wherever they are, go for it
+  const lost = lostParties();
+  toParty = lost.length ? walkingDistances(lost.map(party => keyOf(Math.floor(party.i), Math.floor(party.j))), Infinity, dark).cost : null;
+  if (toParty && world.lurkers) {
+    const costAt = lurker => toParty[keyOf(Math.floor(lurker.i), Math.floor(lurker.j))];
+    const hunting = world.lurkers.filter(lurker => lurker.state === 'hunt').length;
+    const nearest = world.lurkers.filter(lurker => lurker.state !== 'hunt' && lurker.state !== 'flee' && Number.isFinite(costAt(lurker)))
+      .sort((a, b) => costAt(a) - costAt(b)).slice(0, Math.max(0, HUNTERS - hunting));
+    for (const lurker of nearest) { lurker.state = 'hunt'; lurker.next = null; lurker.prey = null; }
+  }
 }
+
+const lostParties = () => world.parties.filter(party => party.light === 0 && dark(Math.floor(party.i), Math.floor(party.j)));
 
 // The neighbouring dark tile furthest from the light, for withdrawing, or null
 function awayFromLight(i, j) {
@@ -210,10 +227,10 @@ function updateLurker(lurker, delta) {
   // dark tile, which deep in a new fire's light there are none of: it used to stand there for good.)
   if (lurker.state !== 'flee' && lightAt(ti, tj) >= LIGHT_TO_WORK_IN) { lurker.state = 'flee'; lurker.next = null; }
   // A building in the dark within reach draws it, unless it is already at one
-  if (lurker.state !== 'feed' && lurker.state !== 'raid' && toPrey && Number.isFinite(toPrey[tile])) { lurker.state = 'raid'; lurker.next = null; }
+  if (lurker.state !== 'feed' && lurker.state !== 'raid' && lurker.state !== 'hunt' && toPrey && Number.isFinite(toPrey[tile])) { lurker.state = 'raid'; lurker.next = null; }
 
   if (lurker.next) {
-    const speed = { approach: APPROACH_SPEED, raid: RAID_SPEED, roam: ROAM_SPEED, flee: FLEE_SPEED }[lurker.state] ?? WITHDRAW_SPEED;
+    const speed = { approach: APPROACH_SPEED, raid: RAID_SPEED, roam: ROAM_SPEED, flee: FLEE_SPEED, hunt: HUNT_SPEED }[lurker.state] ?? WITHDRAW_SPEED;
     moveToward(lurker, speed * delta);
     return;
   }
@@ -234,6 +251,22 @@ function updateLurker(lurker, delta) {
       lurker.state = lurker.prey === null ? 'rest' : 'feed';
       lurker.until = world.time;
     }
+  } else if (lurker.state === 'hunt') {
+    // The lost party nearest to it: caught once it is that close, and gone
+    let party = null, distance = Infinity;
+    for (const lost of lostParties()) {
+      const away = Math.hypot(lost.i - lurker.i, lost.j - lurker.j);
+      if (away < distance) { party = lost; distance = away; }
+    }
+    if (!party || !toParty || !Number.isFinite(toParty[tile])) { lurker.state = 'rest'; lurker.until = world.time; return; }
+    if (distance < CATCHES_WITHIN) {
+      world.parties.splice(world.parties.indexOf(party), 1);
+      world.tally.partiesLost++;
+      lurker.state = 'rest'; lurker.until = world.time + between(REST_SECONDS);
+      return;
+    }
+    lurker.next = downhill(toParty, ti, tj, dark);
+    if (!lurker.next) lurker.next = [Math.floor(party.i), Math.floor(party.j)];
   } else if (lurker.state === 'feed') {
     if (!feed(lurker, delta)) { lurker.prey = null; lurker.state = 'rest'; lurker.until = world.time + 1000; }
   } else if (lurker.state === 'withdraw') {

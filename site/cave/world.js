@@ -70,10 +70,13 @@ export const world = {
   // built or removed), for the renderer to redraw
   redraw: [],
   people: [],
+  // Exploration parties (parties.js): a donkey, three people and a lantern, steered through the dark to found a
+  // settlement. Not objects: they walk, and stand on nothing.
+  parties: [],
   time: 0,          // milliseconds of simulation so far
   // Where the stalks went, for the balance check: harvested, burned in fires, wasted (fed to a fire past full),
   // stored in and fetched from woodpiles, carried inside a tent by someone going home; and the food:
-  // potatoes dug and eaten, tents abandoned; potatoes the lurkers ate and buildings they brought down
+  // potatoes dug and eaten, tents abandoned; potatoes the lurkers ate, buildings they brought down and parties they took
   tally: null,
   // The simulation's own random numbers, seeded with the cave, so the same cave and the
   // same actions at the same ticks play out the same way
@@ -97,7 +100,9 @@ export const newTent = (variant, nextSpawn) => ({ type: 'tent', variant, nextSpa
 export const tileOf = key => [Math.floor(key / MAP), key % MAP];
 
 // What building costs, in stalks taken from the woodpiles. Removing gives nothing back.
-export const COSTS = { fire: 2, tent: 4, pile: 0, field: 2, larder: 0, marker: 3 };
+export const COSTS = { fire: 2, tent: 4, pile: 0, field: 2, larder: 0, marker: 3, party: 20 };
+// What costs potatoes as well, taken from the larders: an exploration party's provisions
+export const FOOD_COSTS = { party: 10 };
 
 // ---------- Settlements ----------
 //
@@ -125,14 +130,17 @@ export const food = settlement => {
   return potatoes;
 };
 
-// Take stalks for building at (i, j) from a settlement's woodpiles, the nearest first
-export function pay(stalks, i, j, settlement) {
-  const piles = [...world.objects].filter(([, object]) => object.type === 'pile' && object.settlement === settlement && object.stalks > 0)
-    .map(([key, pile]) => { const [pi, pj] = tileOf(key); return { key, pile, distance: Math.hypot(pi - i, pj - j) }; })
+// Take stalks for building at (i, j) from a settlement's woodpiles, the nearest first; or potatoes from its
+// larders (an exploration party takes provisions)
+const STORES = { stalks: 'pile', potatoes: 'larder' };
+export function pay(amount, i, j, settlement, kind = 'stalks') {
+  const stores = [...world.objects].filter(([, object]) => object.type === STORES[kind] && object.settlement === settlement && object[kind] > 0)
+    .map(([key, store]) => { const [si, sj] = tileOf(key); return { key, store, distance: Math.hypot(si - i, sj - j) }; })
     .sort((a, b) => a.distance - b.distance);
-  for (const { key, pile } of piles) {
-    const taken = Math.min(stalks, pile.stalks);
-    pile.stalks -= taken; stalks -= taken;
+  for (const { key, store } of stores) {
+    if (amount === 0) break;
+    const taken = Math.min(amount, store[kind]);
+    store[kind] -= taken; amount -= taken;
     redrawObject(key);
   }
 }
@@ -189,7 +197,7 @@ export function roomFor(target) {
 export function generate(seed) {
   world.seed = seed;
   world.time = 0;
-  world.tally = { harvested: 0, burned: 0, wasted: 0, stored: 0, fetched: 0, carriedInside: 0, dug: 0, eaten: 0, abandoned: 0, lurkersAte: 0, destroyed: 0 };
+  world.tally = { harvested: 0, burned: 0, wasted: 0, stored: 0, fetched: 0, carriedInside: 0, dug: 0, eaten: 0, abandoned: 0, lurkersAte: 0, destroyed: 0, partiesLost: 0 };
   world.random = seededRandom(seed ^ 0x5EED);
   const random = seededRandom(seed);
   for (let attempt = 0; attempt < 20; attempt++) {
@@ -268,6 +276,7 @@ export function generate(seed) {
   // put its first fire in the middle of a hall, far from the walls where the beds grow, and the base died.
   world.objects = new Map();
   world.people = [];
+  world.parties = [];
   world.lurkers = null;
   world.redraw = [];
   const BEDS_NEAR_START = 4, bedsNear = new Uint8Array(MAP * MAP);

@@ -24,8 +24,17 @@ const CUTOFF = 8;
 // than half its fuel, then shrinks steadily: the player sees trouble coming for a minute or two. Out at 0.
 export const fireStrength = fuel => fuel <= 0 ? 0 : Math.min(1, 0.2 + 1.6 * fuel);
 
+// The exploration party's lantern (parties.js): a smaller light than a fire's, which dims like one as it burns down
+// (`party.light`, 1 full to 0 out). At 0.6 of a fire's radius it lights the ground around the party enough to keep
+// the lurkers about four tiles off, and grows nothing much.
+export const PARTY_LIGHT = 0.6;
+export const partyStrength = party => PARTY_LIGHT * fireStrength(party.light);
+
 // How much a fire lights a point at squared distance `distance2`, in units of its radius squared
 const contribution = distance2 => distance2 < CUTOFF ? 1 / (1 + distance2 * distance2) : 0;
+
+// The flames burn a little above the ground (see lightSources)
+const FLAME_LIFT = 1 / 3;
 
 // ---------- Shadows ----------
 
@@ -80,6 +89,21 @@ function sightFrom(fire) {
   return sight;
 }
 
+// Everything that gives light: the fires and the parties' lanterns. Each with its tile (for what it can see), its
+// radius, its flicker's phase and where its light centres for the picture: the flames burn a little above the
+// ground, so their light centres slightly behind the fire's tile; a party walks anywhere, and its lantern is held up.
+function lightSources() {
+  const sources = fires().map(fire => ({
+    i: fire.i, j: fire.j, radius: LIGHT_RADIUS_TILES * fireStrength(fire.fuel), phase: fire.phase,
+    centreI: fire.i + 0.5 - FLAME_LIFT, centreJ: fire.j + 0.5 - FLAME_LIFT,
+  }));
+  for (const party of world.parties ?? []) {
+    const radius = LIGHT_RADIUS_TILES * partyStrength(party);
+    if (radius > 0) sources.push({ i: Math.floor(party.i), j: Math.floor(party.j), radius, phase: party.phase, centreI: party.i - FLAME_LIFT, centreJ: party.j - FLAME_LIFT });
+  }
+  return sources;
+}
+
 // ---------- For the rules: one steady value per tile ----------
 
 const tileLight = new Float32Array(MAP * MAP);
@@ -88,8 +112,8 @@ let tileLightFor = -1;
 function updateTileLight() {
   tileLightFor = world.lightChanges;
   tileLight.fill(0);
-  for (const fire of fires()) {
-    const radius = LIGHT_RADIUS_TILES * fireStrength(fire.fuel);
+  for (const fire of lightSources()) {
+    const radius = fire.radius;
     if (radius === 0) continue;
     const reach = Math.min(MAX_REACH, Math.ceil(Math.sqrt(CUTOFF) * radius));
     const { tiles, tileSize } = sightFrom(fire);
@@ -140,8 +164,6 @@ export function fieldLight(i, j) {
 // The margin covers tall walls at the back, which stand on screen above tiles outside the map.
 export const SAMPLES = 4, MARGIN = 12, GRID = (MAP + 2 * MARGIN) * SAMPLES;
 export const frameLight = new Float32Array(GRID * GRID);
-// The flames burn a little above the ground, so their light centres slightly behind the fire's tile
-const FLAME_LIFT = 1 / 3;
 
 // Only the samples within `region` ({ u0, u1, v0, v1 }, inclusive) are worked out: the part of the cave on
 // screen, so the cost follows the window, not the size of the cave
@@ -149,11 +171,11 @@ export function updateFrameLight(now, steady, region) {
   const { u0: top, u1: bottom, v0: left, v1: right } = region;
   // Whole rows in one go: a fill per row costs more than the few samples it would leave alone
   frameLight.fill(0, top * GRID, (bottom + 1) * GRID);
-  for (const fire of fires()) {
+  for (const fire of lightSources()) {
     const flicker = steady ? 1 : 1 + 0.035 * Math.sin(now * 0.011 + fire.phase) + 0.025 * Math.sin(now * 0.027 + fire.phase * 2);
-    const radius = LIGHT_RADIUS_TILES * fireStrength(fire.fuel) * flicker, inverse = 1 / (radius * radius);
+    const radius = fire.radius * flicker, inverse = 1 / (radius * radius);
     if (radius === 0) continue;
-    const ci = fire.i + 0.5 - FLAME_LIFT, cj = fire.j + 0.5 - FLAME_LIFT;
+    const ci = fire.centreI, cj = fire.centreJ;
     const reach = Math.sqrt(CUTOFF) * radius;
     const sight = sightFrom(fire);
     const u0 = Math.max(top, sight.u0, Math.ceil((ci - reach + MARGIN) * SAMPLES)), u1 = Math.min(bottom, sight.u0 + sight.sampleSize - 1, Math.floor((ci + reach + MARGIN) * SAMPLES));

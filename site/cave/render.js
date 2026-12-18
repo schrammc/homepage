@@ -329,6 +329,10 @@ export function render(now, overlay, between, drawOver) {
       const i = person.fromI + (person.i - person.fromI) * between, j = person.fromJ + (person.j - person.fromJ) * between;
       return { depth: depthOf(Math.floor(i), Math.floor(j)) + 0.5, draw: () => drawPerson(person, i, j, now) };
     }),
+    ...world.parties.map(party => {
+      const i = party.fromI + (party.i - party.fromI) * between, j = party.fromJ + (party.j - party.fromJ) * between;
+      return { depth: depthOf(Math.floor(i), Math.floor(j)) + 0.5, draw: () => drawParty(party, i, j, now) };
+    }),
     ...(world.lurkers ?? []).map(lurker => {
       const i = lurker.fromI + (lurker.i - lurker.fromI) * between, j = lurker.fromJ + (lurker.j - lurker.fromJ) * between;
       return { depth: depthOf(Math.floor(i), Math.floor(j)) + 0.5, draw: () => drawLurker(lurker, i, j, now) };
@@ -353,6 +357,7 @@ export function render(now, overlay, between, drawOver) {
     tintFootprint(corners, markerRangeColor);
     for (let k = 0; k < 4; k++) line(corners[k], corners[(k + 1) % 4], markerRangeColor, 0.9);
   }
+  if (overlay?.party) drawPartyMarks(overlay.party, between);
   if (overlay?.fuel) drawFuelBar(overlay.fuel);
   if (overlay?.stock) drawStockBar(overlay.stock);
 
@@ -564,4 +569,85 @@ function drawPerson(person, i, j, now) {
   if (person.carrying) {
     for (const [dx, dy, color] of person.load === 'potatoes' ? sack : bundle) draw(sx + dx, sy + dy + working, shadeByLight(color));
   }
+}
+
+// ---------- Exploration parties ----------
+
+// A donkey with packs on its back, 10 x 8, facing right; the walk swaps its legs
+const donkeyRows = ['........e.', '..ppp..ee.', '.pPPPp.hhh', 'tbbbbbbhhm', '.bbbbbbb..', '.bbbbbb...'];
+const donkeyLegs = [['.l.l..l.l.', '.l.l..l.l.'], ['..l.l..l.l', '.l...l.l..']];
+// A light gray donkey with a dark outline: the lantern turns the floor and anything mid-toned the same warm brown,
+// so only a light body edged in dark reads against it
+const donkeyColors = { b: rgb('#9a938c'), h: rgb('#9a938c'), m: rgb('#d8d2ca'), e: rgb('#2c2826'), t: rgb('#2c2826'), l: rgb('#2c2826'), p: rgb('#4a2e16'), P: rgb('#d8aa66') };
+const donkeyOutline = rgb('#1c1a1a');
+const poleColor = rgb('#6b4428');
+
+// Where a point `dx`, `dy` pixels off on screen lies in the cave, for placing the party's people around its donkey
+const offsetOnScreen = (dx, dy) => [(dx / HALF_W + dy / HALF_H) / 2, (dy / HALF_H - dx / HALF_W) / 2];
+
+// The party at (i, j): one person behind the donkey on its far side, the donkey, one behind it, and one in front
+// carrying the lantern on a pole, which glows while it burns
+function drawParty(party, i, j, now) {
+  const [x, y] = iso(i, j);
+  const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y), facing = party.facing;
+  if (sx < -20 || sy < -20 || sx > VIEW_W + 20 || sy > VIEW_H + 20) return;
+  const walking = party.path.length > 0 && !reducedMotion;
+  const person = index => ({ ...party.people[index], path: party.path, task: null, carrying: false });
+  const at = (dx, dy) => { const [di, dj] = offsetOnScreen(dx * facing, dy); return [i + di, j + dj]; };
+  drawPerson(person(1), ...at(-1, -3), now);
+  // The donkey, its pixels marked for the ghosts like a person's
+  const shade = shadedByLight(lightAt(i - 0.5, j - 0.5));
+  const depth = depthOf(Math.floor(i), Math.floor(j)) + 1;
+  const rows = [...donkeyRows, ...donkeyLegs[walking ? Math.floor(now / 200) % 2 : 0]];
+  for (let dx = -4; dx <= 3; dx++) put(sx + dx, sy, [0, 0, 0], 0.35, depth);
+  const filled = (r, c) => rows[r]?.[c] !== undefined && rows[r][c] !== '.';
+  const draw = (px, py, color) => {
+    if (px < 0 || py < 0 || px >= VIEW_W || py >= VIEW_H) return;
+    ghost[py * VIEW_W + px] = put(px, py, color, 1, depth) ? SHOWN : HIDDEN;
+  };
+  for (let r = -1; r <= rows.length - 3; r++) for (let c = -1; c <= 10; c++) {
+    // The outline: above and beside the body, not under it, where the legs are
+    if (filled(r, c) || !(filled(r + 1, c) || filled(r, c - 1) || filled(r, c + 1))) continue;
+    draw(sx + (c - 5) * facing, sy - rows.length + r, donkeyOutline);
+  }
+  rows.forEach((row, r) => {
+    for (let c = 0; c < row.length; c++) if (row[c] !== '.') draw(sx + (c - 5) * facing, sy - rows.length + r, shade(donkeyColors[row[c]]));
+  });
+  drawPerson(person(2), ...at(-9, 1), now);
+  // The leader, with the lantern held up on a pole in front
+  const [leaderI, leaderJ] = at(7, 1);
+  drawPerson(person(0), leaderI, leaderJ, now);
+  const [lx, ly] = iso(leaderI, leaderJ);
+  const poleX = Math.round(lx - camera.x) + 2 * facing, poleY = Math.round(ly - camera.y);
+  const leaderDepth = depthOf(Math.floor(leaderI), Math.floor(leaderJ)) + 1;
+  for (let dy = 3; dy <= 11; dy++) put(poleX, poleY - dy, shade(poleColor), 1, leaderDepth);
+  const top = poleY - 15, burning = party.light > 0;
+  if (burning) {
+    const flicker = reducedMotion ? 0 : Math.sin(now * 0.005 + party.phase) * 0.06;
+    glow(poleX, top + 2, fireGlow, 9, 0.35 + 0.3 * fireStrength(party.light) + flicker, leaderDepth);
+  }
+  put(poleX, top, shade(lanternFrame), 1, leaderDepth);
+  for (let dy = 1; dy <= 2; dy++) {
+    put(poleX - 1, top + dy, shade(lanternFrame), 1, leaderDepth);
+    put(poleX, top + dy, burning ? (dy === 1 ? lanternCore : lanternLit) : shade(lanternDark), 1, leaderDepth);
+    put(poleX + 1, top + dy, shade(lanternFrame), 1, leaderDepth);
+  }
+  put(poleX - 1, top + 3, shade(lanternFrame), 1, leaderDepth); put(poleX + 1, top + 3, shade(lanternFrame), 1, leaderDepth);
+}
+
+// Over a hovered or chosen party: a bar for the lantern's light, coloured like a fire's fuel; for the chosen one also
+// its tile and where it is going, outlined
+function drawPartyMarks({ party, chosen }, between) {
+  const i = party.fromI + (party.i - party.fromI) * between, j = party.fromJ + (party.j - party.fromJ) * between;
+  const [x, y] = iso(i, j);
+  const light = party.light;
+  drawBar(Math.round(x - camera.x), Math.round(y - camera.y) - 30, light, light > 0.5 ? validColor : light > 0.2 ? barAmber : invalidColor);
+  if (!chosen) return;
+  const outline = (ti, tj, alpha) => {
+    const corners = [iso(ti, tj), iso(ti + 1, tj), iso(ti + 1, tj + 1), iso(ti, tj + 1)];
+    for (let k = 0; k < 4; k++) line(corners[k], corners[(k + 1) % 4], validColor, alpha);
+  };
+  outline(Math.floor(i), Math.floor(j), 0.6);
+  const goal = party.path[party.path.length - 1];
+  if (goal) outline(Math.floor(goal.i), Math.floor(goal.j), 0.5);
 }
