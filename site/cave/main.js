@@ -7,9 +7,10 @@
 // people.js and their range in range.js; the static layer is drawn in static.js and each
 // frame in render.js, the sound made in sound.js. It opens on the menu (title.js), which Escape brings back.
 
-import { world, PILE_HOLDS, COSTS, FOOD_COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newTent, newPost, newMine, newForge, newBrazier, besideVein, goodsIn, TOOL_COSTS, MINE_SIZE, FORGE_SIZE, MINE_HOLDS, FORGE_HOLDS_IRON, FORGE_MAKES, IRON_PER_PIECE, stock, food, pay, fieldOnSoil, walkable, toClear, redrawObject } from './world.js?v=ASSET_VERSION';
+import { world, PILE_HOLDS, COSTS, FOOD_COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newTent, newPost, newMine, newForge, newBrazier, besideVein, goodsIn, TOOL_COSTS, MINE_SIZE, FORGE_SIZE, MINE_HOLDS, FORGE_HOLDS_IRON, FORGE_MAKES, IRON_PER_PIECE, stock, food, pay, fieldOnSoil, walkable, toClear, redrawObject, bedsOf, BEDS_PER_TENT } from './world.js?v=ASSET_VERSION';
 import { lit, litToBuild, inPlaceLight, nearLight, fieldLight, GRASS_GROWS_ABOVE, FIRE_BEYOND_LIGHT } from './light.js?v=ASSET_VERSION';
-import { STEP, step, foundCamp, STARVES_AFTER } from './simulation.js?v=ASSET_VERSION';
+import { STEP, step, foundCamp, FIRST_LEAVES_AFTER, EATS_EVERY, residentsIn } from './simulation.js?v=ASSET_VERSION';
+import { rehome, takeResidents, FOOD_PER_HEAD } from './newcomers.js?v=ASSET_VERSION';
 import { MINE_CREW, FORGE_CREW, crewOf } from './people.js?v=ASSET_VERSION';
 import { newParty, sendParty, partyAt, PARTY_LIGHT_SECONDS, PARTY_REFILLS } from './parties.js?v=ASSET_VERSION';
 import { newCaravan, caravanAt, caravansOf, postOf, plan, suggestName, CARAVANS_PER_POST, CARAVAN_COSTS, GOODS, STACK, KEEPS, NAME_LONGEST, HEALS_SECONDS } from './caravans.js?v=ASSET_VERSION';
@@ -45,7 +46,7 @@ const CHOSEN_HINT = 'Click where the party should go. Enter founds a camp where 
 // What each tool builds
 const BUILD = {
   fire: newFire, pile: newPile, field: newField, post: newPost, mine: newMine, forge: newForge, brazier: newBrazier,
-  tent: () => newTent(Math.floor(Math.random() * 4), world.time + 2500),
+  tent: () => newTent(Math.floor(Math.random() * 4), world.time + 2500),  // empty: newcomers come to it from the dark
 };
 
 // What a click on the hovered tile would affect: a tent is centred on the cursor along its length,
@@ -89,8 +90,10 @@ const tooClose = (target, owner) => lightsUp(target.type) && tooCloseToAnother(t
 // Everything is built in the light, but a fire or brazier may stand up to half a fire's radius beyond it
 const litEnough = target => lightsUp(target.type) ? nearLight(target.i, target.j) : litToBuild(target);
 
-// Whether a settlement has what a build costs, in stalks, potatoes and tools
-const affords = (owner, name) => stock(owner) >= COSTS[name] && food(owner) >= (FOOD_COSTS[name] ?? 0) && goodsIn(owner, 'tools') >= (TOOL_COSTS[name] ?? 0);
+// Whether a settlement has what a build costs, in stalks, potatoes and tools, and for a party three of its people
+const PARTY_PEOPLE = 3;
+const affords = (owner, name) => stock(owner) >= COSTS[name] && food(owner) >= (FOOD_COSTS[name] ?? 0) && goodsIn(owner, 'tools') >= (TOOL_COSTS[name] ?? 0)
+  && (name !== 'party' || bedsOf(owner).settled >= PARTY_PEOPLE);
 
 function canPlace(target) {
   if (tool === 'inspect') return false;
@@ -104,7 +107,7 @@ function canPlace(target) {
   return type === 'tent' ? lit(target) : true;
 }
 
-const NAMES = { fire: 'A fire', tent: 'A tent', pile: 'A stockpile', field: 'A field', party: 'An exploration party', post: 'A trading post', mine: 'A mine', forge: 'A forge', brazier: 'An iron brazier' };
+const NAMES = { fire: 'A fire', tent: 'A campground', pile: 'A stockpile', field: 'A field', party: 'An exploration party', post: 'A trading post', mine: 'A mine', forge: 'A forge', brazier: 'An iron brazier' };
 const costOf = name => `${NAMES[name]} costs ${COSTS[name] || 'nothing'}${COSTS[name] ? ' stalks' : ''}${FOOD_COSTS[name] ? ` and ${FOOD_COSTS[name]} potatoes` : ''}${TOOL_COSTS[name] ? ` and ${TOOL_COSTS[name]} tools` : ''}`;
 
 // Why a build can't go here, for the hint
@@ -114,6 +117,7 @@ function whyNot(target) {
   if (owner === null) return 'Out of reach. You can only build in a settlement\'s light, the lit ground its people can walk to from its fires.';
   if (stock(owner) < COSTS[type]) return `Not enough stalks. ${costOf(type)}, and this settlement's stockpiles hold ${stock(owner)}.`;
   if (goodsIn(owner, 'tools') < (TOOL_COSTS[type] ?? 0)) return `Not enough tools. ${costOf(type)}, and this settlement's stockpiles hold ${goodsIn(owner, 'tools')}. A forge makes them.`;
+  if (type === 'party' && bedsOf(owner).settled < PARTY_PEOPLE) return `Not enough people. ${PARTY_PEOPLE} of the camp's people set out with a party, and Camp ${owner} has ${bedsOf(owner).settled}.`;
   if (!affords(owner, type)) return `Not enough potatoes. ${costOf(type)}, and this settlement's stockpiles hold ${food(owner)}.`;
   const room = target.length * target.depth === 1 ? 'a tile' : `${target.length} × ${target.depth} tiles`;
   if (!roomFor(target, type === 'forge')) return `Not enough room here. This needs ${room} of open floor.`;
@@ -128,8 +132,9 @@ function whyNot(target) {
 // What the hint line says once something is built
 const BUILT = {
   fire: 'A new fire. It burns four minutes unless workers feed it, and pushes the light outward.',
+  tent: 'A campground: three tents, a bed in each. Newcomers come to it from the dark while the camp has food to spare.',
   field: 'Workers plant a field once it is lit well enough to grow, and bring the potatoes to a stockpile for potatoes.',
-  pile: 'A stockpile for stalks. Choose in its menu what it stores: stalks for building and the fires, or potatoes, which the tents eat.',
+  pile: 'A stockpile for stalks. Choose in its menu what it stores: stalks for building and the fires, or potatoes, which the people eat.',
   post: 'A trading post, with a caravan. Click the post to give the caravan a route.',
   mine: `A mine. It digs only while a crew of ${MINE_CREW} works there; others carry what it digs to a stockpile for it.`,
   brazier: `An iron brazier, full of coal. It lights two tiles further than a fire and burns half an hour on a full load; workers feed it coal from a stockpile for coal. One coal mine keeps three burning.`,
@@ -149,7 +154,7 @@ function useTool(tile) {
     const owner = ownerOf(target);
     pay(COSTS.party, target.i, target.j, owner);
     pay(FOOD_COSTS.party, target.i, target.j, owner, 'potatoes');
-    chosenParty = newParty(target.i, target.j);
+    chosenParty = newParty(target.i, target.j, takeResidents(owner, PARTY_PEOPLE));
     world.parties.push(chosenParty);
     world.lightChanges++;
     playBuild(tool, middleI, middleJ);
@@ -157,7 +162,12 @@ function useTool(tile) {
     hint = `An exploration party sets out from Camp ${owner}. ${CHOSEN_HINT}`;
     return;
   }
-  if (tool === 'remove') { world.objects.delete(target.anchor); playRemove(middleI, middleJ); }
+  if (tool === 'remove') {
+    // A campground's people move into other free beds of the camp, or leave
+    if (world.objects.get(target.anchor).type === 'tent') rehome(target.anchor);
+    world.objects.delete(target.anchor);
+    playRemove(middleI, middleJ);
+  }
   else {
     const owner = ownerOf(target), type = target.type;
     const middle = [target.i + (target.length - 1) / 2, target.j + (target.depth - 1) / 2];
@@ -210,12 +220,12 @@ function found() {
   if (!failed) {
     shownSettlement = null;
     chosenParty = null;
-    hint = 'A new camp: a fire, a tent, a stockpile with the 14 stalks the party carried and another with its 10 potatoes. Its people need a field on soil before the food runs out.';
+    hint = 'A new camp: a fire, a campground where the party\'s three people live, a stockpile with the 14 stalks they carried and another with their 10 potatoes. They need a field on soil before the food runs out; with food to spare and free beds, more people come in from the dark.';
     return;
   }
   hint = {
     dark: 'The party\'s lantern is out. It can\'t found a camp in the dark.',
-    room: 'No room for a camp here: a fire, a tent and two stockpiles need open ground around the party.',
+    room: 'No room for a camp here: a fire, a campground and two stockpiles need open ground around the party.',
     near: `Too close to Camp ${failed.settlement}. Settlements stay apart: take the party at least ${APART} tiles away from its light.`,
   }[failed.why];
 }
@@ -451,8 +461,8 @@ function overlay() {
   if (object.type === 'forge') shown.stock = { i, j, share: object.progress, kind: 'progress', above: 30 };
   if (object.type === 'field' && object.planted) shown.stock = { i, j, share: object.growth, kind: 'crop', above: 12 };
   // A hungry tent: a red bar for the time it has left before its people leave
-  if (object.type === 'tent' && object.hungrySince !== null && !object.abandoned) {
-    shown.stock = { i: i + 0.5, j, share: 1 - (world.time - object.hungrySince) / STARVES_AFTER, kind: 'hunger', above: 34 };
+  if (object.type === 'tent' && object.hungrySince !== null) {
+    shown.stock = { i: i + 0.5, j, share: Math.max(0, 1 - (world.time - object.hungrySince) / FIRST_LEAVES_AFTER), kind: 'hunger', above: 26 };
   }
   // Gnawed by lurkers: how far, after whatever else it says
   shown.text = describe(object, i, j) + (object.gnawed ? ` Gnawed by lurkers: ${Math.round(object.gnawed * 100)} %, it falls at 100.` : '');
@@ -479,9 +489,22 @@ function describe(object, i, j) {
     const count = caravansOf(keyOf(i, j)).length;
     return `${object.name}, the trading post of Camp ${object.settlement}, with ${count === 1 ? 'one caravan' : `${count} caravans`}. Click it for its menu.`;
   }
-  if (object.abandoned) return 'An abandoned tent. Its people went hungry for too long and left.';
-  if (object.hungrySince !== null) return `A hungry tent: no potatoes in a stockpile in its camp's light. Its people leave in ${minutes(STARVES_AFTER - (world.time - object.hungrySince))}.`;
-  return `A tent. Its people eat again in ${minutes(object.nextMeal - world.time)}, from a stockpile in its camp's light.`;
+  return describeCampground(object);
+}
+
+// A campground: who lives there, who is on the way, and how they eat
+function describeCampground(tent) {
+  const residents = residentsIn(tent), arriving = tent.beds.filter(resident => resident?.arriving).length, free = BEDS_PER_TENT - residents - arriving;
+  const people = residents === 0 ? 'nobody lives here yet' : residents === 1 ? 'one person lives here' : `${residents} people live here`;
+  const coming = arriving ? `, ${arriving === 1 ? 'one more is' : `${arriving} more are`} on the way in` : '';
+  const beds = free ? `${free === 1 ? 'one tent is' : `${free} tents are`} free` : 'every tent is taken';
+  const camp = tent.settlement, { settled, arriving: all } = bedsOf(camp), needed = FOOD_PER_HEAD * (settled + all + 1);
+  const why = !free ? '' : food(camp) < needed ? ` Newcomers come from the dark once Camp ${camp}'s stockpiles hold ${needed} potatoes.` : ' Newcomers come from the dark while there is food to spare.';
+  if (tent.hungrySince !== null) {
+    return `A hungry campground: ${people}, with no potatoes in a stockpile in its camp's light. ${residents === 1 ? 'They leave' : 'One leaves'} in ${minutes(FIRST_LEAVES_AFTER - (world.time - tent.hungrySince))}.`;
+  }
+  const eats = residents ? ` They eat a potato every ${minutes(EATS_EVERY / residents)}, the next in ${minutes(tent.nextMeal - world.time)}.` : '';
+  return `A campground of three tents, one bed each: ${people}${coming}; ${beds}.${eats}${why}`;
 }
 
 const randomSeed = () => Math.floor(Math.random() * 2 ** 31);
@@ -584,6 +607,7 @@ function selectTool(name) {
   if (name === 'post') hint = `${costOf(name)}, one to a settlement. Its caravans carry goods to other trading posts and back, on routes you give them.`;
   if (name === 'brazier') hint = `${costOf(name)}, taken from the stockpiles. It burns coal, lights two tiles further than a fire and burns half an hour when full; one coal mine keeps three going. It can stand up to ${FIRE_BEYOND_LIGHT} tiles beyond a settlement's light.`;
   if (name === 'iron') hint = `A mine (${COSTS.mine} stalks) stands right beside a vein of iron ore (rust-flecked rock) or a seam of coal (black rock) and digs it; a forge (${COSTS.forge} stalks) over a magma vent. A mine needs a crew of ${MINE_CREW}, a forge ${FORGE_CREW}.`;
+  if (name === 'tent') hint = `${costOf(name)}: three small tents, a bed in each. People come in from the dark to free beds while the camp has potatoes to spare, ${FOOD_PER_HEAD} for each of its people, and leave when the food runs out.`;
   if (name === 'pile') hint = `Free. Holds up to ${PILE_HOLDS} of one kind of goods, stalks or potatoes; its menu opens once it stands, to choose which.`;
 }
 
@@ -618,7 +642,7 @@ function followParties() {
   if (chosenParty && !world.parties.includes(chosenParty)) chosenParty = null;
   if (world.tally.partiesLost === partiesLost) return;
   partiesLost = world.tally.partiesLost;
-  const anyTent = [...world.objects.values()].some(object => object.type === 'tent' && !object.abandoned);
+  const anyTent = [...world.objects.values()].some(object => object.type === 'tent');
   hint = world.parties.length || anyTent ? 'The lurkers took an exploration party in the dark.'
     : 'The lurkers took the exploration party in the dark, and nothing is left. Escape and New game for another cave.';
 }
@@ -626,10 +650,14 @@ function followParties() {
 // A caravan struck or brought down by lurkers since the last frame, from the simulation's notes, which the sound
 // takes after the frame is drawn
 function followCaravans() {
-  for (const { type, post, taken } of world.fallen) {
+  for (const { type, post, taken, settlement, leaving, why } of world.fallen) {
     const name = postName(post) ?? 'a trading post';
     if (type === 'struck') hint = `Lurkers struck the caravan of ${name}${taken ? ` and took ${taken} of its goods` : ''}. It heals in a camp's light.`;
     if (type === 'caravan') hint = `Lurkers brought down the caravan of ${name} in the dark, with all it carried.`;
+    // People coming and going
+    if (type === 'came') hint = `Someone came in from the dark to live in Camp ${settlement}.`;
+    if (type === 'left') hint = `Someone left Camp ${settlement} for the dark: ${why === 'hungry' ? 'there was no food' : 'their tent is gone, and no other bed was free'}.`;
+    if (type === 'newcomer') hint = leaving ? `Lurkers took someone who was leaving Camp ${settlement}.` : `Lurkers took someone on the way to Camp ${settlement}.`;
   }
 }
 
@@ -637,7 +665,7 @@ const drawGame = (pixels, width, height) => {
   followParties();
   followCaravans();
   const settlement = settlementShown();
-  drawHud(pixels, width, height, { tool, stock: stock(settlement), food: food(settlement), settlement, costs: { ...COSTS, iron: COSTS.mine }, foodCosts: FOOD_COSTS, tools: goodsIn(settlement, 'tools'), toolCosts: TOOL_COSTS, hint: inspected ?? hint, fast, hovered: dragging ? null : hudHover });
+  drawHud(pixels, width, height, { tool, people: settlement === null ? null : bedsOf(settlement), stock: stock(settlement), food: food(settlement), settlement, costs: { ...COSTS, iron: COSTS.mine }, foodCosts: FOOD_COSTS, tools: goodsIn(settlement, 'tools'), toolCosts: TOOL_COSTS, hint: inspected ?? hint, fast, hovered: dragging ? null : hudHover });
   if (objectMenu !== null && !['post', 'pile', 'forge'].includes(world.objects.get(objectMenu)?.type)) objectMenu = null;
   if (objectMenu !== null) drawObjectMenu(pixels, width, height, menuModel(objectMenu), hudHover);
   if (naming) drawNameBox(pixels, width, height, { ...naming, now: performance.now() });

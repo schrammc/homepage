@@ -2,12 +2,12 @@
 // map, then the glowing things (flames, embers, fungus, eyes), crops and people are added on top, then what the
 // cursor shows. Also the camera and the view's size.
 
-import { world, MAP, PILE_SIZE, TENT_LENGTH, TENT_DEPTH, hash, keyOf, tileOf, fires } from './world.js?v=ASSET_VERSION';
+import { world, MAP, PILE_SIZE, TENT_LENGTH, TENT_DEPTH, CAMP_TENTS, hash, keyOf, tileOf, fires } from './world.js?v=ASSET_VERSION';
 import { WORKING, FORGE_CREW, canWork } from './people.js?v=ASSET_VERSION';
 import { standing } from './lurkers.js?v=ASSET_VERSION';
 import { updateExplored } from './explored.js?v=ASSET_VERSION';
 import { lightAt, LIGHT_TO_WORK_IN, updateFrameLight, frameLight, fireStrength, SAMPLES, MARGIN, GRID } from './light.js?v=ASSET_VERSION';
-import { ventPixels, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, FORGE_MOUTH, BRAZIER_BOWL } from './static.js?v=ASSET_VERSION';
+import { ventPixels, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, FORGE_MOUTH, BRAZIER_BOWL, CAMP_RIDGE, campTentPoint } from './static.js?v=ASSET_VERSION';
 
 // The picture's size in game pixels: as much as fills the window at PIXEL_SIZE (set in fitToWindow)
 export let VIEW_W = 480, VIEW_H = 270;
@@ -330,12 +330,16 @@ export function render(now, overlay, between, drawOver) {
     }),
     ...[...world.objects].filter(([, object]) => object.type === 'tent').map(([key, tent]) => {
       const [i, j] = tileOf(key);
-      return { depth: depthOf(i + TENT_LENGTH - 1, j + TENT_DEPTH - 1), draw: () => drawCandle(i, j, tent, now) };
+      return { depth: depthOf(i + TENT_LENGTH - 1, j + TENT_DEPTH - 1), draw: () => drawCandles(i, j, tent, now) };
     }),
     ...world.people.map(person => {
       // People move in steps; drawing them part of the way along keeps their walk smooth
       const i = person.fromI + (person.i - person.fromI) * between, j = person.fromJ + (person.j - person.fromJ) * between;
       return { depth: depthOf(Math.floor(i), Math.floor(j)) + 0.5, draw: () => drawPerson(person, i, j, now) };
+    }),
+    ...world.newcomers.map(walker => {
+      const i = walker.fromI + (walker.i - walker.fromI) * between, j = walker.fromJ + (walker.j - walker.fromJ) * between;
+      return { depth: depthOf(Math.floor(i), Math.floor(j)) + 0.5, draw: () => drawNewcomer(walker, i, j, now) };
     }),
     ...world.parties.map(party => {
       const i = party.fromI + (party.i - party.fromI) * between, j = party.fromJ + (party.j - party.fromJ) * between;
@@ -496,35 +500,43 @@ function drawFlames(fire, now) {
   }
 }
 
-// A candle inside each tent, seen through its door: only for the eye, it lights nothing the rules see. In the dark
-// (or once the tent is abandoned) it burns down over a minute, gutters red and goes out; back in the light it is lit
-// again within a few seconds. Kept per tent and moved on with cave time, so it waits while the game is paused.
+// A candle in each small tent of a campground where someone lives, seen through its door: only for the eye, it lights
+// nothing the rules see. In the dark, or once its bed is empty, it burns down over a minute, gutters red and goes out;
+// back in the light, or with someone moved in, it is lit again within a few seconds. Kept per tent and moved on with
+// cave time, so it waits while the game is paused.
 const CANDLE_GOES_OUT_SECONDS = 60, CANDLE_LIGHTS_SECONDS = 3;
 const candleWarm = rgb('#ffa847'), candleCore = rgb('#ffe7a3'), candleEmber = rgb('#a8401c');
 const candles = new WeakMap();
-function candleLevel(i, j, tent) {
-  const burning = !tent.abandoned && lightAt(i + TENT_LENGTH / 2, j + TENT_DEPTH / 2) >= LIGHT_TO_WORK_IN;
-  let candle = candles.get(tent);
-  if (!candle) { candle = { level: burning ? 1 : 0, at: world.time }; candles.set(tent, candle); }
-  const seconds = Math.max(0, world.time - candle.at) / 1000;
-  candle.at = world.time;
-  candle.level = burning ? Math.min(1, candle.level + seconds / CANDLE_LIGHTS_SECONDS) : Math.max(0, candle.level - seconds / CANDLE_GOES_OUT_SECONDS);
-  return candle.level;
+function candleLevels(i, j, tent) {
+  const lightHere = lightAt(i + TENT_LENGTH / 2, j + TENT_DEPTH / 2) >= LIGHT_TO_WORK_IN;
+  let levels = candles.get(tent);
+  if (!levels) { levels = { at: world.time, of: tent.beds.map(resident => (resident && !resident.arriving && lightHere ? 1 : 0)) }; candles.set(tent, levels); }
+  const seconds = Math.max(0, world.time - levels.at) / 1000;
+  levels.at = world.time;
+  levels.of = levels.of.map((level, bed) => {
+    const burning = lightHere && tent.beds[bed] && !tent.beds[bed].arriving;
+    return burning ? Math.min(1, level + seconds / CANDLE_LIGHTS_SECONDS) : Math.max(0, level - seconds / CANDLE_GOES_OUT_SECONDS);
+  });
+  return levels.of;
 }
 
-function drawCandle(i, j, tent, now) {
-  const level = candleLevel(i, j, tent);
-  if (level <= 0) return;
-  // The door as drawTent in static.js shapes it: a triangle in the tent's end
-  const ti = i + 0.15, tj = j + 0.2, length = TENT_LENGTH - 0.3, depth = TENT_DEPTH - 0.4, middle = tj + depth / 2;
-  const corners = [iso(ti + length, tj + depth * 0.3), iso(ti + length, middle, 24 * 0.62), iso(ti + length, tj + depth * 0.7)]
+function drawCandles(i, j, tent, now) {
+  const layer = depthOf(i + TENT_LENGTH - 1, j + TENT_DEPTH - 1);
+  candleLevels(i, j, tent).forEach((level, bed) => {
+    if (level > 0) drawCandle({ ...CAMP_TENTS[bed], ci: i + CAMP_TENTS[bed].i, cj: j + CAMP_TENTS[bed].j }, level, layer, now, bed);
+  });
+}
+
+function drawCandle(tent, level, layer, now, bed) {
+  // The door as drawCampground in static.js shapes it: a triangle at the end of the ridge
+  const length = tent.alongJ ? tent.depth : tent.length, width = tent.alongJ ? tent.length : tent.depth;
+  const corners = [campTentPoint(tent, length, width * 0.28), campTentPoint(tent, length, width / 2, CAMP_RIDGE * 0.62), campTentPoint(tent, length, width * 0.72)]
     .map(([x, y]) => [x - camera.x, y - camera.y]);
   const xs = corners.map(([x]) => x), ys = corners.map(([, y]) => y);
   const left = Math.floor(Math.min(...xs)), right = Math.ceil(Math.max(...xs)), top = Math.floor(Math.min(...ys)), bottom = Math.ceil(Math.max(...ys));
   if (right < 0 || left > VIEW_W || bottom < 0 || top > VIEW_H) return;
-  const layer = depthOf(i + TENT_LENGTH - 1, j + TENT_DEPTH - 1);
   // A small flicker, and the colour cooling to a red ember as it burns down
-  const flicker = reducedMotion ? 1 : 0.85 + 0.15 * Math.sin(now * 0.011 + i * 3.1 + j) * Math.sin(now * 0.0047 + j);
+  const flicker = reducedMotion ? 1 : 0.85 + 0.15 * Math.sin(now * 0.011 + tent.ci * 3.1 + tent.cj + bed) * Math.sin(now * 0.0047 + tent.cj + bed * 2);
   const strength = Math.min(1, level * 1.6) * flicker, color = level < 0.35 ? candleEmber : candleWarm;
   const side = ([ax, ay], [bx, by], x, y) => (bx - ax) * (y - ay) - (by - ay) * (x - ax);
   const [a, b, c] = corners, turn = Math.sign(side(a, b, ...c));
@@ -539,7 +551,7 @@ function drawCandle(i, j, tent, now) {
   // The flame itself, a speck at the foot of the door, and a faint warmth on the ground before it
   const fx = Math.round((a[0] + c[0]) / 2), fy = Math.round((a[1] + c[1]) / 2) - 1;
   if (level >= 0.35) { put(fx, fy, candleCore, strength, layer); put(fx, fy - 1, candleWarm, strength * 0.8, layer); }
-  glow(fx + 2, fy + 2, candleWarm, 5, 0.25 * strength, layer);
+  glow(fx + (tent.alongJ ? -2 : 2), fy + 2, candleWarm, 4, 0.22 * strength, layer);
 }
 
 // A lurker: a low, black, four-legged shape, 8 x 5, facing the way it goes. In the dark only its eyes show,
@@ -609,6 +621,19 @@ function drawPerson(person, i, j, now) {
   if (person.carrying) {
     for (const [dx, dy, color] of person.load === 'potatoes' ? sack : bundle) draw(sx + dx, sy + dy + working, shadeByLight(color));
   }
+}
+
+// Someone walking in from the dark or out into it, a small lantern held out at their side
+function drawNewcomer(walker, i, j, now) {
+  drawPerson({ ...walker, task: null, carrying: 0 }, i, j, now);
+  const [x, y] = iso(i, j);
+  const lx = Math.round(x - camera.x) + 2, ly = Math.round(y - camera.y) - 5;
+  if (lx < -10 || ly < -10 || lx > VIEW_W + 10 || ly > VIEW_H + 10) return;
+  const depth = depthOf(Math.floor(i), Math.floor(j)) + 1;
+  const flicker = reducedMotion ? 0 : Math.sin(now * 0.006 + walker.phase) * 0.06;
+  glow(lx, ly + 1, fireGlow, 6, 0.4 + flicker, depth);
+  put(lx, ly - 1, lanternFrame, 1, depth);
+  put(lx, ly, lanternCore, 1, depth); put(lx, ly + 1, lanternLit, 1, depth);
 }
 
 // ---------- Exploration parties ----------

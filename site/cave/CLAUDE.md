@@ -10,7 +10,9 @@ This file and `tools/` are excluded from the deploy.
 - `light.js` – the light field, for the rules (`lightAt`, whether a tent's spot is lit, the thresholds for work and
   growth) and for the picture.
 - `simulation.js` – what happens on its own: fires burning, grass, mushrooms, crops, eating; the starting base.
-- `people.js` – the people: coming out of tents and going home, and the worker's priority list.
+- `people.js` – the people: residents coming out of their tents and going home, and the worker's priority list.
+- `newcomers.js` – people coming in from the dark to free beds, and leaving again: arrivals, departures, moving
+  house when a campground goes.
 - `range.js` – a settlement's range: the lit ground its people can walk to from its fires.
 - `explored.js` – what the player has seen of the cave: the fog over the unknown.
 - `parties.js` – exploration parties: a donkey, three people and a lantern, walked through the dark to found a
@@ -55,7 +57,8 @@ Exceptions are made on purpose and named here; there will probably be others. **
 (December 2026) is steered by hand: the player walks it through the dark and says where it founds a new
 settlement. Settlements are meant to stay small and apart, and something has to carry a new one out into the dark.
 
-- **Infrastructure** is everything built or taken away: fires (light is what you build), tents, stockpiles, fields,
+- **Infrastructure** is everything built or taken away: fires (light is what you build), campgrounds (room for people,
+  not people), stockpiles, fields,
   trading posts, mines, forges, later guard posts. Building costs stalks and is only possible in the light. Removing a fire is a decision too.
 - **Roles:** people start as workers and harvest (stalks now, food later). The player can give them other roles
   (soldier, trader, …). Soldiers and traders don't get commands either: you assign them and build the frame they
@@ -77,11 +80,12 @@ settlement. Settlements are meant to stay small and apart, and something has to 
   light several beds, and a fire without a bed has to be fed from elsewhere. A fire that has gone out can be
   fed again from within a neighbouring fire's light, so a network of fires holds itself up and a lone outpost
   can die.
-- **Food:** every tent eats a potato a minute from a stockpile of potatoes within its
-  camp's range; potatoes grow on fields in the light.
+- **Food:** everyone eats a potato every three minutes from a stockpile of potatoes within their camp's range, so a
+  full campground eats one a minute; potatoes grow on fields in the light.
   A field gives 4 potatoes every two minutes or so (about 1.6 a minute with the walking), so one lit field feeds
-  one tent with some to spare. A tent without food for three minutes is abandoned for good. Light feeds the crops
-  as well as the people, so a fire that goes out now also starves the tents around it.
+  four or five people. Food is also what grows a camp: people come in from the dark to free beds while there is food
+  to spare, and leave when it runs out (see Residents and newcomers). Light feeds the crops as well as the people,
+  so a fire that goes out now also empties the tents around it.
 - **Pause and speed controls** fit a game that is mostly watched; the fixed simulation step makes them cheap.
   There are both now: the menu pauses (Escape), F doubles the speed.
 
@@ -89,8 +93,8 @@ settlement. Settlements are meant to stay small and apart, and something has to 
 
 1. ~~Fuel on fires~~ (done).
 2. ~~Pathfinding~~ (done).
-3. Permanent residents: each tent has up to three fixed people with their own look and a role (default: worker),
-   who go inside and come out again as the same person.
+3. ~~Permanent residents~~ (done, December 2026: a campground has three beds, each held by one person with their own
+   looks, who goes inside and comes out again as the same person; roles are still to come).
 4. ~~Worker jobs~~ (done, still with people who come and go; step 3 is still open).
 5. Tuning with a fast-forward check: the check exists (`balance`, see Checking changes); the tuning doesn't yet.
 6. Costs, to be adjusted (decided, not designed yet):
@@ -187,7 +191,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   tile's corner can show water and an inner corner earth; walking and building still follow the tiles, and grass
   and pebbles keep out of the water that shows. No measurable cost (a full static build 17.6 ms either way, on the cave of 56 × 56).
 - **Rendering:** terrain and objects are drawn once into a large static buffer (`Uint32Array`) by painter's
-  order, with a depth buffer for raised things. When an object comes, goes or changes its look (a stockpile's stock, an abandoned tent), only the rectangle it can draw into is redrawn (`world.redraw`, `redrawAreas`):
+  order, with a depth buffer for raised things. When an object comes, goes or changes its look (a stockpile's stock, a mine's lumps), only the rectangle it can draw into is redrawn (`world.redraw`, `redrawAreas`):
   cleared, then every tile that reaches into it drawn again back to front, clipped to it, so the result is the
   same as a full build (0.5–0.8 ms instead of about 250 ms for a full build, which only a new cave needs). Each frame copies the visible part, multiplies it by a light
   map quantised into dithered steps, then draws glowing things (fungus, eyes, flames, embers) and people on
@@ -240,7 +244,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   address, if there is one; New game after that a random cave. Until December 2026 New cave and the sound sat as
   two buttons at the top left of the HUD, and Escape went back to inspecting (now Q alone).
 - **HUD:** drawn into the canvas, in pixels twice the cave's (`UI`), so the whole tab is the game. Along the
-  bottom the stalk and food stock (two rows, a small icon and the number each) and a button for each thing to build, Fire (1), Tent (2), Pile (3, a stockpile,
+  bottom the stalk and food stock (two rows, a small icon and the number each) and a button for each thing to build, Fire (1), Tent (2, a campground), Pile (3, a stockpile,
   which has a menu of its own), Field (4), Remove (5), Party (6, an exploration party; the buttons were
   narrowed from 30 to 27 HUD pixels for it), Trade (7, a trading post, which has a menu of its own, see Trading posts; the stock went from side by side to two rows
   for it, so nine buttons fit a window 1400 pixels wide), Iron (8: a mine beside ore, or a forge over a vent, one
@@ -260,8 +264,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   out. A fire is the exception: it may stand up to half a fire's radius beyond that, 2.25 tiles from ground lit 0.2
   (`FIRE_BEYOND_LIGHT`, `nearLight`), so a new fire can stand about 8.5 tiles from the last one instead of 6.3 and
   pushes the light out further (on five starting bases, 40–50 more spots for a fire). That lit ground has to be a
-  settlement's range: a fire stands within 2.25 tiles of it. A tent covers 3 × 2 tiles and needs more light at its centre (0.45,
-  about 4.7 tiles from a fire). A stockpile covers 2 × 2; removing it loses what it holds.
+  settlement's range: a fire stands within 2.25 tiles of it. A campground (the Tent tool) covers 3 × 2 tiles and needs
+  more light at its centre (0.45, about 4.7 tiles from a fire). A stockpile covers 2 × 2; removing it loses what it holds.
 - **Settlements** (December 2026): every object belongs to one (`object.settlement`, a number), and settlements
   stay apart, so the player runs several small bases rather than one sprawl. Each has its own stock (its stockpiles), one range shared by all its tents (`range.js`: its light, see Range),
   and its tents eat only from its own stockpiles; its people feed only its own fires and use
@@ -270,27 +274,31 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   range nothing can be built ("Out of reach"), so a settlement grows by its light: by fires, which cost fuel for as
   long as they burn. They keep apart: a fire may not stand within 9 tiles of another settlement's lit ground
   (`APART`, `tooCloseToAnother`; a fire lights ground enough to work in about 6.4 tiles out, and the edges of two
-  add up), and neither may a party found a camp there. While a build tool is chosen, that settlement's range is outlined. A settlement whose tents are all
-  abandoned has no range. The HUD shows the stock of the settlement under the pointer, else the last one, and a
-  plaque top left names it ("Camp 1"). New settlements are founded (the starting base is settlement 1, numbered
+  add up), and neither may a party found a camp there. While a build tool is chosen, that settlement's range is outlined. A settlement
+  without a campground has no range (one whose people have all left keeps it, and may fill up again). The HUD shows the stock of the settlement under the pointer, else the last one, and a
+  plaque top left names it ("Camp 1") with its people and beds beside a small figure ("3/6": living there, beds in
+  all its campgrounds; red at none). New settlements are founded (the starting base is settlement 1, numbered
   by `newSettlementId`) by exploration parties; they never grow together, even where their ranges would touch.
-  Abandoning a tent counts as an object change, as the last one's going ends the range. On the stress colony each starting base is its own settlement; the step
+ On the stress colony each starting base is its own settlement; the step
   time stayed the same (median 0.20 ms, 99th percentile 1.8 ms).
-- **Costs:** a fire costs 2 stalks, a tent 4, a field 2, a trading post 6, a mine 8, a forge 12, an iron brazier 4 and
+- **Costs:** a fire costs 2 stalks, a campground 4, a field 2, a trading post 6, a mine 8, a forge 12, an iron brazier 4 and
   2 tools, a stockpile nothing,
-  an exploration party 20 stalks and 10 potatoes (`COSTS`, `FOOD_COSTS`, potatoes from the settlement's stockpiles, nearest first). They are taken at once from the
+  an exploration party 20 stalks, 10 potatoes and three of the camp's people (`COSTS`, `FOOD_COSTS`, potatoes from the settlement's stockpiles, nearest first). They are taken at once from the
   settlement's stockpiles, nearest to the build first (a pile being cleared of that kind before all others); its piles together are its stock, shown in the HUD. Removing
   gives nothing back. A new fire still starts full.
 - **Exploration parties** (`parties.js`, December 2026): a donkey carrying provisions, three people, and one of them
   holding a lantern on a pole. The game starts with one and nothing built, where the first fire would have stood
   (generate() still picks that spot, by mushroom beds; soil may be far) and chosen, so the first click sends it.
   The opening hint says that fields need soil and to lead the party to some.
-  A settlement equips more with the Party tool (7): 20 stalks and 10 potatoes, set out from a lit tile in its range.
+  A settlement equips more with the Party tool (7): 20 stalks, 10 potatoes and three of its people (`takeResidents`,
+  the last beds first; refused while it has fewer than three living there), set out from a lit tile in its range. The
+  game's first party is three people from nowhere.
   Click a party to choose it (or let go of it), click a tile to send it there: it finds its own way, through the dark
   as through the light, at 0.6 tiles a second (a lurker hunts at 1). Enter founds a camp where it stands
   (`foundCamp` in `simulation.js`): a fire on the best open tile within two of it (open ground, beds near, as close
-  as that allows, off soil), then a tent, a stockpile with the party's 14 stalks and another with its 10 potatoes,
-  placed as the starting base (`buildStartingBase` with `supplies`); the other 6 stalks are the tent and the fire.
+  as that allows, off soil), then a campground where the party's three people live, a stockpile with its 14 stalks and
+  another with its 10 potatoes, placed as the starting base (`buildStartingBase` with `supplies` and `residents`); the
+  other 6 stalks are the campground and the fire.
   The party is gone into the camp. It is refused, and nothing changes, where the camp doesn't fit, where it would
   stand within 9 tiles of another settlement's light (`tooCloseToAnother`: settlements stay apart), or in the dark.
   Its lantern burns 4 minutes in the dark (`PARTY_LIGHT_SECONDS`), a light of 0.6 of a fire's radius (`PARTY_LIGHT`) that dims as
@@ -340,7 +348,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - **Starting base** (now how a party lays out its camp, and what the balance, roundtrip and stress checks start
   from): one fire in open ground towards the middle and beside mushroom beds (up to three beds
   within 4 tiles weigh as much as the most open ground; without that, the cave of 168 × 168 put 6 of 10 first fires
-  in the middle of a hall with no bed in reach), a tent in its light, a stockpile with 7 stalks
+  in the middle of a hall with no bed in reach), a campground in its light with three people living there, a stockpile with 7 stalks
   (half full) and a full stockpile of potatoes (15, a quarter of an hour of food; no field) within the camp's range, each placed where the most tiles around it stay open and about three tiles
   from the fire, never right next to a mushroom bed (a bed at a wall may have only one open side), and never so
   that the tent's door opens into a pocket closed off from the fire: from the door there must be a lit way to the
@@ -369,15 +377,46 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   the stalks wither over 15 s; in between the two thresholds they hold. State per patch in `world.fungus`
   (`green`, `stalks` from 0 to 1, 1 is ripe), ready for harvesting. No grass grows on a mushroom bed, and the
   stalks are a cooler green than grass, which the warm light turns olive, so they stand out.
-- **Tent candles** (December 2026, only for the eye): a candle burns inside every tent, seen through its door as a
-  warm glow, brightest low down where the candle stands, with a speck of flame and a faint warmth on the ground in
-  front, flickering a little (not with reduced motion). It lights nothing the rules see. In the dark (the tent's
-  centre below 0.2) or once the tent is abandoned it burns down over a minute (`CANDLE_GOES_OUT_SECONDS`), the last
-  third as a dim red ember, and goes out; back in the light it is lit again within 3 s. Drawn per frame after the
-  light pass (`drawCandle` in `render.js`), so it glows in a dark camp; its level is kept per tent in the renderer and
-  moved on with cave time, so it waits while the game is paused and isn't saved.
-- **People:** each lit tent sends out a person every 8–16 seconds, up to three. They wander to open, lit spots
-  near their tent (at most 8 tiles' walk), pause, move on, and walk home and go inside when it gets dark.
+- **Campgrounds** (December 2026; before, one big ridge tent stood on the 3 × 2 tiles): three small ridge tents in
+  canvas of different shades (`CAMP_TENTS` in `world.js`, `drawCampground` in `static.js`), two on the right with
+  their doors at the +i end and one along the left, turned, with its door at the +j end, so no door faces another
+  tent. Each is a bed (`tent.beds`, bed k is tent k): the looks of who lives there, or null for a free one, marked
+  `arriving` while a newcomer is on the way in.
+- **Tent candles** (December 2026, only for the eye): a candle burns in each small tent where someone lives, seen
+  through its door as a warm glow, brightest low down where the candle stands, with a speck of flame and a faint
+  warmth on the ground in front, flickering a little (not with reduced motion). It lights nothing the rules see. In the
+  dark (the campground's centre below 0.2) or once its bed is empty it burns down over a minute
+  (`CANDLE_GOES_OUT_SECONDS`), the last third as a dim red ember, and goes out; back in the light, or with someone
+  moved in, it is lit again within 3 s. So how full a camp is shows at a glance. Drawn per frame after the light pass
+  (`drawCandles` in `render.js`), so it glows in a dark camp; its levels are kept per campground in the renderer and
+  moved on with cave time, so they wait while the game is paused and aren't saved. A wall right beside a
+  campground's +i side can hide the doors of its two right-hand tents.
+- **People** (residents since December 2026; before, each lit tent sent out up to three people of new looks, who
+  vanished when they went in): each resident comes out of their lit campground (one every 8–16 seconds per
+  campground) as the same person, `person.bed` naming their bed, with their looks (`newLooks`: hair, skin and an
+  outfit colour, nothing more). They wander to open, lit spots near their tent (at most 8 tiles' walk), pause, move
+  on, and walk home and go inside when it gets dark; inside they aren't simulated, their bed keeps them.
+- **Residents and newcomers** (`newcomers.js`, December 2026): a camp grows by food and room, not by building people.
+  A settlement takes in a newcomer when it has a free bed in a lit campground, food to spare (its stockpiles hold 2
+  potatoes for each of its people, the newcomer counted: `FOOD_PER_HEAD`, food for six minutes, so a full stockpile
+  is enough for seven; at 3 a head one stockpile held a camp at four), nobody else on the way in, and its time has
+  come: 60–120 s after the last set out (`COMES_EVERY`; a new camp waits as long first). The newcomer appears in the
+  dark 20–30 steps of walking from the camp's light (`COMES_FROM`; in the unknown where there is such a tile, so a
+  small lantern comes out of nowhere), with a lantern of 0.3 of a fire's radius (`NEWCOMER_LIGHT`), and walks in at
+  0.7 tiles a second to the first free bed there is a way to (a door can open into a pocket closed off by other
+  buildings); the bed is kept for them meanwhile, and they eat once they arrive. Someone leaves when the food runs
+  out: a campground that has found no potatoes for two minutes loses one of its people (`FIRST_LEAVES_AFTER`), and
+  the camp one more every 90 s after (`NEXT_LEAVES_AFTER`), one at a time in the whole camp however many of its
+  campgrounds go hungry. Arriving needs food to spare, leaving none at all, so a camp doesn't flicker. A campground
+  taken down moves its people into free beds of the camp first (`rehome`; the ones outside walk home to their new
+  tent), and only those who find none leave; one brought down by lurkers loses those asleep inside, and those still
+  out move or leave the same way. Someone leaving walks out of the camp into the dark, 20–30 steps, and is gone.
+  On the way in or out, lurkers can take them (see Caravan raids); on four caves, with food kept up, 1 of 24 was
+  taken on the way in and 4 of 28 on the way out. On four caves with a second empty campground and food kept up,
+  a camp of three grew to seven in 8–13 minutes (one full stockpile caps it there), and once the food stopped, four
+  had left 8 minutes later, one every 90 s. Drawn as a person with a small lantern held out at their side
+  (`drawNewcomer`). The hint says when someone came, left and why, or was taken; `world.tally` counts `came`,
+  `left`, `newcomersTaken` and `peopleLost` (asleep in a campground brought down).
 - **Work:** everyone is a worker for now, with this priority list (the stockpile adds to it, see below):
   dark around me → go home; carrying stalks → take them to the hungriest fire within the camp's range that has
   room for a stalk, even one that is out, as long as the tile beside it is lit, and put in only what fits (the
@@ -449,10 +488,12 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   refused. Until December 2026 a field blocked like anything built, and on the small soil patches a few fields side
   by side cut off the range behind them (on five bases, one field alone took 2–6 tiles off the range). People still
   don't pick a field as a spot to wander to.
-- **Eating:** each tent eats one potato every minute (`EAT_EVERY`) from the nearest stockpile of potatoes whose centre is within
-  its range, without anyone walking there. Finding none, it is hungry and tries every step; after three minutes
-  (`STARVES_AFTER`) it is abandoned: its people go inside, nobody comes out again, and the tent is drawn faded
-  to dusty gray. It stays until removed. Tents eat in the dark as well.
+- **Eating:** each person eats one potato every three minutes (`EATS_EVERY`): a campground eats one every three
+  minutes divided by its residents, from the nearest stockpile of potatoes whose centre is within its range, without
+  anyone walking there. An empty one eats nothing. Finding none, it is hungry and tries every step; after two minutes
+  its people start to leave (see Residents and newcomers). Hovering it shows a red bar for the time left. Campgrounds
+  eat in the dark as well. Until December 2026 a tent ate a potato a minute however many lived in it, and one without
+  food for three minutes was abandoned for good, drawn faded to gray.
 - **Work order, with food:** deliver what you carry (stalks to a fire or stockpile, potatoes to a stockpile, iron to
   a forge that wants it or else a stockpile, other goods to a stockpile); goods from a mine, forge or stockpile that
   can't be delivered go back where they came from; harvest
@@ -514,8 +555,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   dark when none of its tiles is lit 0.2; any lurker within 25 steps then goes for it: it eats the potatoes in a
   stockpile (one every 4 s each), then gnaws at the building, whatever it is (fire pit, tent, stockpile,
   field, trading post, mine, forge), until it falls: 180 s for one lurker at a tent or forge, 150 at a mine, 120 at a fire pit or trading post, 90 at a stockpile,
-  60 at a field; two take half as long. A fallen building is gone, with what it held and, for a tent,
-  its people. The light is the only defence: nothing fights them, they can't die, and gnawing isn't repaired.
+  60 at a field; two take half as long. A fallen building is gone, with what it held and, for a campground,
+  the people asleep inside (anyone still out finds another bed or leaves). The light is the only defence: nothing fights them, they can't die, and gnawing isn't repaired.
   They walk by two flow fields shared by all: to the edge of the light (within 15 steps of it) and to the
   buildings in the dark, worked out again every 2 s and whenever objects change. Drawn as an 8 × 5 silhouette
   facing the way it walks, legs moving, head dipping while it feeds; in the dark only the eyes show, at the
@@ -538,6 +579,12 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   from home until it has healed (`why: 'healing'`), so it dies only of four strikes on one leg. The hint says when a
   caravan is struck (and how much was taken) or lost; its status shows its health. `world.tally` counts
   `caravanStrikes`, `caravansLost` and `lurkersTook`.
+  Newcomers walking in from the dark or out into it are struck the same way, but it takes a pack of four
+  (`NEWCOMER_PACK`), one strike takes them, and within 10 steps of a camp's or vent's light they are left alone
+  (`NEWCOMERS_SAFE_WITHIN`, by a field from the place light worked out with the others while anyone walks): the
+  lurkers rest about that far out after lurking at the edge, and with a pack of two and no safe ground they took about
+  one newcomer in three, nearly all there. (The lurkers' own distance to the light wouldn't do: it counts the
+  newcomer's lantern.)
   Tuned with a test that runs a caravan for 40 minutes between two camps, replacing it when lost, on four caves: on
   routes of 25–28 steps nothing ever struck; on 43–52 steps up to two strikes a leg, none lost; on 73–78 steps
   3 of 32 round trips lost (0–33 % by cave), on 99–106 steps 4 of 23 (0–43 %). Strikes grow more frequent over a
@@ -562,11 +609,14 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   bouncing), folding up (a long rip that catches as it falls in pitch, poles clattering, a soft thump), or caving
   in (a low rumble swelling, a crash, rubble rattling down for a second and a half, settling dust); iron rings in
   each. A caravan struck by a pack: a snarl as the pack charges, then blows (knock, thud, knock); a caravan brought
-  down folds up like a tent. Building: a thud with dust; a tent's cloth flaps twice, a fire catches with a rising whoosh;
+  down folds up like a tent; someone taken on the way, a snarl and a thud. People coming and going make no sound.
+  Building: a thud with dust; a tent's cloth flaps twice, a fire catches with a rising whoosh;
   removing scrapes and thuds softly. It has its own random numbers, so the seeded snapshots stay the same.
   Sounds are checked by recording the page's output in Playwright (a tap on the destination) and looking at
   a spectrogram; how they sound in the end is a matter for ears.
-- **Saving** (`save.js`, not yet reachable in the game): `saveGame(extra)` turns the game into a plain object for
+- **Saving** (`save.js`, not yet reachable in the game; since December 2026 only a save of the current version loads,
+  as saves aren't kept anywhere yet, so the steps that brought older saves up to date went; version 12 has the beds,
+  people's beds and the newcomers): `saveGame(extra)` turns the game into a plain object for
   JSON, `loadGame(saved)` puts it back and returns `extra` (for what belongs with a game but isn't the world's,
   like the camera). The cave follows from the seed, so a save holds only what changes: the clock, the
   simulation's random state (`seededRandom` can give and take its state), the grass (base64 of the typed
@@ -607,7 +657,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   frames: ten caves × 30 minutes in about 28 s on the cave of 168 × 168, mostly the lurkers' fields) from each cave's starting base, with nothing built, and reports
   the beds in reach and their yield, the fire's fuel, the stock, and where the stalks went (`world.tally`:
   harvested, burned, wasted by overfilling, stored, fetched, carried inside), and the food: potatoes dug and eaten,
-  and when the tent was abandoned, and what the lurkers ate and brought down. With `field`, the check first adds one field where the light is best within
+  and the people: living there at the end, came, left, taken on the way, and when the camp was empty (until
+  December 2026, when the tent was abandoned), and what the lurkers ate and brought down. With `field`, the check first adds one field where the light is best within
   the tent's range, without closing a passage (a lit-tile count from beside the tent may only drop by the field).
   The results below are from the cave of 56 × 56. First result (10 seeds, 30 minutes, 10 % per stalk): caves whose base lights 2–3 beds (4–9 stalks a minute)
   keep the fire between 0.7 and 1.0 and end with 4–15 stalks; one bed of 1.6–1.9 a minute dies after 9–12
@@ -647,7 +698,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   do, a lost base included; leaving out the random state is caught). Each game also sends an exploration party into
   the dark, whose lantern goes out as the game is saved, so the lurkers hunt it across the save, and founds a second camp about
   30 tiles away with a trading post in each, with routes both ways for goods the camps have beyond their reserve, so
-  the caravans carry goods across it. On loading, the lurkers' fields are
+  the caravans carry goods across it, and an empty campground in the first camp, so newcomers come (none happened
+  to be walking at the save on the five caves; a scratch test with one walking came out the same). On loading, the lurkers' fields are
   worked out from the loaded state at once (`refreshFields`): left to the next step, a caravan's lantern had moved on
   and one cave of five came out different. Also checks that broken, newer and
   wrong-size saves are refused and leave the world alone.
@@ -657,17 +709,18 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 
 ## Known limitations
 
-- Sound: nothing is heard when a tent is abandoned, and no sound marks people working. The growl is synthetic and may need tuning by ear.
+- Sound: nothing is heard when someone comes or leaves, and no sound marks people working. The growl is synthetic and may need tuning by ear.
 - Shadows ignore height beyond "tall or not": the top of a tall rock behind another is as dark as the floor
   behind it, and a rock's face toward the camera is lit by a fire behind the rock.
 - Lurkers can't be fought, don't die, and nobody repairs what they gnaw: light is the only defence. Soldiers and
   a guard post (roles) are the next step; a second species drawn to light could follow.
-- Lurkers don't harm people: people go home in the dark anyway, and as long as people come and go (plan step 3)
-  losing one would mean little.
+- Lurkers don't harm people at work: people go home in the dark anyway. They take newcomers on the way, and those
+  asleep in a campground they bring down.
 - Not tuned beyond one bed per fire (plan step 5). A bed's pace can't be seen; only its size can be counted.
-- People still vanish when they go inside, and stalks they carry go with them (plan step 3).
+- Stalks someone carries go inside with them, and are gone.
 - People carrying potatoes with no stockpile for potatoes in range that has room keep carrying them and wander.
-- Tents eat without anyone carrying food to them, and a dark, empty tent eats as much as a busy one.
+- Campgrounds eat without anyone carrying food to them.
+- A campground whose door opens into a pocket closed off by other buildings gets no newcomers, and nothing says why.
 - A stockpile in a one-tile passage blocks it: workers can't get past, and beds behind it can't be harvested.
   Nothing warns about that yet.
 - Walls are only cut down when they stand directly in front of floor; taller ones further forward still hide

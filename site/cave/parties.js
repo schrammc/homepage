@@ -1,5 +1,5 @@
-// Exploration parties: a donkey carrying provisions, three people and a lantern. A settlement equips one (20 stalks
-// and 10 potatoes), and the player walks it through the dark and founds a new settlement where it stands: a fire,
+// Exploration parties: a donkey carrying provisions, three people and a lantern. A settlement equips one (20 stalks,
+// 10 potatoes and three of its people), and the player walks it through the dark and founds a new settlement where it stands: a fire,
 // a tent and two stockpiles, stocked with what the party carried (simulation.js, foundCamp). The game starts
 // with one.
 //
@@ -12,7 +12,7 @@
 // dark. Once it is out the party stops where it is, and in the dark the lurkers come for it (lurkers.js): a party
 // that hasn't found its place or a light by then is lost. One whose lantern went out in the light lights it again.
 
-import { world, walkable } from './world.js?v=ASSET_VERSION';
+import { world, walkable, newLooks } from './world.js?v=ASSET_VERSION';
 import { partyStrength, inPlaceLight } from './light.js?v=ASSET_VERSION';
 import { findPath, waypoints } from './paths.js?v=ASSET_VERSION';
 
@@ -23,18 +23,11 @@ export const PARTY_SPEED = 0.0006;             // tiles per millisecond: a donke
 // other 6 of the 20 stalks it costs are the tent (4) and the fire (2).
 export const PARTY_SUPPLIES = { stalks: 14, potatoes: 10 };
 
-const hairColors = ['#3b2a22', '#6b4a2a', '#2a2a2e', '#8a6a3a'];
-const skinColors = ['#e8b48e', '#c48e6a', '#8a5e44'];
-const shirtColors = ['#3b4c5c', '#6a3b36', '#4c5c3b', '#5a4a6a', '#7a6a3a'];
-const pick = list => list[Math.floor(Math.random() * list.length)];
-
-// A party standing in the middle of tile (i, j), its lantern full. Its looks don't matter to the rules, so they
-// come from Math.random, like a tent's, and the simulation's own random numbers stay the same.
-export function newParty(i, j) {
-  return {
-    i: i + 0.5, j: j + 0.5, fromI: i + 0.5, fromJ: j + 0.5, path: [], light: 1, facing: 1, phase: Math.random() * 100,
-    people: Array.from({ length: 3 }, () => ({ hair: pick(hairColors), skin: pick(skinColors), shirt: pick(shirtColors) })),
-  };
+// A party standing in the middle of tile (i, j), its lantern full. Its three people are residents of the camp that
+// equipped it (`people`, their looks), who become the residents of the camp it founds; the game's first party is three
+// people from nowhere, whose looks come from Math.random, so the simulation's own random numbers stay the same.
+export function newParty(i, j, people = Array.from({ length: 3 }, () => newLooks(Math.random))) {
+  return { i: i + 0.5, j: j + 0.5, fromI: i + 0.5, fromJ: j + 0.5, path: [], light: 1, facing: 1, phase: Math.random() * 100, people };
 }
 
 // Send a party to tile (i, j), through the dark or the light, around rock, water and whatever is built. Returns

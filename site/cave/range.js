@@ -72,7 +72,7 @@ function rangeOfSettlement(settlement) {
   for (const [key, object] of world.objects) {
     if (object.settlement !== settlement) continue;
     if (object.type === 'fire' || object.type === 'brazier') fires.push(key);
-    if (object.type === 'tent' && !object.abandoned) tents.push(key);
+    if (object.type === 'tent') tents.push(key);
   }
   range = tents.length ? { ...floodLight(fires), tents } : { lit: new Set(), tiles: new Set(), tents };
   rangeCache.set(settlement, range);
@@ -81,10 +81,10 @@ function rangeOfSettlement(settlement) {
 
 const rangeOf = tentKey => rangeOfSettlement(settlementOf(tentKey));
 
-// The settlements that have a range: those with a tent that hasn't been abandoned (nobody else would work there)
+// The settlements that have a range: those with a campground (nobody else would work there)
 function livingSettlements() {
   const found = new Set();
-  for (const object of world.objects.values()) if (object.type === 'tent' && !object.abandoned) found.add(object.settlement);
+  for (const object of world.objects.values()) if (object.type === 'tent') found.add(object.settlement);
   return [...found];
 }
 

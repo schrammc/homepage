@@ -28,6 +28,8 @@ export const fireStrength = fuel => fuel <= 0 ? 0 : Math.min(1, 0.2 + 1.6 * fuel
 // (`party.light`, 1 full to 0 out). At 0.6 of a fire's radius it lights the ground around the party enough to keep
 // the lurkers about four tiles off, and grows nothing much.
 export const PARTY_LIGHT = 0.6;
+// A newcomer's lantern: smaller still
+export const NEWCOMER_LIGHT = 0.3;
 export const partyStrength = party => PARTY_LIGHT * fireStrength(party.light);
 // A magma vent glows steadily, a little less far than a fire, and never goes out
 export const VENT_LIGHT = 0.8;
@@ -114,6 +116,10 @@ function lightSources() {
   // A caravan's lantern, while it travels: as bright as a party's with a full lantern, and it never burns down
   for (const caravan of world.caravans ?? []) {
     if (caravan.light > 0) sources.push({ i: Math.floor(caravan.i), j: Math.floor(caravan.j), radius: LIGHT_RADIUS_TILES * PARTY_LIGHT, phase: caravan.phase, centreI: caravan.i - FLAME_LIFT, centreJ: caravan.j - FLAME_LIFT });
+  }
+  // A newcomer's small lantern, walking in from the dark or out into it (newcomers.js; 0.3 of a fire's radius)
+  for (const walker of world.newcomers ?? []) {
+    sources.push({ i: Math.floor(walker.i), j: Math.floor(walker.j), radius: LIGHT_RADIUS_TILES * NEWCOMER_LIGHT, phase: walker.phase, centreI: walker.i - FLAME_LIFT, centreJ: walker.j - FLAME_LIFT });
   }
   for (const key of world.vents ?? []) {
     const i = Math.floor(key / MAP), j = key % MAP;

@@ -5,13 +5,14 @@
 // frame rate, so rules and their numbers behave the same on every machine and a game
 // can be paused, sped up or replayed. The renderer interpolates between steps.
 
-import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, BRAZIER_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, CROPS, hash, keyOf, tileOf, walkable, roomFor, rebuildOccupancy, redrawObject, newFire, newPile, newTent, newSettlementId } from './world.js?v=ASSET_VERSION';
+import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, BRAZIER_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, CROPS, hash, keyOf, tileOf, walkable, roomFor, rebuildOccupancy, redrawObject, newFire, newPile, newTent, newSettlementId, newLooks, BEDS_PER_TENT } from './world.js?v=ASSET_VERSION';
 import { lightAt, lit, litToBuild, fireStrength, fieldLight, GRASS_GROWS_ABOVE, GRASS_DIES_BELOW, LIGHT_TO_WORK_IN } from './light.js?v=ASSET_VERSION';
 import { footprintInRange, tooCloseToAnother } from './range.js?v=ASSET_VERSION';
 import { updatePeople, updateWorks, doorSpots } from './people.js?v=ASSET_VERSION';
 import { updateLurkers } from './lurkers.js?v=ASSET_VERSION';
 import { updateParties, PARTY_SUPPLIES } from './parties.js?v=ASSET_VERSION';
 import { updateCaravans } from './caravans.js?v=ASSET_VERSION';
+import { updateNewcomers, leaveOne } from './newcomers.js?v=ASSET_VERSION';
 
 export const STEP = 100;               // milliseconds: ten steps a second
 const GRASS_EVERY = 10;                // steps: grass grows once a second
@@ -25,6 +26,7 @@ export function step() {
   updateParties(STEP);
   updateCaravans(STEP);
   updatePeople(STEP);
+  updateNewcomers(STEP);
   updateWorks(STEP);
   updateLurkers(STEP);
   updateMushrooms(STEP / 1000);
@@ -115,12 +117,12 @@ function updateFields(seconds) {
   }
 }
 
-// ---------- Eating: every tent eats a potato a minute from a stockpile near it ----------
+// ---------- Eating: everyone eats a potato every three minutes from a stockpile near their tent ----------
 
-export const EAT_EVERY = 60000;      // milliseconds between meals
-// How long a tent goes on without food before its people give up and leave for good: long enough to see it
-// coming and build a field, as trouble should build slowly
-export const STARVES_AFTER = 180000;
+export const EATS_EVERY = 180000;    // milliseconds between one person's meals: a full campground eats one a minute
+// How long a campground goes hungry before the first of its people leaves, and then the next, each, one at a time in
+// the whole camp: long enough to see it coming and build a field, as trouble should build slowly
+export const FIRST_LEAVES_AFTER = 120000, NEXT_LEAVES_AFTER = 90000;
 
 // The key of the nearest stockpile of the tent's settlement within its range that has a potato, or null (a pile
 // switched to another kind still feeds the tents while it holds potatoes)
@@ -136,37 +138,42 @@ function larderFor(tentKey) {
   return best;
 }
 
+// A campground's meals come as often as its people eat between them: one every three minutes for one, every minute
+// for three. Nobody living there, nobody eats (those on their way in eat once they arrive).
+export const residentsIn = tent => tent.beds.filter(resident => resident && !resident.arriving).length;
 function feedTents() {
   for (const [key, tent] of world.objects) {
-    if (tent.type !== 'tent' || tent.abandoned || world.time < tent.nextMeal) continue;
+    if (tent.type !== 'tent') continue;
+    const residents = residentsIn(tent);
+    if (!residents) { tent.hungrySince = null; tent.nextMeal = Math.max(tent.nextMeal, world.time + EATS_EVERY / BEDS_PER_TENT); continue; }
+    if (world.time < tent.nextMeal) continue;
     const larder = larderFor(key);
     if (larder !== null) {
       world.objects.get(larder).potatoes--;
       world.tally.eaten++;
-      tent.nextMeal = world.time + EAT_EVERY;
+      tent.nextMeal = world.time + EATS_EVERY / residents;
       tent.hungrySince = null;
       redrawObject(larder);  // the stockpile is drawn into the static layer
       continue;
     }
-    // Hungry: try again every step, and give up after a while
+    // Hungry: try again every step; after a while the first leaves, then one by one
     tent.hungrySince ??= world.time;
-    if (world.time - tent.hungrySince >= STARVES_AFTER) {
-      tent.abandoned = true;
-      world.tally.abandoned++;
-      redrawObject(key);  // an abandoned tent is drawn faded
-      world.objectChanges++;  // a settlement with no living tent has no range
+    if (world.time - tent.hungrySince < FIRST_LEAVES_AFTER || !leaveOne(key)) continue;
+    // One at a time in the whole camp, however many of its tents go hungry
+    for (const other of world.objects.values()) {
+      if (other.type === 'tent' && other.settlement === tent.settlement && other.hungrySince !== null) other.hungrySince = Math.max(other.hungrySince, world.time - FIRST_LEAVES_AFTER + NEXT_LEAVES_AFTER);
     }
   }
 }
 
 // ---------- The start ----------
 
-// The starting base: the fire generate() placed, a tent in its light, a half-full stockpile of stalks and a full one of potatoes
+// The starting base: the fire generate() placed, a campground in its light with three people living there, a half-full stockpile of stalks and a full one of potatoes
 // (food for a quarter of an hour, time enough to build a field), everything else has to be paid for. Each goes where the most tiles around it stay open, so the base doesn't close a
 // passage, and about three tiles from the fire. An exploration party founds its camp the same way, with what it
 // carried in the two stockpiles (`supplies`). Returns the keys of the tent and the stockpiles of stalks and potatoes (null for
 // any that found no room).
-export function buildStartingBase(fireI, fireJ, supplies = { stalks: Math.floor(PILE_HOLDS / 2), potatoes: PILE_HOLDS }) {
+export function buildStartingBase(fireI, fireJ, supplies = { stalks: Math.floor(PILE_HOLDS / 2), potatoes: PILE_HOLDS }, residents = null) {
   // A settlement of its own, the fire's if it has one already
   const fire = world.objects.get(keyOf(fireI, fireJ));
   const settlement = fire.settlement ??= newSettlementId();
@@ -230,7 +237,7 @@ export function buildStartingBase(fireI, fireJ, supplies = { stalks: Math.floor(
   const tent = place(TENT_LENGTH, TENT_DEPTH, target => lit(target) && doorReachesFire(target, null));
   if (!tent) return built;
   const tentKey = keyOf(tent.i, tent.j);
-  world.objects.set(tentKey, { ...newTent(Math.floor(hash(tent.i, tent.j, world.seed) * 4), world.time + 1500), settlement });
+  world.objects.set(tentKey, { ...newTent(Math.floor(hash(tent.i, tent.j, world.seed) * 4), world.time + 1500, residents ?? Array.from({ length: BEDS_PER_TENT }, () => newLooks())), settlement });
   built.tent = tentKey;
   rebuildOccupancy();
   const inRange = target => footprintInRange(tentKey, target.i, target.j, target.length, target.depth) && doorReachesFire(tent, target);
@@ -269,8 +276,9 @@ function campFireSpot(partyI, partyJ) {
   return best;
 }
 
-// The party founds a settlement of its own where it stands: a fire, a tent, a stockpile with its 14 stalks and
-// another with its 10 potatoes, placed as the starting base is. The party is gone into it. Returns null once done,
+// The party founds a settlement of its own where it stands: a fire, a campground where its three people live, a
+// stockpile with its 14 stalks and another with its 10 potatoes, placed as the starting base is. The party is gone
+// into it. Returns null once done,
 // or why it can't, changing nothing: 'dark' (its lantern is out, and it stands in no other light), 'room' (no room
 // for the whole camp in the light), or 'near' and the settlement it would be too close to, as settlements stay
 // apart: nothing of the new camp may stand within another settlement's range.
@@ -283,7 +291,7 @@ export function foundCamp(party) {
   if (near !== null) return { why: 'near', settlement: near };
   world.objects.set(keyOf(fireI, fireJ), { ...newFire(), settlement });
   rebuildOccupancy();
-  const built = buildStartingBase(fireI, fireJ, PARTY_SUPPLIES);
+  const built = buildStartingBase(fireI, fireJ, PARTY_SUPPLIES, party.people);
   const keys = [keyOf(fireI, fireJ), built.tent, built.pile, built.larder];
   const why = keys.includes(null) ? { why: 'room' } : null;
   if (why) {

@@ -1,4 +1,6 @@
-// The people: up to three per tent, who come out while it is lit, work for the tent and go home in the dark.
+// The people: the residents of the campgrounds (three beds each, see newcomers.js for how they come and go), who come
+// out while their tent is lit, work for their camp and go home in the dark. Inside they aren't simulated; their bed
+// keeps who they are.
 // Everyone is a worker for now, with one short priority list (chooseTask): deliver what you carry, harvest
 // stalks for the fires, fetch stalks or coal from a stockpile for the fires and braziers, dig up and plant the fields,
 // carry iron, coal and wares, work in a mine or forge crew, harvest for a stockpile, wander.
@@ -11,11 +13,7 @@ import { inWorkRange, footprintInRange } from './range.js?v=ASSET_VERSION';
 
 // ---------- Coming and going ----------
 
-const PEOPLE_PER_TENT = 3, WALKING_SPEED = 0.0009;  // tiles per millisecond
-const hairColors = ['#3b2a22', '#6b4a2a', '#2a2a2e', '#8a6a3a'];
-const skinColors = ['#e8b48e', '#c48e6a', '#8a5e44'];
-const shirtColors = ['#3b4c5c', '#6a3b36', '#4c5c3b', '#5a4a6a', '#7a6a3a'];
-const pick = list => list[Math.floor(world.random() * list.length)];
+const WALKING_SPEED = 0.0009;  // tiles per millisecond
 
 // The open tile in front of the tent's entrance, or any open tile next to the tent
 // Where a tent's people come out, in order of preference: the first of these that is open
@@ -537,27 +535,28 @@ function arrive(person) {
 export function updatePeople(delta) {
   // Where everyone was at the start of this step, for the renderer to interpolate from
   for (const person of world.people) { person.fromI = person.i; person.fromJ = person.j; }
-  // New people come out of lit tents, one at a time
+  // Residents come out of lit tents, one at a time
   for (const [key, object] of world.objects) {
-    if (object.type !== 'tent') continue;
+    if (object.type !== 'tent' || world.time < object.nextSpawn) continue;
     const [i, j] = tileOf(key);
-    const tent = { i, j, length: TENT_LENGTH, depth: TENT_DEPTH };
-    if (object.abandoned || world.time < object.nextSpawn || world.people.filter(person => person.tent === key).length >= PEOPLE_PER_TENT || !lit(tent)) continue;
+    if (!lit({ i, j, length: TENT_LENGTH, depth: TENT_DEPTH })) continue;
+    const bed = object.beds.findIndex((resident, index) => resident && !resident.arriving && !world.people.some(person => person.tent === key && person.bed === index));
+    if (bed < 0) continue;
     object.nextSpawn = world.time + 8000 + world.random() * 8000;
     const door = doorOf(key);
     if (!door) continue;
+    const { hair, skin, shirt } = object.beds[bed];
     world.people.push({
-      tent: key, i: door[0] + 0.5, j: door[1] + 0.5, fromI: door[0] + 0.5, fromJ: door[1] + 0.5,
+      tent: key, bed, i: door[0] + 0.5, j: door[1] + 0.5, fromI: door[0] + 0.5, fromJ: door[1] + 0.5,
       path: [], task: null, wait: 800 + world.random() * 1500, carrying: 0, load: null, store: null, field: null, station: null, from: null, stuck: null,
-      hair: pick(hairColors), skin: pick(skinColors), shirt: pick(shirtColors),
+      hair, skin, shirt,
     });
   }
   const before = world.people;
   world.people = before.filter(person => {
     const tent = world.objects.get(person.tent);
-    if (tent?.type !== 'tent') return false;  // the tent is gone, and its people with it
-    // Their tent is abandoned: everyone goes in and nobody comes out again
-    if (tent.abandoned && person.task !== 'home' && !goHome(person)) return false;
+    // Moved out or gone (newcomers.js takes them out of the people when they leave or move); safe to drop
+    if (tent?.type !== 'tent' || !tent.beds[person.bed] || tent.beds[person.bed].arriving) return false;
     // In the dark, head home and go inside
     if (person.task !== 'home' && lightAt(Math.floor(person.i), Math.floor(person.j)) < LIGHT_TO_WORK_IN && !goHome(person)) return false;
     if (person.wait > 0) {
@@ -569,7 +568,7 @@ export function updatePeople(delta) {
     chooseTask(person);
     return true;
   });
-  // Whoever went inside took what they carried with them (until residents stay, plan step 3)
+  // Whoever went inside took what they carried with them (they come out again empty-handed)
   if (world.people.length < before.length) {
     for (const person of before) if (!world.people.includes(person) && person.load === 'stalks') world.tally.carriedInside += person.carrying;
   }

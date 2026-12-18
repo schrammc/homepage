@@ -13,6 +13,7 @@
 import { world, MAP, FLOOR, GOODS, keyOf, tileOf, footprint, walkable, rebuildOccupancy, redrawObject } from './world.js?v=ASSET_VERSION';
 import { lightAt, placeLitAt, LIGHT_TO_WORK_IN } from './light.js?v=ASSET_VERSION';
 import { walkingDistances, downhill } from './paths.js?v=ASSET_VERSION';
+import { rehome, newcomerTaken } from './newcomers.js?v=ASSET_VERSION';
 
 const OPEN_TILES_PER_LURKER = 300, FEWEST = 3;
 const STARTS_AT_LEAST = 10;            // steps into the dark from the edge of the light, at the start
@@ -35,6 +36,18 @@ const STRIKES_WITHIN = 0.8, STRIKE_GIVES_UP = 8000, STRUCK_GAP = 20000, CALM_SEC
 // In the dark, or in no more light than a lantern's: where a caravan can be struck, and where a striking lurker may run
 const unsheltered = (i, j) => walkable(i, j) && !placeLitAt(i, j);
 const travelling = caravan => caravan.state !== 'home' && unsheltered(Math.floor(caravan.i), Math.floor(caravan.j));
+// Newcomers walking in from the dark or out into it (newcomers.js) are struck the same way, but it takes a pack of
+// four, and one strike takes them. (With two, lurkers waiting at a camp's edge took about one newcomer in three.)
+const NEWCOMER_PACK = 4;
+const isNewcomer = traveller => world.newcomers.includes(traveller);
+// Close to a camp they are left alone: lurkers rest about this far out from the light after lurking at its edge, and
+// within it they took most newcomers they took
+const NEWCOMERS_SAFE_WITHIN = 10;
+const exposed = walker => {
+  const i = Math.floor(walker.i), j = Math.floor(walker.j);
+  return unsheltered(i, j) && !(nearCamp?.[keyOf(i, j)] <= NEWCOMERS_SAFE_WITHIN);
+};
+const travellers = () => [...world.caravans.filter(travelling), ...world.newcomers.filter(exposed)];
 const LURK_SECONDS = [10, 25], REST_SECONDS = [15, 45];
 // Roaming: a few steps in about the same direction, then a pause
 const ROAM_STEPS = [3, 8], ROAM_REST_SECONDS = [6, 20];
@@ -65,7 +78,7 @@ function inDark(i, j, length, depth) {
 
 // ---------- The flow fields ----------
 
-let toEdge = null, toPrey = null, toDark = null, toParty = null, toCaravan = null, preyBeside = new Map(), fieldsAt = -Infinity, fieldsForObjects = -1;
+let toEdge = null, nearCamp = null, toPrey = null, toDark = null, toParty = null, toCaravan = null, preyBeside = new Map(), fieldsAt = -Infinity, fieldsForObjects = -1;
 
 // From lit ground back to the dark, across anything walkable. Only needed while a lurker is caught in the light,
 // so it is worked out then, once per set of fields. A caught lurker may stand on an object built over it, so the
@@ -113,9 +126,15 @@ function updateFields() {
     }
   }
   toPrey = preyBeside.size ? walkingDistances([...preyBeside.keys()], SCENTS_PREY_WITHIN, dark).cost : null;
-  // The caravans travelling in the dark, for the lurkers to follow; through a lantern's light, not a camp's
-  const caravans = world.caravans.filter(travelling);
-  toCaravan = caravans.length ? walkingDistances(caravans.map(caravan => keyOf(Math.floor(caravan.i), Math.floor(caravan.j))), STALKS_WITHIN, unsheltered).cost : null;
+  // Steps from a camp's or vent's light, not a lantern's, near which newcomers are safe; only while there are any
+  if (world.newcomers.length) {
+    const placeLit = [];
+    for (let key = 0; key < MAP * MAP; key++) if (placeLitAt(Math.floor(key / MAP), key % MAP)) placeLit.push(key);
+    nearCamp = walkingDistances(placeLit, NEWCOMERS_SAFE_WITHIN).cost;
+  } else nearCamp = null;
+  // The caravans and newcomers travelling in the dark, for the lurkers to follow; through a lantern's light, not a camp's
+  const prey = travellers();
+  toCaravan = prey.length ? walkingDistances(prey.map(traveller => keyOf(Math.floor(traveller.i), Math.floor(traveller.j))), STALKS_WITHIN, unsheltered).cost : null;
   // A party with its lantern out, in the dark: the HUNTERS lurkers nearest to it, wherever they are, go for it
   const lost = lostParties();
   toParty = lost.length ? walkingDistances(lost.map(party => keyOf(Math.floor(party.i), Math.floor(party.j))), Infinity, dark).cost : null;
@@ -175,6 +194,8 @@ function placeLurkers() {
 // Bring a building down: gone, and everything that stood on it or depended on it with it
 function destroy(key) {
   const object = world.objects.get(key), [i, j] = tileOf(key), [length, depth] = footprint(object);
+  // A campground's people asleep inside are lost with it; anyone still out finds another bed or leaves
+  if (object.type === 'tent') rehome(key, true);
   world.objects.delete(key);
   rebuildOccupancy();
   world.redraw.push({ i, j, length, depth });
@@ -320,8 +341,7 @@ function updateLurker(lurker, delta) {
 
 function nearestCaravan(lurker) {
   let nearest = null, distance = Infinity;
-  for (const caravan of world.caravans) {
-    if (!travelling(caravan)) continue;
+  for (const caravan of travellers()) {
     const away = Math.hypot(caravan.i - lurker.i, caravan.j - lurker.j);
     if (away < distance) { nearest = caravan; distance = away; }
   }
@@ -335,10 +355,10 @@ const runOff = lurker => {
 
 // Enough of them close to a caravan in the dark, and it isn't too soon after the last strike: they rush in together
 function gatherPacks() {
-  for (const caravan of world.caravans) {
-    if (!travelling(caravan) || world.time < (caravan.safeUntil ?? 0)) continue;
+  for (const caravan of travellers()) {
+    if (world.time < (caravan.safeUntil ?? 0)) continue;
     const close = world.lurkers.filter(lurker => lurker.state === 'stalk' && Math.hypot(caravan.i - lurker.i, caravan.j - lurker.j) <= PACK_CLOSE);
-    if (close.length < PACK) continue;
+    if (close.length < (isNewcomer(caravan) ? NEWCOMER_PACK : PACK)) continue;
     for (const lurker of close) { lurker.state = 'strike'; lurker.next = null; lurker.until = world.time + STRIKE_GIVES_UP; }
     // Held off while this strike is under way; set again once it lands
     caravan.safeUntil = world.time + STRIKE_GIVES_UP;
@@ -347,6 +367,12 @@ function gatherPacks() {
 
 // A strike lands: the caravan is hurt and loses part of what it set out with; the whole pack runs off
 function strike(caravan) {
+  if (isNewcomer(caravan)) {
+    for (const lurker of world.lurkers) if (lurker.state === 'strike' && Math.hypot(caravan.i - lurker.i, caravan.j - lurker.j) < PACK_CLOSE * 2) runOff(lurker);
+    world.fallen.push({ type: 'newcomer', i: caravan.i, j: caravan.j, settlement: caravan.settlement, leaving: caravan.leaving });
+    newcomerTaken(caravan);
+    return;
+  }
   caravan.health = Math.max(0, (caravan.health ?? 1) - STRIKE_HARM);
   caravan.safeUntil = world.time + STRUCK_GAP;
   let taken = 0;

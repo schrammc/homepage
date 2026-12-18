@@ -246,7 +246,7 @@ const BALANCE_SEEDS = [424242, 99, 7, 1, 2, 3, 4, 5, 6, 8];
 async function balance(withField, minutes, seeds) {
   // With the same ?v suffix as the modules use among themselves, so each is loaded once
   const load = name => import(`${pathToFileURL(path.join(SITE, 'cave', name)).href}?v=ASSET_VERSION`);
-  const { world, MAP, generate, fires, stock, food, keyOf, roomFor, rebuildOccupancy, newField, FIELD_SIZE, fieldOnSoil } = await load('world.js');
+  const { world, MAP, generate, fires, stock, food, keyOf, roomFor, rebuildOccupancy, newField, FIELD_SIZE, fieldOnSoil, bedsOf } = await load('world.js');
   const { step, buildStartingBase, bedYield } = await load('simulation.js');
   const { inWorkRange, footprintInRange } = await load('range.js'), { FUEL_PER_STALK } = await load('people.js');
   // How many lit, walkable tiles can be reached from (i, j): a field that lowers it by more than its own
@@ -324,7 +324,7 @@ async function balance(withField, minutes, seeds) {
   console.log(`${minutes} minutes of game time per cave, ${withField ? 'one field added at the start' : 'nothing built'}. A fire burns ${burnsPerMinute.toFixed(1)} stalks a minute.`);
   console.log('Beds: lit beds in the tent\'s range after one minute, and what they give together in stalks a minute.');
   console.log('Fuel: lowest, average and last; then every five minutes. Stalks: totals over the whole run.\n');
-  console.log('Food: potatoes in the stockpiles at the start and end, dug, eaten, and when the tent was abandoned.\n');
+  console.log('Food: potatoes in the stockpiles at the start and end, dug, eaten; people: living there at the end (of beds), came, left, taken on the way, and when the camp was empty.\n');
   console.log('seed      beds  stalks/min   fuel low  avg  end   every 5 min                      stock      harvested burned wasted stored fetched inside');
   const started = Date.now();
   for (const seed of seeds) {
@@ -334,7 +334,7 @@ async function balance(withField, minutes, seeds) {
     const fieldAdded = withField && tentKey !== undefined && addField(tentKey);
     // The starting base is the only settlement, number 1
     const startStock = stock(1), startFood = food(1);
-    let abandonedAt = null;
+    let emptyAt = null;
     let lowest = 1, total = 0, beds = [], outAt = null;
     const everyFive = [];
     const steps = minutes * 600;
@@ -344,7 +344,7 @@ async function balance(withField, minutes, seeds) {
       const fuel = fires()[0]?.fuel ?? 0;
       lowest = Math.min(lowest, fuel); total += fuel;
       if (fuel === 0 && outAt === null) outAt = k / 600;
-      if (abandonedAt === null && world.objects.get(tentKey)?.abandoned) abandonedAt = k / 600;
+      if (emptyAt === null && bedsOf(1).settled === 0) emptyAt = k / 600;
       if (k === 600) beds = world.fungus.filter(patch => patch.green === 1 && tentKey !== undefined && inWorkRange(tentKey, patch.i, patch.j));
       if (k % 3000 === 0) everyFive.push(fuel.toFixed(2).slice(1));
     }
@@ -361,7 +361,8 @@ async function balance(withField, minutes, seeds) {
     ].join(' '));
     console.log(' '.repeat(10) + `food ${startFood} → ${food(1)}, dug ${tally.dug}, eaten ${tally.eaten}, by lurkers ${tally.lurkersAte}, buildings lost ${tally.destroyed}`
       + (withField && !fieldAdded ? ', no lit spot for a field' : '')
-      + (abandonedAt === null ? '' : `, tent abandoned after ${abandonedAt.toFixed(1)} min`));
+      + `; people ${bedsOf(1).settled}/${bedsOf(1).beds}, came ${tally.came}, left ${tally.left}, taken ${tally.newcomersTaken}`
+      + (emptyAt === null ? '' : `, camp empty after ${emptyAt.toFixed(1)} min`));
   }
   console.log(`\n${seeds.length} caves in ${((Date.now() - started) / 1000).toFixed(1)} s`);
 }
@@ -434,7 +435,7 @@ async function stressSimulation(mapSize, minutes) {
     hostileTimes.push(performance.now() - started);
     people = world.people.length; mostPeople = Math.max(mostPeople, people);
   }
-  console.log(`${minutes} minutes of game time: ${mostPeople} people at most, ${people} at the end, ${world.tally.abandoned} tents abandoned`);
+  console.log(`${minutes} minutes of game time: ${mostPeople} people at most, ${people} at the end, ${world.tally.left} left for want of food, ${world.tally.came} came`);
   console.log(`  simulation step   ${timings(stepTimes)}   (a step every 100 ms)`);
   console.log(`  hostile searches  ${timings(hostileTimes)}   per step, ${HOSTILES} hostiles`);
   fs.rmSync(directory, { recursive: true });
@@ -505,9 +506,9 @@ async function stressFrames(mapSize) {
 // Saved just after the lurkers worked out their fields (see save.js).
 async function roundtrip(seeds, minutes) {
   const load = name => import(`${pathToFileURL(path.join(SITE, 'cave', name)).href}?v=ASSET_VERSION`);
-  const { world, generate, keyOf, tileOf, walkable, roomFor, rebuildOccupancy, newPost } = await load('world.js');
+  const { world, generate, keyOf, tileOf, walkable, roomFor, rebuildOccupancy, newPost, newTent, TENT_LENGTH, TENT_DEPTH } = await load('world.js');
   const { step, buildStartingBase, foundCamp } = await load('simulation.js');
-  const { litToBuild } = await load('light.js');
+  const { litToBuild, lit } = await load('light.js');
   const { newCaravan } = await load('caravans.js');
   const { saveGame, loadGame } = await load('save.js');
   const { FIELDS_PHASE } = await load('lurkers.js');
@@ -551,6 +552,14 @@ async function roundtrip(seeds, minutes) {
       rebuildOccupancy();
       world.caravans.push(newCaravan(keyOf(best.i, best.j)));
     }
+    // An empty campground in the first camp, so newcomers walk in from the dark across the save
+    empty: for (let a = -6; a <= 6; a++) for (let b = -6; b <= 6; b++) {
+      const target = { i: i + a, j: j + b, length: TENT_LENGTH, depth: TENT_DEPTH };
+      if (!roomFor(target) || !litToBuild(target) || !lit(target)) continue;
+      world.objects.set(keyOf(target.i, target.j), { ...newTent(1, world.time + 1000), settlement: 1 });
+      rebuildOccupancy();
+      break empty;
+    }
     // Routes both ways, for goods the camps have beyond their reserve at the start: the first camp (a full stockpile of potatoes)
     // sends potatoes and fetches stalks, the second (14 stalks) sends stalks
     const [first, second] = world.caravans;
@@ -564,10 +573,10 @@ async function roundtrip(seeds, minutes) {
     world.parties.push(party);
     for (let r = 20; r > 5 && !party.path.length; r--) for (const [a, b] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) if (sendParty(party, i + a * r, j + b * r)) break;
     run(steps);
-    const saved = snapshot();
+    const saved = snapshot(), walkingAtSave = world.newcomers.length;
     run(steps);
     const played = snapshot();
-    const summary = `${world.people.length} people, ${world.lurkers.length} lurkers, ${world.objects.size} objects, ${world.tally.destroyed} lost, ${world.tally.partiesLost} parties lost, ${world.caravans.length} caravans (${world.caravans.map(caravan => caravan.state).join(', ')}), ${world.tally.traded} goods traded`;
+    const summary = `${world.people.length} people, ${world.lurkers.length} lurkers, ${world.objects.size} objects, ${world.tally.destroyed} lost, ${world.tally.partiesLost} parties lost, ${world.caravans.length} caravans (${world.caravans.map(caravan => caravan.state).join(', ')}), ${world.tally.traded} goods traded, ${world.tally.came} came (${walkingAtSave} walking at the save)`;
     generate(seed + 1); run(300);
     const extra = loadGame(JSON.parse(saved));
     run(steps);

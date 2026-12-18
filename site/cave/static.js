@@ -2,7 +2,7 @@
 // for raised things, and redrawn only where something changes (redrawAreas) or grass grows (repaintTiles).
 // The frame (render.js) copies the visible part of it each frame and lights it.
 
-import { world, MAP, WALL, WATER, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, POST_SIZE, MINE_SIZE, GOODS, MINE_HOLDS, hash, keyOf, tileOf, footprint } from './world.js?v=ASSET_VERSION';
+import { world, MAP, WALL, WATER, CAMP_TENTS, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, POST_SIZE, MINE_SIZE, GOODS, MINE_HOLDS, hash, keyOf, tileOf, footprint } from './world.js?v=ASSET_VERSION';
 
 export const HALF_W = 12, HALF_H = 6;          // tiles are 24 x 12 pixels
 export const OX = MAP * HALF_W + 24, OY = 110;  // where tile (0, 0) sits in the static buffer
@@ -336,26 +336,31 @@ function drawSpire(i, j) {
   polygon([[x, y], [x + width, y], [x, y - height]], spireDark);
 }
 
-// A ridge tent over 3 x 2 tiles: the ridge runs along i, the entrance faces +i. An abandoned one is faded
-// to a dusty gray, so a tent that starved stands out among the others.
-const dust = rgb('#8a8590');
-function drawTent(i, j, variant, abandoned) {
-  const color = abandoned ? mix(canvasColors[variant % canvasColors.length], dust, 0.75) : canvasColors[variant % canvasColors.length];
-  const ti = i + 0.15, tj = j + 0.2, length = TENT_LENGTH - 0.3, depth = TENT_DEPTH - 0.4, ridge = 24;
-  const middle = tj + depth / 2;
-  polygon([iso(ti, tj), iso(ti + length, tj), iso(ti + length, middle, ridge), iso(ti, middle, ridge)], shade(color, 0.8));
-  polygon([iso(ti, middle, ridge), iso(ti + length, middle, ridge), iso(ti + length, tj + depth), iso(ti, tj + depth)], color);
-  // Seams down the front slope, where the canvas panels meet
-  for (const at of [length / 3, length * 2 / 3]) {
-    for (let t = 0.1; t < 1; t += 0.04) dot(...iso(ti + at, middle + t * depth / 2, ridge * (1 - t)), shade(color, 0.85));
-  }
-  polygon([iso(ti + length, tj), iso(ti + length, middle, ridge), iso(ti + length, tj + depth)], shade(color, 1.12));
-  polygon([iso(ti + length, tj + depth * 0.3), iso(ti + length, middle, ridge * 0.62), iso(ti + length, tj + depth * 0.7)], shade(color, 0.42));
-  // Tent poles poking out above the ridge at both ends
-  for (const at of [0, length]) {
-    const [x, y] = iso(ti + at, middle, ridge);
-    dot(x, y - 1, logDark); dot(x, y - 2, logDark);
-  }
+// A campground over 3 x 2 tiles: three small ridge tents (CAMP_TENTS), each in its own canvas, with a dark door at
+// the end of its ridge. Whether someone lives in one shows by the candle in its door, drawn each frame (render.js).
+export const CAMP_RIDGE = 13;
+// A point on a small tent: `along` its ridge from the back end, `across` it from the far side, `up` in pixels
+export function campTentPoint(tent, along, across, up = 0) {
+  return tent.alongJ ? iso(tent.ci + across, tent.cj + along, up) : iso(tent.ci + along, tent.cj + across, up);
+}
+function drawCampground(i, j, variant) {
+  CAMP_TENTS.forEach((place, k) => {
+    const color = canvasColors[(variant + k) % canvasColors.length];
+    const tent = { ...place, ci: i + place.i, cj: j + place.j };
+    const length = place.alongJ ? place.depth : place.length, width = place.alongJ ? place.length : place.depth, middle = width / 2;
+    const at = (along, across, up) => campTentPoint(tent, along, across, up);
+    polygon([at(0, 0), at(length, 0), at(length, middle, CAMP_RIDGE), at(0, middle, CAMP_RIDGE)], shade(color, 0.8));
+    polygon([at(0, middle, CAMP_RIDGE), at(length, middle, CAMP_RIDGE), at(length, width), at(0, width)], color);
+    // A seam down the near slope, where the canvas panels meet
+    for (let t = 0.15; t < 1; t += 0.08) dot(...at(length / 2, middle + t * middle, CAMP_RIDGE * (1 - t)), shade(color, 0.85));
+    polygon([at(length, 0), at(length, middle, CAMP_RIDGE), at(length, width)], shade(color, 1.12));
+    polygon([at(length, width * 0.28), at(length, middle, CAMP_RIDGE * 0.62), at(length, width * 0.72)], shade(color, 0.42));
+    // Tent poles poking out above the ridge at both ends
+    for (const end of [0, length]) {
+      const [x, y] = at(end, middle, CAMP_RIDGE);
+      dot(x, y - 1, logDark); dot(x, y - 2, logDark);
+    }
+  });
 }
 
 // A stockpile: a dark bed with a post at each corner and a pennant on the back one, green for stalks and pale
@@ -643,7 +648,7 @@ function drawTile(i, j, drawAt) {
   if (anchor === undefined) return;
   const object = world.objects.get(anchor), [ai, aj] = tileOf(anchor);
   drawingObject = true;
-  if (object.type === 'tent') drawTent(ai, aj, object.variant, object.abandoned);
+  if (object.type === 'tent') drawCampground(ai, aj, object.variant);
   if (object.type === 'fire') drawFirePit(ai, aj);
   if (object.type === 'pile') drawStockpile(ai, aj, object);
   if (object.type === 'post') drawPost(ai, aj);

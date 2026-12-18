@@ -312,6 +312,7 @@ const LAST_W = (textWidth('F') + Math.max(textWidth('Inspect'), textWidth('Speed
 // The small icons beside the stock: a stalk with its bud, and a potato
 const stockIcons = {
   stalks: { rows: ['...bb..', '...bb..', '...s...', '.lls...', '..ls.l.', '...sll.', '...s...'], colors: { b: rgb('#f2ecc8'), s: rgb('#3f8a4c'), l: rgb('#5aaa5e') } },
+  people: { rows: ['..hh...', '.hssh..', '..ss...', '.cccc..', 'c.cc.c.', '..pp...', '.p..p..'], colors: { h: rgb('#6b4a2a'), s: rgb('#e8b48e'), c: rgb('#5CC8CC'), p: rgb('#3a3a46') } },
   potatoes: { rows: ['.......', '..LLl..', '.LLlll.', 'LlllldD', '.lldddD', '..dDD..', '.......'], colors: { L: rgb('#d8c4a0'), l: rgb('#a89c88'), d: rgb('#7a6e5c'), D: rgb('#4e4538') } },
 };
 function stockIcon(name, x, y) {
@@ -344,19 +345,26 @@ export function hudAt(x, y, viewWidth, viewHeight) {
   return inside(panel, x, y) ? { panel: true } : null;
 }
 
-// Draws the HUD into the frame. `state`: { tool, stock, food (the shown settlement's), settlement (its number, or
+// Draws the HUD into the frame. `state`: { tool, people (the shown settlement's beds, see bedsOf), stock, food (the shown settlement's), settlement (its number, or
 // null), costs, foodCosts (in potatoes), hint, fast (twice the speed), hovered (what hudAt gave, or null) }
 export function drawHud(frame, viewWidth, viewHeight, state) {
   out = frame; width = viewWidth; height = viewHeight;
   const { panel, buttons } = layout(width, height);
   const isHovered = box => state.hovered && state.hovered.x === box.x && state.hovered.y === box.y;
 
-  // Which settlement the stock below is for, top left: settlements keep their stocks apart
+  // Which settlement the stock below is for, top left: settlements keep their stocks apart. Beside its name, its
+  // people: those living there and its beds (no room for a third row in the stock at 1400 pixels)
   if (state.settlement !== null && state.settlement !== undefined) {
-    const label = `Camp ${state.settlement}`, w = (textWidth(label) + 10) * UI, h = 13 * UI;
+    const label = `Camp ${state.settlement}`, people = state.people ? `${state.people.settled}/${state.people.beds}` : null;
+    const w = (textWidth(label) + 10 + (people ? 12 + textWidth(people) : 0)) * UI, h = 13 * UI;
     block(6 * UI, 6 * UI, w, h, colors.panel, 0.85);
     frameAround(6 * UI, 6 * UI, w, h, colors.edge);
     text(label, 11 * UI, 10 * UI, colors.text);
+    if (people) {
+      const peopleX = (11 + textWidth(label) + 5) * UI;
+      stockIcon('people', peopleX, 9 * UI);
+      text(people, peopleX + 8 * UI, 10 * UI, state.people.settled ? colors.text : colors.short);
+    }
   }
 
   // The hint, above the panel, wrapped to the panel's width or the window's

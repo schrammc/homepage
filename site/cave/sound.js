@@ -175,6 +175,9 @@ export function updateSound() {
     const out = placed(x, y, 1);
     if (!out) continue;
     const time = context.currentTime + 0.02;
+    // People coming and going make no sound of their own; someone taken on the way, a snarl and a blow
+    if (type === 'came' || type === 'left') continue;
+    if (type === 'newcomer') { if (snarl(x, y, 0.9)) nextSnarl = now + between(2, 4); thud(time + 0.15, out, 0.7); continue; }
     if (type === 'struck') { knock(time, out, 1); thud(time + 0.12, out, 0.8); knock(time + between(0.25, 0.4), out, 0.7); continue; }
     if (type === 'caravan') { tearingFold(time, out, false); continue; }
     [timberCrash, tearingFold, rubbleCollapse][Math.floor(random() * 3)](time, out, IRON.has(type));

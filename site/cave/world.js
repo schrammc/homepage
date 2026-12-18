@@ -107,10 +107,15 @@ export const world = {
   // Caravans (caravans.js): two people, a donkey and a lantern, one to each trading post, fetching food from other
   // settlements. Not objects either.
   caravans: [],
+  // People walking in from the dark to a free bed, or out into it, each with a small lantern (newcomers.js)
+  newcomers: [],
+  // When each settlement may next take in a newcomer, by its number
+  newcomerDue: {},
   time: 0,          // milliseconds of simulation so far
   // Where the stalks went, for the balance check: harvested, burned in fires, wasted (fed to a fire past full),
   // stored in and fetched from stockpiles, carried inside a tent by someone going home; and the food:
-  // potatoes dug and eaten, tents abandoned; potatoes the lurkers ate, buildings they brought down and parties they took
+  // potatoes dug and eaten; people who came in from the dark, who left, who were taken on the way, who were lost with a
+  // tent; potatoes the lurkers ate, buildings they brought down and parties they took
   tally: null,
   // The simulation's own random numbers, seeded with the cave, so the same cave and the
   // same actions at the same ticks play out the same way
@@ -140,8 +145,40 @@ export const newMine = (yields = 'iron') => ({ type: 'mine', yields, iron: 0, co
 // An iron brazier, full: it comes with its first load of coal, as a fire comes with its first stalks
 export const newBrazier = () => ({ type: 'brazier', phase: Math.random() * 100, fuel: 1 });
 export const newForge = (makes = 'tools') => ({ type: 'forge', makes, iron: 0, swords: 0, tools: 0, progress: 0 });
-// A tent eats once a minute from a stockpile of potatoes near it; `hungrySince` is when it last found none (null while fed)
-export const newTent = (variant, nextSpawn) => ({ type: 'tent', variant, nextSpawn, nextMeal: world.time + 60000, hungrySince: null, abandoned: false });
+// A campground: three small tents, a bed each. `beds` holds who lives in each (their looks), or null for a free one;
+// `arriving` marks a newcomer still on the way in from the dark (newcomers.js). Its residents eat from the stockpiles
+// near it; `hungrySince` is when it last found none (null while fed).
+export const BEDS_PER_TENT = 3;
+export const newTent = (variant, nextSpawn, residents = []) => ({
+  type: 'tent', variant, nextSpawn, nextMeal: world.time + 60000, hungrySince: null,
+  beds: Array.from({ length: BEDS_PER_TENT }, (_, bed) => (residents[bed] ? { ...residents[bed] } : null)),
+});
+// The three small tents on a campground's 3 x 2 tiles, in tiles from its corner: two on the right, one behind the
+// other, with their doors at the +i end, and one along the left with its door at the +j end. Every door faces open
+// ground, so the candle in it is never hidden by another tent. Bed k is tent k.
+export const CAMP_TENTS = [
+  { i: 1.6, j: 0.1, length: 1.32, depth: 0.82, alongJ: false },
+  { i: 1.6, j: 1.06, length: 1.32, depth: 0.82, alongJ: false },
+  { i: 0.12, j: 0.12, length: 0.9, depth: 1.76, alongJ: true },
+];
+// What someone looks like; nothing else about them is kept. From the simulation's random numbers for newcomers (so
+// a loaded game goes on the same), from Math.random for the party a player equips.
+const hairColors = ['#3b2a22', '#6b4a2a', '#2a2a2e', '#8a6a3a'];
+const skinColors = ['#e8b48e', '#c48e6a', '#8a5e44'];
+const shirtColors = ['#3b4c5c', '#6a3b36', '#4c5c3b', '#5a4a6a', '#7a6a3a', '#2e5a5c', '#7a4a5e', '#8a5a2e'];
+export const newLooks = (random = world.random) => {
+  const pick = list => list[Math.floor(random() * list.length)];
+  return { hair: pick(hairColors), skin: pick(skinColors), shirt: pick(shirtColors) };
+};
+// A settlement's beds: how many there are, how many are taken by people who live there, and by people on the way in
+export function bedsOf(settlement) {
+  let beds = 0, settled = 0, arriving = 0;
+  for (const object of world.objects.values()) {
+    if (object.type !== 'tent' || object.settlement !== settlement) continue;
+    for (const resident of object.beds) { beds++; if (resident?.arriving) arriving++; else if (resident) settled++; }
+  }
+  return { beds, settled, arriving };
+}
 export const tileOf = key => [Math.floor(key / MAP), key % MAP];
 
 // What building costs, in stalks taken from the stockpiles. Removing gives nothing back.
@@ -283,7 +320,7 @@ export function besideVein(target) {
 export function generate(seed) {
   world.seed = seed;
   world.time = 0;
-  world.tally = { harvested: 0, burned: 0, wasted: 0, stored: 0, fetched: 0, carriedInside: 0, dug: 0, eaten: 0, abandoned: 0, lurkersAte: 0, destroyed: 0, partiesLost: 0, traded: 0, mined: 0, smithed: 0, coalMined: 0, coalBurned: 0, caravanStrikes: 0, caravansLost: 0, lurkersTook: 0 };
+  world.tally = { harvested: 0, burned: 0, wasted: 0, stored: 0, fetched: 0, carriedInside: 0, dug: 0, eaten: 0, came: 0, left: 0, newcomersTaken: 0, peopleLost: 0, lurkersAte: 0, destroyed: 0, partiesLost: 0, traded: 0, mined: 0, smithed: 0, coalMined: 0, coalBurned: 0, caravanStrikes: 0, caravansLost: 0, lurkersTook: 0 };
   world.random = seededRandom(seed ^ 0x5EED);
   const random = seededRandom(seed);
   for (let attempt = 0; attempt < 20; attempt++) {
@@ -364,6 +401,8 @@ export function generate(seed) {
   world.people = [];
   world.parties = [];
   world.caravans = [];
+  world.newcomers = [];
+  world.newcomerDue = {};
   world.lurkers = null;
   world.redraw = [];
   world.fallen = [];
