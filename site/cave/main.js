@@ -6,11 +6,11 @@
 // world.js, the light in light.js, what grows and burns in simulation.js, the people in
 // people.js and their range in range.js, and all drawing in render.js.
 
-import { world, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, LARDER_SIZE, LARDER_HOLDS, COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newLarder, newMarker, newTent, stock, food, pay } from './world.js?v=ASSET_VERSION';
+import { world, PILE_HOLDS, LARDER_HOLDS, COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newLarder, newMarker, newTent, stock, food, pay } from './world.js?v=ASSET_VERSION';
 import { lit, litToBuild, fieldLight, GRASS_GROWS_ABOVE } from './light.js?v=ASSET_VERSION';
 import { STEP, step, buildStartingBase, STARVES_AFTER } from './simulation.js?v=ASSET_VERSION';
 import { MARKER_RANGE, tentsServedBy, rangeTiles, markerReach } from './range.js?v=ASSET_VERSION';
-import { useStickCursor, drawHud, hudAt } from './hud.js?v=ASSET_VERSION';
+import { useStickCursor, drawHud, hudAt, TOOLS } from './hud.js?v=ASSET_VERSION';
 import { camera, attach, buildStatic, redrawAreas, repaintTiles, render, clampCamera, centerOn, fitToWindow, tileAt, viewAt, VIEW_W, VIEW_H } from './render.js?v=ASSET_VERSION';
 
 const canvas = document.querySelector('.cave');
@@ -25,13 +25,15 @@ let hudHover = null;
 let hint = 'Hover anything built to inspect it. Pick something to build below, Q to inspect again. Drag or use the arrow keys to look around.';
 
 
-// What a click on the hovered tile would affect: a tent is centred on the cursor,
+// What each tool builds
+const BUILD = {
+  fire: newFire, pile: newPile, field: newField, larder: newLarder, marker: newMarker,
+  tent: () => newTent(Math.floor(Math.random() * 4), world.time + 2500),
+};
+
+// What a click on the hovered tile would affect: a tent is centred on the cursor along its length,
 // removing targets the whole object under it
 function targetOf(tile) {
-  if (tool === 'tent') return { i: tile.i - 1, j: tile.j, length: TENT_LENGTH, depth: TENT_DEPTH };
-  if (tool === 'pile') return { i: tile.i, j: tile.j, length: PILE_SIZE, depth: PILE_SIZE };
-  if (tool === 'field') return { i: tile.i, j: tile.j, length: FIELD_SIZE, depth: FIELD_SIZE };
-  if (tool === 'larder') return { i: tile.i, j: tile.j, length: LARDER_SIZE, depth: LARDER_SIZE };
   if (tool === 'remove') {
     const anchor = world.occupied.get(keyOf(tile.i, tile.j));
     if (anchor !== undefined) {
@@ -40,7 +42,9 @@ function targetOf(tile) {
       return { i, j, length, depth, anchor };
     }
   }
-  return { i: tile.i, j: tile.j, length: 1, depth: 1 };
+  if (!BUILD[tool]) return { i: tile.i, j: tile.j, length: 1, depth: 1 };
+  const [length, depth] = footprint({ type: tool });
+  return { i: tool === 'tent' ? tile.i - 1 : tile.i, j: tile.j, length, depth };
 }
 
 function canPlace(target) {
@@ -54,33 +58,33 @@ const NAMES = { fire: 'A fire', tent: 'A tent', pile: 'A woodpile', field: 'A fi
 const costOf = name => `${NAMES[name]} costs ${COSTS[name] || 'nothing'}${COSTS[name] ? ' stalks' : ''}`;
 
 // Why a build can't go here, for the hint
-const ROOM_NEEDED = { fire: 'a tile', tent: '3 × 2 tiles', pile: '2 × 2 tiles', field: '2 × 2 tiles', larder: '2 × 2 tiles', marker: 'a tile' };
 function whyNot(target) {
   if (stock() < COSTS[tool]) return `Not enough stalks. ${costOf(tool)}, and the woodpiles hold ${stock()}.`;
-  if (!roomFor(target)) return `Not enough room here. This needs ${ROOM_NEEDED[tool]} of open floor.`;
+  const room = target.length * target.depth === 1 ? 'a tile' : `${target.length} × ${target.depth} tiles`;
+  if (!roomFor(target)) return `Not enough room here. This needs ${room} of open floor.`;
   if (tool === 'tent' && litToBuild(target)) return 'Too dark here. A tent needs to stand close to a fire.';
   return 'Too dark here. You can only build in the light.';
 }
 
+// What the hint line says once something is built
+const BUILT = {
+  field: 'Workers plant a field near their tent once it is lit well enough to grow, and bring the potatoes to a larder.',
+  larder: 'Every tent eats a potato a minute from a larder within its range.',
+  marker: `A marker within a tent's range stretches it by ${MARKER_RANGE} steps of walking from the marker, and a second marker within that by ${MARKER_RANGE} more, as long as both are lit.`,
+};
+
 function useTool(tile) {
   const target = targetOf(tile);
   if (!canPlace(target)) {
-    if (tool !== 'inspect' && tool !== 'remove') hint = whyNot(target);
+    if (BUILD[tool]) hint = whyNot(target);
     return;
   }
-  const key = keyOf(target.i, target.j);
-  if (tool !== 'remove' && COSTS[tool]) pay(COSTS[tool], target.i + (target.length - 1) / 2, target.j + (target.depth - 1) / 2);
   if (tool === 'remove') world.objects.delete(target.anchor);
-  else if (tool === 'tent') world.objects.set(key, newTent(Math.floor(Math.random() * 4), world.time + 2500));
-  else if (tool === 'pile') world.objects.set(key, newPile());
-  else if (tool === 'field') world.objects.set(key, newField());
-  else if (tool === 'larder') world.objects.set(key, newLarder());
-  else if (tool === 'marker') world.objects.set(key, newMarker());
-  else world.objects.set(key, newFire());
-  hint = tool === 'field' ? 'Workers plant a field near their tent once it is lit well enough to grow, and bring the potatoes to a larder.'
-    : tool === 'larder' ? 'Every tent eats a potato a minute from a larder within its range.'
-    : tool === 'marker' ? `A marker within a tent's range stretches it by ${MARKER_RANGE} steps of walking from the marker, and a second marker within that by ${MARKER_RANGE} more, as long as both are lit.`
-    : 'You can only build in the light.';
+  else {
+    if (COSTS[tool]) pay(COSTS[tool], target.i + (target.length - 1) / 2, target.j + (target.depth - 1) / 2);
+    world.objects.set(keyOf(target.i, target.j), BUILD[tool]());
+    hint = BUILT[tool] ?? 'You can only build in the light.';
+  }
   rebuildOccupancy();
   world.redraw.push(target);
 }
@@ -157,6 +161,7 @@ function selectTool(name) {
   if (name === tool && name !== 'inspect') name = 'inspect';
   tool = name;
   if (name === 'inspect') hint = 'Hover anything built to inspect it.';
+  if (name === 'remove') hint = 'Click anything built to take it away. Nothing comes back, and a woodpile or a larder loses what it holds.';
   if (COSTS[name] !== undefined) hint = `${costOf(name)}, taken from the woodpiles. You can only build in the light.`;
   if (name === 'marker') hint = `${costOf(name)}. Lit within a tent's range, it stretches the range by ${MARKER_RANGE} steps of walking from itself; a second marker within that, ${MARKER_RANGE} more.`;
 }
@@ -203,16 +208,12 @@ canvas.addEventListener('pointerup', event => {
 });
 canvas.addEventListener('pointerleave', () => { if (!press) { hover = null; hudHover = null; } });
 
+// The keys are the ones the HUD shows on its buttons
+const TOOL_KEYS = new Map(TOOLS.map(({ tool: name, key }) => [key, name]));
 const keys = new Set();
 addEventListener('keydown', event => {
   if (event.key === 'q' || event.key === 'Q' || event.key === 'Escape') selectTool('inspect');
-  if (event.key === '1') selectTool('fire');
-  if (event.key === '2') selectTool('tent');
-  if (event.key === '3') selectTool('pile');
-  if (event.key === '4') selectTool('field');
-  if (event.key === '5') selectTool('larder');
-  if (event.key === '6') selectTool('marker');
-  if (event.key === '7') selectTool('remove');
+  if (TOOL_KEYS.has(event.key)) selectTool(TOOL_KEYS.get(event.key));
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's'].includes(event.key)) {
     keys.add(event.key); event.preventDefault();
   }
