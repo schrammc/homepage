@@ -14,15 +14,19 @@ export const FIELD_SIZE = 2, LARDER_SIZE = 2, LARDER_HOLDS = 15;
 // Only potatoes for now; a field is planted with its `crop`, so other crops can follow.
 export const CROPS = { potato: { growSeconds: 120, harvest: 4 } };
 
+// Its state can be read and set again, so a saved game goes on drawing the same numbers
 export function seededRandom(seed) {
   let state = seed >>> 0;
-  return () => {
+  const next = () => {
     state = (state + 0x6D2B79F5) >>> 0;
     let t = state;
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+  next.state = () => state;
+  next.restore = saved => { state = saved >>> 0; };
+  return next;
 }
 
 export function hash(a, b, salt = 0) {

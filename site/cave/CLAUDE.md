@@ -19,6 +19,7 @@ This file and `tools/` are excluded from the deploy.
 - `render.js` – each frame: the light pass over the static layer, sprites, overlays; the camera.
 - `main.js` – the entry point: tools, input, the main loop.
 - `sound.js` – the sound, made in code: fires, lurkers, building.
+- `save.js` – saving and loading: the game as plain JSON and back.
 - `hud.js` – everything over the cave: the HUD drawn into the frame (pixel font, icons, layout and hit testing)
   and the stick cursor.
 - `tools/check.js` – snapshot and performance checks, see below.
@@ -274,6 +275,16 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   removing scrapes and thuds softly. It has its own random numbers, so the seeded snapshots stay the same.
   Sounds are checked by recording the page's output in Playwright (a tap on the destination) and looking at
   a spectrogram; how they sound in the end is a matter for ears.
+- **Saving** (`save.js`, not yet reachable in the game): `saveGame(extra)` turns the game into a plain object for
+  JSON, `loadGame(saved)` puts it back and returns `extra` (for what belongs with a game but isn't the world's,
+  like the camera). The cave follows from the seed, so a save holds only what changes: the clock, the
+  simulation's random state (`seededRandom` can give and take its state), the grass (base64 of the typed
+  arrays), each mushroom bed's green and stalks, the objects in their order, the people (a person's bed as its
+  index), the lurkers and the tally; about 23 KB. Derived things (occupancy, light, ranges, the static layer)
+  are worked out again. A save names its format (`dark-cave`) and version; a change that old saves can't be
+  read into raises `SAVE_VERSION` and adds an upgrade step. A save that isn't one, is newer, or is for another
+  cave size is refused before anything is touched. The lurkers work out their fields on a clock of cave time
+  (every even 2 s) so a loaded game goes on step for step like the one saved.
 - **Cursor:** a little wooden stick over the cave, its whittled tip the hotspot; drawn in `hud.js` at two sizes
   (`image-set`, sharp on high-density screens) and handed to the stylesheet as `--stick-cursor`.
 - Camera: drag with the mouse, or arrow keys / WASD.
@@ -315,6 +326,10 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   second at 130–150 ms became a redraw of 0.8 ms, and the slowest frame went from 153 to 17 ms. With a fire
   on every fourth tile of that cave, a frame took 58 ms and now takes 27 ms (light only for what is on
   screen). On today's 56 × 56 nothing got slower.
+- `node site/cave/tools/check.js roundtrip` saves five games after 4 minutes, plays each on for 4 more, then plays
+  another cave, loads the save and plays the same 4 minutes: both must end the same, down to every number (they
+  do, a lost base included; leaving out the random state is caught). Also checks that broken, newer and
+  wrong-size saves are refused and leave the world alone.
 - `node site/cave/tools/check.js performance` measures render time with one fire and with a fire on every fourth
   tile (placed directly, as the build tools only work in the light), and checks that there is exactly one
   animation loop after hiding and showing the tab.

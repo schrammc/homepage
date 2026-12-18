@@ -8,6 +8,8 @@
 //                                                       fast-forward the starting base, left alone
 //                                                       (or with one field added), and report where
 //                                                       the stalks and the potatoes went
+//   node site/cave/tools/check.js roundtrip            save a running game, load it, and check that it goes on
+//                                                       exactly as the game it was saved from
 //   node site/cave/tools/check.js stress [size]         a large cave (168 x 168 by default) with a colony of
 //                                                       27 tents, about 80 people and 40 stand-ins for
 //                                                       hostiles (A* and a shared flow field): simulation step times in Node, then
@@ -459,6 +461,53 @@ async function stressFrames(mapSize) {
   if (errors.length) { console.error('Errors on the page:\n' + errors.join('\n')); process.exitCode = 1; }
 }
 
+// Saving and loading: a game is saved, played on, then the save is loaded (after another cave was played in
+// between, so nothing left over from before can help) and played on just as long; both must come out the same.
+// Saved at an even 2 s of cave time, where the lurkers' fields are fresh (see save.js).
+async function roundtrip(seeds, minutes) {
+  const load = name => import(`${pathToFileURL(path.join(SITE, 'cave', name)).href}?v=ASSET_VERSION`);
+  const { world, generate } = await load('world.js');
+  const { step, buildStartingBase } = await load('simulation.js');
+  const { saveGame, loadGame } = await load('save.js');
+  const run = steps => { for (let k = 0; k < steps; k++) step(); };
+  const snapshot = () => { const saved = saveGame({ view: [1, 2] }); delete saved.savedAt; return JSON.stringify(saved); };
+  const firstDifference = (a, b, where = '') => {
+    if (JSON.stringify(a) === JSON.stringify(b)) return null;
+    if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return `${where}: ${JSON.stringify(a)} vs ${JSON.stringify(b)}`;
+    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      const found = firstDifference(a[key], b[key], `${where}.${key}`);
+      if (found) return found;
+    }
+    return where;
+  };
+  const steps = minutes * 600;
+  let failed = false;
+  for (const seed of seeds) {
+    const [i, j] = generate(seed);
+    buildStartingBase(i, j);
+    run(steps);
+    const saved = snapshot();
+    run(steps);
+    const played = snapshot();
+    const summary = `${world.people.length} people, ${world.lurkers.length} lurkers, ${world.objects.size} objects, ${world.tally.destroyed} lost`;
+    generate(seed + 1); run(300);
+    const extra = loadGame(JSON.parse(saved));
+    run(steps);
+    const replayed = snapshot();
+    const same = played === replayed;
+    if (!same) failed = true;
+    console.log(`seed ${String(seed).padEnd(7)} ${same ? 'same' : 'DIFFERENT'}  save ${(saved.length / 1024).toFixed(1)} KB  extra ${JSON.stringify(extra)}  at the end: ${summary}`);
+    if (!same) console.log('  first difference:', firstDifference(JSON.parse(played), JSON.parse(replayed)));
+  }
+  // What a broken or foreign save does: an error, and the world untouched
+  const before = snapshot();
+  for (const [label, bad] of [['not a save', { hello: 1 }], ['newer', { format: 'dark-cave', version: 99 }], ['other size', { ...JSON.parse(before), map: 3 }]]) {
+    try { loadGame(bad); console.log(`${label}: loaded, which it should not`); failed = true; } catch (error) { console.log(`${label}: refused (${error.message})`); }
+  }
+  if (snapshot() !== before) { console.log('a refused save changed the world'); failed = true; }
+  if (failed) process.exitCode = 1;
+}
+
 async function stress(mapSize) {
   await stressSimulation(mapSize, 10);
   await stressFrames(mapSize);
@@ -469,8 +518,9 @@ if (command === 'snapshots' && rest[0]) snapshots(rest[0]);
 else if (command === 'compare' && rest.length === 2) compare(rest[0], rest[1]);
 else if (command === 'performance') measurePerformance();
 else if (command === 'stress') stress(Number(rest[0]) || 168);
+else if (command === 'roundtrip') roundtrip(BALANCE_SEEDS.slice(0, 5), 4);
 else if (command === 'balance') {
   const withField = rest[0] === 'field', numbers = rest.slice(withField ? 1 : 0).map(Number);
   balance(withField, numbers[0] || 30, numbers.length > 1 ? numbers.slice(1) : BALANCE_SEEDS);
 }
-else { console.error('Usage: node site/cave/tools/check.js snapshots <dir> | compare <dirA> <dirB> | performance | balance [field] [minutes] [seed ...] | stress [size]'); process.exitCode = 2; }
+else { console.error('Usage: node site/cave/tools/check.js snapshots <dir> | compare <dirA> <dirB> | performance | balance [field] [minutes] [seed ...] | roundtrip | stress [size]'); process.exitCode = 2; }

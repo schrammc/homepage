@@ -204,7 +204,9 @@ function updateLurker(lurker, delta) {
 
 export function updateLurkers(delta) {
   if (!world.lurkers) placeLurkers();
-  if (world.time - fieldsAt >= FIELDS_EVERY || fieldsForObjects !== world.objectChanges) updateFields();
+  // On a clock of their own (every FIELDS_EVERY of cave time, not 2 s after the last time), so a saved game
+  // that is loaded again works its fields out at the same moments as the game it was saved from
+  if (Math.floor(world.time / FIELDS_EVERY) !== Math.floor(fieldsAt / FIELDS_EVERY) || fieldsForObjects !== world.objectChanges) updateFields();
   for (const lurker of world.lurkers) {
     lurker.fromI = lurker.i; lurker.fromJ = lurker.j;
     updateLurker(lurker, delta);
