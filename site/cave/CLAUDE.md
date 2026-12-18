@@ -274,15 +274,20 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   a cave of 168 × 168, leads any number of walkers to the nearest goal. The lurkers walk by two, so that each
   doesn't search the whole cave on its own; the stress check's stand-ins for hostiles use one too. `withinWalk` (ranges) is the same search with a budget.
 - **Lurkers** (`lurkers.js`): four-legged creatures, black with glowing red eyes, one per 300 open tiles and at
-  least three, placed at the start in the deep dark. They never step on ground lit 0.2 or more (the light people
-  work in), and flee at once if the ground under them becomes lit. Their cycle: rest in the dark (15–45 s), prowl
-  up to the edge of the light, lurk there (10–25 s), withdraw eight steps into the dark. A building is in the
+  least three, placed at the start anywhere in the dark, at least 10 steps from the light. They never step on
+  ground lit 0.2 or more (the light people work in), and flee at once if the ground under them becomes lit. A
+  lurker that senses light (within 15 steps of its edge) cycles: rest in the dark (15–45 s), prowl up to the
+  edge of the light, lurk there (10–25 s), withdraw eight steps into the dark. One further away goes about its
+  business: it roams 3–8 steps, mostly straight on and never back, rests 6–20 s, and roams again, until it
+  wanders close enough to a light to come and look. Until December 2026 they all started within 40 steps of the
+  light and came for it, so at the start every lurker in the cave converged on the first fire; now 2–3 are at a
+  fire at a time. A building is in the
   dark when none of its tiles is lit 0.2; any lurker within 25 steps then goes for it: it eats the potatoes in a
   larder (one every 4 s each), then gnaws at the building, whatever it is (fire pit, tent, woodpile, larder,
   field, marker), until it falls: 180 s for one lurker at a tent, 120 at a fire pit or larder, 90 at a woodpile,
   60 at a field or marker; two take half as long. A fallen building is gone, with what it held and, for a tent,
   its people. The light is the only defence: nothing fights them, they can't die, and gnawing isn't repaired.
-  They walk by two flow fields shared by all: to the edge of the light (within 40 steps of it) and to the
+  They walk by two flow fields shared by all: to the edge of the light (within 15 steps of it) and to the
   buildings in the dark, worked out again every 2 s and whenever objects change. Drawn as an 8 × 5 silhouette
   facing the way it walks, legs moving, head dipping while it feeds; in the dark only the eyes show, at the
   edge of the light the body does too. Hidden behind walls, without a ghost (it isn't the player's). Inspecting

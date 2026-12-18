@@ -2,7 +2,8 @@
 // (LIGHT_TO_WORK_IN, the light people work in). They come up to the edge of the light, lurk there a while and
 // withdraw again. Where a light has gone out they eat the potatoes in the larders left in the dark, and gnaw at
 // whatever else was built there until it falls. Nothing fights them: light is the only defence, and once the
-// ground under one is lit, it flees.
+// ground under one is lit, it flees. Those too far from any light to sense it roam the dark on their own, and
+// one that wanders close enough comes to look.
 //
 // They walk by two flow fields shared by all of them (see paths.js): toward the edge of the light, and toward
 // the buildings left in the dark. Both are worked out again every couple of seconds, as the light moves.
@@ -14,8 +15,10 @@ import { walkingDistances, downhill } from './paths.js?v=ASSET_VERSION';
 const OPEN_TILES_PER_LURKER = 300, FEWEST = 3;
 const STARTS_AT_LEAST = 10;            // steps into the dark from the edge of the light, at the start
 // Tiles per millisecond: a slow prowl toward the light, a little quicker away from it and toward prey
-const APPROACH_SPEED = 0.0005, WITHDRAW_SPEED = 0.0008, RAID_SPEED = 0.0007;
+const APPROACH_SPEED = 0.0005, WITHDRAW_SPEED = 0.0008, RAID_SPEED = 0.0007, ROAM_SPEED = 0.0004;
 const LURK_SECONDS = [10, 25], REST_SECONDS = [15, 45];
+// Roaming: a few steps in about the same direction, then a pause
+const ROAM_STEPS = [3, 8], ROAM_REST_SECONDS = [6, 20];
 const WITHDRAW_STEPS = 8;
 // How far a lurker comes for a building in the dark, in steps: on a large cave not every lurker in it comes at once
 const SCENTS_PREY_WITHIN = 25;
@@ -24,9 +27,9 @@ const EATS_EVERY = 4000;               // milliseconds per potato, per lurker
 const TOUGHNESS = { tent: 180, fire: 120, pile: 90, larder: 120, field: 60, marker: 60 };
 const FIELDS_EVERY = 2000;             // milliseconds of game time between new flow fields
 
-// How far from the light the lurkers' way to it is worked out, in steps: one further off stays in the deep dark
-// until the light comes closer
-const SEES_LIGHT_WITHIN = 40;
+// How far from the light a lurker senses it, in steps (the lurkers' way to it is worked out that far): one further
+// off roams the dark until it happens to come this close. At 40 every lurker in a large cave came for the first fire.
+const SEES_LIGHT_WITHIN = 15;
 
 // Ground a lurker may stand on: open floor in the dark, marked once each time the fields are worked out, as
 // the fields ask about every tile several times
@@ -96,7 +99,7 @@ function awayFromLight(i, j) {
 
 const between = ([low, high]) => (low + world.random() * (high - low)) * 1000;
 
-// In the deep dark, at least STARTS_AT_LEAST steps from the light where possible
+// Anywhere in the dark, at least STARTS_AT_LEAST steps from the light where possible: spread over the whole cave
 function placeLurkers() {
   updateFields();
   let open = 0;
@@ -106,8 +109,7 @@ function placeLurkers() {
     open++;
     if (!dark(i, j)) continue;
     anyDark.push([i, j]);
-    const cost = toEdge[keyOf(i, j)];
-    if (Number.isFinite(cost) && cost >= STARTS_AT_LEAST) deep.push([i, j]);
+    if (!(toEdge[keyOf(i, j)] < STARTS_AT_LEAST)) deep.push([i, j]);
   }
   const spots = deep.length ? deep : anyDark;
   world.lurkers = [];
@@ -117,7 +119,7 @@ function placeLurkers() {
     world.lurkers.push({
       i: i + 0.5, j: j + 0.5, fromI: i + 0.5, fromJ: j + 0.5, next: null, facing: world.random() < 0.5 ? -1 : 1,
       state: 'rest', until: world.time + between(REST_SECONDS), withdrawing: 0, prey: null, nextBite: 0,
-      phase: world.random() * 6000,
+      roaming: 0, heading: [0, 0], phase: world.random() * 6000,
     });
   }
 }
@@ -166,6 +168,27 @@ function moveToward(lurker, distance) {
   lurker.i += di / left * distance; lurker.j += dj / left * distance;
 }
 
+// The next tile of a roam: a dark neighbour, most likely the one straight ahead, never back the way it came
+function roamStep(lurker, i, j) {
+  const [hi, hj] = lurker.heading, options = [];
+  let total = 0;
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+    if ((!a && !b) || !dark(i + a, j + b)) continue;
+    if (a && b && (!dark(i + a, j) || !dark(i, j + b))) continue;
+    const along = a * hi + b * hj;
+    if ((hi || hj) && along < 0) continue;
+    const weight = a === hi && b === hj ? 6 : along > 0 ? 2 : 1;
+    options.push([a, b, weight]); total += weight;
+  }
+  let pick = world.random() * total;
+  for (const [a, b, weight] of options) {
+    pick -= weight;
+    if (pick < 0) { lurker.heading = [a, b]; return [i + a, j + b]; }
+  }
+  lurker.heading = [0, 0];  // a dead end: any way next time
+  return null;
+}
+
 function updateLurker(lurker, delta) {
   const ti = Math.floor(lurker.i), tj = Math.floor(lurker.j), tile = keyOf(ti, tj);
   // Caught by the light: away from it at once, whatever it was doing
@@ -174,7 +197,7 @@ function updateLurker(lurker, delta) {
   if (lurker.state !== 'feed' && lurker.state !== 'raid' && toPrey && Number.isFinite(toPrey[tile])) { lurker.state = 'raid'; lurker.next = null; }
 
   if (lurker.next) {
-    const speed = lurker.state === 'approach' ? APPROACH_SPEED : lurker.state === 'raid' ? RAID_SPEED : WITHDRAW_SPEED;
+    const speed = lurker.state === 'approach' ? APPROACH_SPEED : lurker.state === 'raid' ? RAID_SPEED : lurker.state === 'roam' ? ROAM_SPEED : WITHDRAW_SPEED;
     moveToward(lurker, speed * delta);
     return;
   }
@@ -194,11 +217,14 @@ function updateLurker(lurker, delta) {
   } else if (lurker.state === 'withdraw') {
     lurker.next = lurker.withdrawing-- > 0 ? awayFromLight(ti, tj) : null;
     if (!lurker.next) { lurker.state = 'rest'; lurker.until = world.time + between(REST_SECONDS); }
+  } else if (lurker.state === 'roam') {
+    lurker.next = lurker.roaming-- > 0 ? roamStep(lurker, ti, tj) : null;
+    if (!lurker.next) { lurker.state = 'rest'; lurker.until = world.time + between(ROAM_REST_SECONDS); }
   } else if (world.time >= lurker.until) {
-    // Done lurking: back into the dark. Done resting: up to the light again, if there is a way.
+    // Done lurking: back into the dark. Done resting: up to the light again if it senses it, else roam on.
     if (lurker.state === 'lurk') { lurker.state = 'withdraw'; lurker.withdrawing = WITHDRAW_STEPS; }
     else if (Number.isFinite(toEdge[tile])) lurker.state = 'approach';
-    else lurker.until = world.time + between(REST_SECONDS);
+    else { lurker.state = 'roam'; lurker.roaming = Math.round(between(ROAM_STEPS) / 1000); }
   }
 }
 
