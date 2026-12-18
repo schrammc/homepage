@@ -243,6 +243,11 @@ function caravanStatus(caravan) {
   const hurt = caravan.health < 1 ? ` Struck by lurkers: ${Math.round(caravan.health * 100)} % left.` : '';
   if (caravan.state === 'out') return `On the way to ${postName(caravan.trip.to) ?? 'a trading post'}${withCargo}.${hurt}`;
   if (caravan.state === 'back') return `On the way home${withCargo}.${hurt}`;
+  if (caravan.state === 'resting') {
+    const where = `Camp ${caravan.rest.settlement}`, then = caravan.rest.resume === 'out' ? `on to ${postName(caravan.trip.to) ?? 'a trading post'}` : 'home';
+    if (!caravan.rest.arrived) return `Badly hurt, ${Math.round(caravan.health * 100)} % left: turns aside to heal at ${where}${withCargo}.`;
+    return `Heals at ${where}${withCargo}: ${Math.round(caravan.health * 100)} %, ${Math.ceil((1 - caravan.health) * HEALS_SECONDS)} s more, then ${then}.`;
+  }
   const why = plan(caravan).why;
   if (why === 'cargo') return `Waits at home with ${cargo} that don't fit into the stores.`;
   if (why === 'healing') return `Heals at home from the lurkers' blows: ${Math.round(caravan.health * 100)} %, full in ${Math.ceil((1 - caravan.health) * HEALS_SECONDS)} s.`;
@@ -669,6 +674,7 @@ function followCaravans() {
     const name = postName(post) ?? 'a trading post';
     if (type === 'struck') hint = `Lurkers struck the caravan of ${name}${taken ? ` and took ${taken} of its goods` : ''}. It heals in a camp's light.`;
     if (type === 'caravan') hint = `Lurkers brought down the caravan of ${name} in the dark, with all it carried.`;
+    if (type === 'rest') hint = `The caravan of ${name} is badly hurt and turns aside to rest at Camp ${settlement}, with its goods.`;
     // People coming and going
     if (type === 'came') hint = `Someone came in from the dark to live in Camp ${settlement}.`;
     if (type === 'left') hint = `Someone left Camp ${settlement} for the dark: ${why === 'hungry' ? 'there was no food' : 'their tent is gone, and no other bed was free'}.`;

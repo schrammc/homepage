@@ -589,7 +589,19 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   again for 20 s (`STRUCK_GAP`). At no health it is gone, with its goods. It heals in a camp's or a vent's light like
   a party's lantern refills, two minutes from nothing to full (`HEALS_SECONDS`), and a hurt caravan doesn't set out
   from home until it has healed (`why: 'healing'`), so it dies only of four strikes on one leg. The hint says when a
-  caravan is struck (and how much was taken) or lost; its status shows its health. `world.tally` counts
+  caravan is struck (and how much was taken) or lost; its status shows its health.
+  **Rest stops** (December 2026): struck down to half its health or less on the way (`REST_BELOW`), a caravan turns
+  aside to the nearest lit ground of a camp that is no more than 12 steps of walking out of its way (`REST_DETOUR`:
+  the walk there and on to its goal at most that much longer than the walk to its goal; about 20 s more through the
+  dark), puts out its lantern there, heals to full and goes on with the leg it broke off (`restStop`, `turnAside`,
+  `goOn` in `caravans.js`; `state: 'resting'`, `rest` names the camp and the leg). It keeps its goods: nothing is
+  unloaded at a rest stop. Any camp will do, the one it just left too, when that is still within the detour. Where
+  the nearest such camp is the one it is going to, it doesn't turn aside: at the other post it heals before it sets
+  out for home, at home as before. If the light it rests in goes out, it goes on as it is. The hint says when a
+  caravan turns aside, and its status where it heals and how long it has left. With rest stops, the risk test
+  below (two camps, no camp between) lost no caravan in 40 minutes on four caves, on routes of 78–106 steps
+  (without them, 3–4 on the long routes of three of the caves): resting at the other post before the way home is
+  what saves them. Taking that rest out, or a smaller detour, would bring losses back. `world.tally` counts
   `caravanStrikes`, `caravansLost` and `lurkersTook`.
   Newcomers walking in from the dark or out into it are struck the same way, but it takes a pack of four
   (`NEWCOMER_PACK`), one strike takes them, and within 10 steps of a camp's or vent's light they are left alone

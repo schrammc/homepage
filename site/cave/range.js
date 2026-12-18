@@ -82,7 +82,7 @@ function rangeOfSettlement(settlement) {
 const rangeOf = tentKey => rangeOfSettlement(settlementOf(tentKey));
 
 // The settlements that have a range: those with a campground (nobody else would work there)
-function livingSettlements() {
+export function livingSettlements() {
   const found = new Set();
   for (const object of world.objects.values()) if (object.type === 'tent') found.add(object.settlement);
   return [...found];
@@ -130,6 +130,8 @@ export function tooCloseToAnother(i, j, settlement, within = APART) {
 
 // The tiles of a settlement's range, for outlining where it can build
 export const settlementRangeTiles = settlement => rangeOfSettlement(settlement).tiles;
+// Just its lit ground, without what stands beside it: where a caravan can stop to heal
+export const settlementLit = settlement => rangeOfSettlement(settlement).lit;
 
 // The tiles of a tent's range (its settlement's), for the inspect tool to outline: exactly the rule
 export const rangeTiles = tentKey => rangeOf(tentKey).tiles;

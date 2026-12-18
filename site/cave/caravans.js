@@ -16,10 +16,13 @@
 // it is going to is, it turns back.
 // Travelling through the dark it may be struck by a pack of lurkers (lurkers.js): each strike costs a quarter of its
 // health and 30 % of the goods it set out with on that leg (`setOutWith`), and four strikes are its end. In the light
-// of a camp or a vent it heals, from nothing to full in HEALS_SECONDS, at home and on the way alike.
+// of a camp or a vent it heals, from nothing to full in HEALS_SECONDS, at home and on the way alike. Struck down to
+// half or less, it turns aside to rest at a lit camp near its way, or at the post it is going to, and heals to full
+// there before it goes on, goods and all (see Rest stops below).
 
-import { world, GOODS, POST_SIZE, tileOf, walkable, pay, redrawObject, roomIn } from './world.js?v=ASSET_VERSION';
-import { findPath, waypoints } from './paths.js?v=ASSET_VERSION';
+import { world, GOODS, POST_SIZE, keyOf, tileOf, walkable, pay, redrawObject, roomIn } from './world.js?v=ASSET_VERSION';
+import { findPath, waypoints, walkingDistances } from './paths.js?v=ASSET_VERSION';
+import { livingSettlements, settlementLit } from './range.js?v=ASSET_VERSION';
 import { PARTY_SPEED } from './parties.js?v=ASSET_VERSION';
 import { placeLitAt } from './light.js?v=ASSET_VERSION';
 
@@ -32,6 +35,13 @@ export { GOODS };
 const LOOK_EVERY = 5000;
 // As a party's lantern fills in the light: two minutes from nothing to full
 export const HEALS_SECONDS = 120;
+// Struck down to half its health or less on the way, a caravan stops at a lit camp along its way to heal to full
+// before it goes on: two more strikes on the same leg would be its end. Only a camp it reaches with at most
+// REST_DETOUR steps of walking more than the way it would have gone anyway, so it doesn't wander off its route
+// (at 0.6 tiles a second, about 20 s more through the dark); of those, the nearest. Where that is the camp it is
+// going to, it rests there: at the other post before it turns for home, at home as always.
+export const REST_BELOW = 0.5;
+const REST_DETOUR = 12;
 
 const hairColors = ['#3b2a22', '#6b4a2a', '#2a2a2e', '#8a6a3a'];
 const skinColors = ['#e8b48e', '#c48e6a', '#8a5e44'];
@@ -140,7 +150,7 @@ function goHome(caravan) {
 }
 
 function arriveHome(caravan) {
-  caravan.state = 'home'; caravan.path = []; caravan.trip = null;
+  caravan.state = 'home'; caravan.path = []; caravan.trip = null; caravan.wantsRest = false; caravan.rest = null;
   if (caravan.light) world.lightChanges++;
   caravan.light = 0;
   caravan.nextLook = world.time + LOOK_EVERY;
@@ -164,6 +174,67 @@ function trade(caravan) {
     }
   }
   caravan.setOutWith = { ...caravan.cargo };
+  // Badly hurt: it heals here, in this camp's light, before it sets out for home
+  if (caravan.wantsRest) { restHere(caravan, other.settlement, 'back'); return; }
+  goHome(caravan);
+}
+
+// ---------- Rest stops ----------
+
+// The lit ground of a camp to rest at on the way, { key, settlement }: the nearest within REST_DETOUR of its way. Null
+// where there is none, or where it is the camp it is going to anyway.
+function restStop(caravan) {
+  const toward = caravan.state === 'out' ? caravan.trip.to : caravan.post;
+  const goal = besidePost(toward);
+  if (!goal) return null;
+  const here = keyOf(Math.floor(caravan.i), Math.floor(caravan.j));
+  const fromGoal = walkingDistances([keyOf(...goal)]).cost, direct = fromGoal[here];
+  if (!Number.isFinite(direct)) return null;
+  const fromHere = walkingDistances([here], direct + REST_DETOUR).cost;
+  // The first camp along the way: the nearest lit ground within the detour
+  let best = null, bestFromHere = Infinity;
+  for (const settlement of livingSettlements()) {
+    for (const key of settlementLit(settlement)) {
+      if (fromHere[key] < bestFromHere && fromHere[key] + fromGoal[key] <= direct + REST_DETOUR) {
+        best = { key, settlement }; bestFromHere = fromHere[key];
+      }
+    }
+  }
+  if (!best || best.settlement === world.objects.get(toward).settlement) return null;
+  return best;
+}
+
+// Put out the lantern and heal where it stands, then go on with the leg `resume` ('out' or 'back')
+function restHere(caravan, settlement, resume) {
+  caravan.state = 'resting'; caravan.path = [];
+  caravan.rest = { settlement, resume, arrived: true };
+  if (caravan.light) world.lightChanges++;
+  caravan.light = 0;
+}
+
+// Just struck down to half or less on the way: turn aside to a camp near the way, if there is one, keeping its goods
+function turnAside(caravan) {
+  caravan.wantsRest = true;
+  const stop = restStop(caravan);
+  if (!stop) return;
+  const [i, j] = tileOf(stop.key);
+  const tiles = findPath(Math.floor(caravan.i), Math.floor(caravan.j), (a, b) => a === i && b === j, i, j);
+  if (!tiles) return;
+  caravan.path = waypoints(caravan.i, caravan.j, tiles);
+  caravan.path.push({ i: i + 0.5, j: j + 0.5 });
+  caravan.rest = { settlement: stop.settlement, resume: caravan.state, arrived: false };
+  caravan.state = 'resting';
+  world.fallen.push({ type: 'rest', i: caravan.i, j: caravan.j, post: caravan.post, settlement: stop.settlement });
+}
+
+// Healed, or the light it rested in went out: on with the leg it broke off, or home if the post it went to is gone
+function goOn(caravan) {
+  const { resume } = caravan.rest;
+  caravan.rest = null; caravan.wantsRest = false;
+  if (resume === 'out' && world.objects.get(caravan.trip.to)?.type === 'post') {
+    caravan.state = 'out';
+    if (setOut(caravan, caravan.trip.to)) return;
+  }
   goHome(caravan);
 }
 
@@ -198,6 +269,11 @@ export function updateCaravans(delta) {
       continue;
     }
     if (caravan.state === 'out' && world.objects.get(caravan.trip.to)?.type !== 'post') { goHome(caravan); continue; }
+    if ((caravan.state === 'out' || caravan.state === 'back') && !caravan.wantsRest && caravan.health <= REST_BELOW) turnAside(caravan);
+    if (caravan.state === 'resting' && caravan.rest.arrived) {
+      if (caravan.health >= 1 || !placeLitAt(Math.floor(caravan.i), Math.floor(caravan.j))) goOn(caravan);
+      continue;
+    }
     const tileI = Math.floor(caravan.i), tileJ = Math.floor(caravan.j);
     let distance = PARTY_SPEED * delta;
     while (caravan.path.length) {
@@ -211,6 +287,7 @@ export function updateCaravans(delta) {
     if (Math.floor(caravan.i) !== tileI || Math.floor(caravan.j) !== tileJ) world.lightChanges++;
     if (caravan.path.length) continue;
     if (caravan.state === 'out') trade(caravan);
+    else if (caravan.state === 'resting') restHere(caravan, caravan.rest.settlement, caravan.rest.resume);
     else arriveHome(caravan);
   }
 }
