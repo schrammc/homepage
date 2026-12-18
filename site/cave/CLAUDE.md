@@ -100,7 +100,9 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   stays as coarse as before (tiles of 24 × 12); only the field of view grew. Past the static buffer's size
   (1392 × 822) the pixels grow instead.
 - **Plain JavaScript.** If it ever gets slow, in this order: typed arrays for grids, lighting in a WebGL shader,
-  simulation and pathfinding in a Web Worker, and only then WebAssembly.
+  simulation and pathfinding in a Web Worker, and only then WebAssembly. A cave three times as wide with about
+  80 people runs without any of these (see the stress check); what it needed was doing less work: redrawing
+  only what changed, lighting only what is on screen, and searching only where people may go.
 - **Art:** rock, light, darkness, particles and the cave itself are procedural (code is good at those).
   Characters and detailed objects could come from an image generator, run through a cleanup step:
   snap to the pixel grid, reduce to one shared palette, and ask for flat, evenly lit sprites so the game's
@@ -272,6 +274,18 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   three hungry minutes). With one field, tents whose fire lasts are fed (24–36 potatoes dug, 30 eaten); where the
   fire dies, the crop withers with it and the tent is abandoned after 23–27 minutes. The first check placed the
   field in the brightest spot and so sealed off a woodpile and a bed beside the fire: placement matters.
+- `node site/cave/tools/check.js stress [size]` builds a cave of 168 × 168 (or `size`) with a grown colony
+  (`tools/colony.js`: 27 fires each with a starting base, a field per tent, about 80 people; fires are topped up
+  once low, so they keep shrinking below half as in play) and 40 stand-ins for hostiles, which don't exist yet:
+  half search their own way to a random tile every 3 s (A*), half follow a shared flow field to the light. It
+  reports simulation step times in Node over ten minutes, then in the browser the static layer's build and
+  redraw times and how often redraws are asked for, and frame times. The cave's size is a constant
+  (`MAP`); the check rewrites that line in the world.js it serves or copies, so the game has no test hook.
+  Before and after the fixes it led to (168 × 168): the step's median 0.42 → 0.18 ms and 99th percentile
+  3.7 → 1.6 ms; hostile searches 3.2 → 0.15 ms median, 56 → 11 ms at worst; a static rebuild about once a
+  second at 130–150 ms became a redraw of 0.8 ms, and the slowest frame went from 153 to 17 ms. With a fire
+  on every fourth tile of that cave, a frame took 58 ms and now takes 27 ms (light only for what is on
+  screen). On today's 56 × 56 nothing got slower.
 - `node site/cave/tools/check.js performance` measures render time with one fire and with a fire on every fourth
   tile (placed directly, as the build tools only work in the light), and checks that there is exactly one
   animation loop after hiding and showing the tab.
