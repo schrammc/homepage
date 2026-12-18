@@ -185,7 +185,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   Wood to fit), Field (4), Larder (5), Marker (6), Remove (7), with
   icon, key and cost (green, red when the stock is short), then a column of two half-height buttons: Inspect (Q)
   over the speed (F, "Speed 1x" or "Speed 2x", lit turquoise while fast). At 2x the simulation takes twice the
-  steps per frame (at most ten in a frame, as a gap of more than 250 ms isn't made up for); the camera keeps its
+  steps per frame (at most five in one, as a gap of more than 250 ms isn't made up for); the camera keeps its
   pace and the menu still pauses. The step costs 0.2–1.6 ms, so doubling it fits the frame easily. Inspect is the default and comes back
   with Q, or by choosing the active tool again (click or key). Above the panel a line of hints, wrapped to
   its width. Nothing else: the rest is in the menu (Escape). Text is in a 3 × 5 pixel font of capitals (`GLYPHS`, lowercase is shown
