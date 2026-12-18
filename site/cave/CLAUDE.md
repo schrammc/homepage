@@ -104,8 +104,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   stays as coarse as before (tiles of 24 × 12); only the field of view grew. Past the static buffer's size
   (1392 × 822) the pixels grow instead.
 - **Plain JavaScript.** If it ever gets slow, in this order: typed arrays for grids, lighting in a WebGL shader,
-  simulation and pathfinding in a Web Worker, and only then WebAssembly. A cave three times as wide with about
-  80 people runs without any of these (see the stress check); what it needed was doing less work: redrawing
+  simulation and pathfinding in a Web Worker, and only then WebAssembly. The cave grew to three times its first width
+  (168 × 168) and runs with about 80 people without any of these (see the stress check); what it needed was doing less work: redrawing
   only what changed, lighting only what is on screen, and searching only where people may go.
 - **Art:** rock, light, darkness, particles and the cave itself are procedural (code is good at those).
   Characters and detailed objects could come from an image generator, run through a cleanup step:
@@ -116,8 +116,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 
 ## What exists now
 
-- **Map:** 56 × 56 tiles, cellular automaton (46 % rock, five smoothing passes, only the largest cavern kept),
-  one or two ponds, stalagmites and glowing fungus near the walls. Isometric tiles of 24 × 12 pixels.
+- **Map:** 168 × 168 tiles (`MAP`; it was 56 × 56 until December 2026), cellular automaton (46 % rock, five
+  smoothing passes, only the largest cavern kept, about 60 % floor), one or two ponds per 56 × 56 tiles, stalagmites and glowing fungus near the walls. Isometric tiles of 24 × 12 pixels.
   Walls behind the floor stand tall; walls that would hide floor are cut down to rubble.
 - **Ponds** (`drawShore` in `static.js`): water is a tile rule, but the tiles at a pond are drawn pixel by pixel
   from how wet each point looks: the tiles' water blended smoothly between their centres (rounding the corners)
@@ -125,12 +125,12 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   A strip of damp earth dithered in around it, a solid strip of shallow water at the edge, deep water dithered in
   further out, a dark line where the back bank shades the water, and one faint glint per open-water tile. A floor
   tile's corner can show water and an inner corner earth; walking and building still follow the tiles, and grass
-  and pebbles keep out of the water that shows. No measurable cost (a full static build 17.6 ms either way).
+  and pebbles keep out of the water that shows. No measurable cost (a full static build 17.6 ms either way, on the cave of 56 × 56).
 - **Rendering:** terrain and objects are drawn once into a large static buffer (`Uint32Array`) by painter's
   order, with a depth buffer for raised things. When an object comes, goes or changes its look (a woodpile's
   stock, an abandoned tent), only the rectangle it can draw into is redrawn (`world.redraw`, `redrawAreas`):
   cleared, then every tile that reaches into it drawn again back to front, clipped to it, so the result is the
-  same as a full build (0.7 ms instead of 30 ms, or 150 ms on a cave of 168 × 168). Each frame copies the visible part, multiplies it by a light
+  same as a full build (0.5–0.8 ms instead of about 250 ms for a full build, which only a new cave needs). Each frame copies the visible part, multiplies it by a light
   map quantised into dithered steps, then draws glowing things (fungus, eyes, flames, embers) and people on
   top, depth-tested so tents and walls hide what stands behind them. 30 fps, paused in hidden tabs.
 - **Simulation:** fixed steps of 100 ms (ten a second), independent of the display's frame rate; grass every
@@ -140,7 +140,9 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   slight flicker. One field in world coordinates: the rules read a steady value per tile (`lightAt`, recomputed
   when the light changes, `world.lightChanges`), the renderer a grid of four samples per tile with flicker, recomputed each frame for
   the part of the cave on screen (`visibleSamples`) and interpolated per pixel. Render cost per pixel doesn't depend on the number of fires (about 7 ms a frame with
-  about ninety fires in the check; it was about 60 ms with fifty before the light grid).
+  about ninety fires in the check on the cave of 56 × 56; it was about 60 ms with fifty before the light grid).
+  On the cave of 168 × 168 a frame takes about 14 ms with one fire and 34 ms with a fire on every fourth tile
+  (1025 fires).
 - **Shadows:** a fire lights a point only if the straight line to it crosses no tall rock (20 px and more; the
   rubble cut down in front of the floor is lower than the flames and casts none). The side of a rock facing the
   fire is lit, what stands behind it is in shadow. In shadow a fire gives 15 % of its light, bounced off the
@@ -150,9 +152,10 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   is read within that tile: read as if everything lay flat, a wall's face would take the light of the ground
   behind it, which is where its shadow falls.
 - **Start screen** (`title.js`, its cave in `main.js`): the game is called Dark Cave. The page opens on the
-  title over a cave of its own: seed 75 (`TITLE_SEED`), chosen from a search for a first fire in an alcove of tall
+  title over a cave of its own: seed 410 (`TITLE_SEED`), chosen from a search for a first fire in an alcove of tall
   rock with mushroom beds and open ground in front, in the middle of the map. Its fire is kept full and nothing
-  is built; the simulation runs ahead two minutes before it shows (`TITLE_HEAD_START`, about 0.2 s), so grass
+  is built; the simulation runs ahead two minutes before it shows (`TITLE_HEAD_START`, about 0.25 s; with the cave's
+  first build the start screen shows after about 0.8 s), so grass
   has grown in the firelight and the lurkers' eyes wait at its edge. Then it plays on like the game: flicker,
   grass, lurkers coming and going, the fire's crackle once sound has started. Over it the title, Dark Cave, and
   three buttons, New game, Load game and Save game, the last two grayed out until saving can be reached. The
@@ -302,7 +305,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   like the camera). The cave follows from the seed, so a save holds only what changes: the clock, the
   simulation's random state (`seededRandom` can give and take its state), the grass (base64 of the typed
   arrays), each mushroom bed's green and stalks, the objects in their order, the people (a person's bed as its
-  index), the lurkers and the tally; about 23 KB. Derived things (occupancy, light, ranges, the static layer)
+  index), the lurkers and the tally; about 200 KB, nearly all of it grass. Derived things (occupancy, light, ranges, the static layer)
   are worked out again. A save names its format (`dark-cave`) and version; a change that old saves can't be
   read into raises `SAVE_VERSION` and adds an upgrade step. A save that isn't one, is newer, or is for another
   cave size is refused before anything is touched. The lurkers work out their fields on a clock of cave time
@@ -325,12 +328,12 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - `node site/cave/tools/check.js compare <dirA> <dirB>` counts differing pixels. A refactor that should change
   nothing must come out identical: take snapshots before and after.
 - `node site/cave/tools/check.js balance [field] [minutes] [seed ...]` runs the simulation alone in Node (no browser, no
-  frames: ten caves × 30 minutes in about 1.5 s) from each cave's starting base, with nothing built, and reports
+  frames: ten caves × 30 minutes in about 28 s on the cave of 168 × 168, mostly the lurkers' fields) from each cave's starting base, with nothing built, and reports
   the beds in reach and their yield, the fire's fuel, the stock, and where the stalks went (`world.tally`:
   harvested, burned, wasted by overfilling, stored, fetched, carried inside), and the food: potatoes dug and eaten,
   and when the tent was abandoned, and what the lurkers ate and brought down. With `field`, the check first adds one field where the light is best within
   the tent's range, without closing a passage (a lit-tile count from beside the tent may only drop by the field).
-  First result (10 seeds, 30 minutes, 10 % per stalk): caves whose base lights 2–3 beds (4–9 stalks a minute)
+  The results below are from the cave of 56 × 56. First result (10 seeds, 30 minutes, 10 % per stalk): caves whose base lights 2–3 beds (4–9 stalks a minute)
   keep the fire between 0.7 and 1.0 and end with 4–15 stalks; one bed of 1.6–1.9 a minute dies after 9–12
   minutes, a bed of 2.9 holds; 3 of 10 bases light no bed and die after about 6 minutes. Where there is a
   surplus, 30–40 % of the harvest is wasted overfilling fires, and stored and fetched are about equal: workers
@@ -339,7 +342,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   three hungry minutes). With one field, tents whose fire lasts are fed (24–36 potatoes dug, 30 eaten); where the
   fire dies, the crop withers with it and the tent is abandoned after 23–27 minutes. The first check placed the
   field in the brightest spot and so sealed off a woodpile and a bed beside the fire: placement matters.
-- `node site/cave/tools/check.js stress [size]` builds a cave of 168 × 168 (or `size`) with a grown colony
+- `node site/cave/tools/check.js stress [size]` builds a cave of 168 × 168 (or `size`; it was three times the
+  game's cave when it was written, and is the game's size now) with a grown colony
   (`tools/colony.js`: 27 fires each with a starting base, a field per tent, about 80 people; fires are topped up
   once low, so they keep shrinking below half as in play) and 40 stand-ins for hostiles, which don't exist yet:
   half search their own way to a random tile every 3 s (A*), half follow a shared flow field to the light. It
@@ -350,7 +354,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   3.7 → 1.6 ms; hostile searches 3.2 → 0.15 ms median, 56 → 11 ms at worst; a static rebuild about once a
   second at 130–150 ms became a redraw of 0.8 ms, and the slowest frame went from 153 to 17 ms. With a fire
   on every fourth tile of that cave, a frame took 58 ms and now takes 27 ms (light only for what is on
-  screen). On today's 56 × 56 nothing got slower.
+  screen). On the cave of 56 × 56 nothing got slower.
 - `node site/cave/tools/check.js roundtrip` saves five games after 4 minutes, plays each on for 4 more, then plays
   another cave, loads the save and plays the same 4 minutes: both must end the same, down to every number (they
   do, a lost base included; leaving out the random state is caught). Also checks that broken, newer and

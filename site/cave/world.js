@@ -2,7 +2,7 @@
 // No drawing and no input here. Everything that changes during a game lives in `world`,
 // so the other modules share one state rather than a dozen loose variables.
 
-export const MAP = 56;
+export const MAP = 168;
 export const WALL = 1, FLOOR = 0, WATER = 2;
 export const TENT_LENGTH = 3, TENT_DEPTH = 2;  // tiles along i and along j
 export const FIRE_BURNS_SECONDS = 240;         // from full to out, unless someone feeds it
@@ -211,8 +211,9 @@ export function generate(seed) {
   }
   const tiles = world.tiles;
 
-  // One or two ponds in open ground
-  for (let pond = 0; pond < 1 + Math.floor(random() * 2); pond++) {
+  // One or two ponds in open ground for every 56 x 56 tiles (the cave's first size), so they are as common at any size
+  const ponds = Math.round((1 + random()) * MAP * MAP / (56 * 56));
+  for (let pond = 0; pond < ponds; pond++) {
     for (let tries = 0; tries < 200; tries++) {
       const ci = 4 + Math.floor(random() * (MAP - 8)), cj = 4 + Math.floor(random() * (MAP - 8));
       let open = true;
