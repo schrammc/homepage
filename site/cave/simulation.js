@@ -14,6 +14,8 @@ import { updateParties, PARTY_SUPPLIES } from './parties.js?v=ASSET_VERSION';
 
 export const STEP = 100;               // milliseconds: ten steps a second
 const GRASS_EVERY = 10;                // steps: grass grows once a second
+// On barren ground (not soil): the share of tiles grass grows on at all, and how far (0.3 stays in the first stage)
+const BARREN_GRASS = 0.4, BARREN_GRASS_AT_MOST = 0.3;
 
 // One step of the simulation. Returns the keys of tiles whose look changed, for the renderer to repaint.
 export function step() {
@@ -44,16 +46,19 @@ function burnFires(seconds) {
 // Returns the keys of tiles whose visible stage changed, in order, for the renderer to repaint
 function growGrass(seconds) {
   const changed = [];
-  const { tiles, spires, mushroomTiles, occupied, grass, grassStage, seed } = world;
+  const { tiles, spires, mushroomTiles, occupied, grass, grassStage, soil, seed } = world;
   for (let i = 1; i < MAP - 1; i++) for (let j = 1; j < MAP - 1; j++) {
     const key = keyOf(i, j);
     // Mushroom beds stay clear of grass, so their stalks stand out
     if (tiles[i][j] !== FLOOR || spires.has(key) || mushroomTiles.has(key)) continue;
     const light = lightAt(i, j);
     let amount = grass[key];
+    // Barren ground: grass grows five times slower, only on some tiles, and no further than a few tufts (the first
+    // stage). Soil grows the full grass, so where things grow can be seen.
+    const most = soil[key] ? 1 : hash(i, j, seed + 79) < BARREN_GRASS ? BARREN_GRASS_AT_MOST : 0;
     if (occupied.has(key) || light < GRASS_DIES_BELOW) amount -= 0.04 * seconds;
-    else if (light >= GRASS_GROWS_ABOVE) amount += 0.008 * (0.6 + 0.8 * hash(i, j, seed + 77)) * Math.min(light, 1) * seconds;
-    amount = Math.max(0, Math.min(1, amount));
+    else if (light >= GRASS_GROWS_ABOVE) amount += (soil[key] ? 1 : 0.2) * 0.008 * (0.6 + 0.8 * hash(i, j, seed + 77)) * Math.min(light, 1) * seconds;
+    amount = Math.max(0, Math.min(most, amount));
     grass[key] = amount;
     const stage = amount < 0.1 ? 0 : 1 + Math.min(3, Math.floor((amount - 0.1) / 0.9 * 4));
     if (stage !== grassStage[key]) { grassStage[key] = stage; changed.push(key); }

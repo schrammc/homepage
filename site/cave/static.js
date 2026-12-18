@@ -81,6 +81,8 @@ function dot(x, y, color) {
 const background = rgb('#0c0b10');
 const stoneTop = rgb('#5b5662'), stoneLeft = rgb('#3d3943'), stoneRight = rgb('#4a4651');
 const floorColor = rgb('#4d4741'), floorAlt = rgb('#454039'), pebble = rgb('#6a645c');
+// The barren ground, everywhere but on soil: grit and sand, and now and then a stone
+const grit = rgb('#5a534b'), sand = rgb('#7a6c56'), stoneLit = rgb('#7c766d'), stoneBody = rgb('#5f5951'), stoneShade = rgb('#2c2824');
 const waterDeep = rgb('#142a37'), waterShallow = rgb('#2a4a57'), waterGlint = rgb('#365a69');
 const shoreMud = rgb('#36312b'), bankShadow = rgb('#101e27');
 const soilEarth = rgb('#3b2c21'), soilDark = rgb('#33261c'), soilCrumb = rgb('#56402d'), soilClod = rgb('#271c14');
@@ -236,10 +238,40 @@ function drawFloor(i, j) {
   if (nearWater(i, j)) drawShore(i, j, floor);
   else if (nearSoil(i, j)) drawSoil(i, j, floor);
   else polygon([iso(i, j), iso(i + 1, j), iso(i + 1, j + 1), iso(i, j + 1)], floor);
-  if (world.tiles[i][j] !== WATER && !isSoil(i, j) && hash(i, j, world.seed + 13) < 0.3) {
-    const u = i + hash(i, j, 14), v = j + hash(i, j, 15);
-    if (dry(u, v) && !(nearSoil(i, j) && soilness(u, v) >= SOIL_FADE)) dot(...iso(u, v), pebble);
+  if (world.tiles[i][j] !== WATER && !isSoil(i, j)) drawBarren(i, j);
+}
+
+// Grit, sand and pebbles over the barren ground, so it looks it beside the dark soil, where things grow. Sand
+// lies thicker in some stretches than in others (a slow noise fixed to the cave), and about one tile in nine has a
+// small stone, lit on top and shaded below. All kept off soil and water, and stones away from the tile's edges, as
+// a tile is repainted on its own when its grass changes.
+const STONES = 0.11;
+function drawBarren(i, j) {
+  const bare = (u, v) => dry(u, v) && !(nearSoil(i, j) && soilness(u, v) >= SOIL_FADE);
+  const sandy = hash(Math.floor(i / 3), Math.floor(j / 3), world.seed + 18) * 0.6 + hash(i, j, world.seed + 19) * 0.4;
+  const specks = 3 + Math.floor(sandy * 6);
+  for (let k = 0; k < specks; k++) {
+    const u = i + 0.08 + hash(i, j, 300 + k) * 0.84, v = j + 0.08 + hash(i, j, 320 + k) * 0.84;
+    if (bare(u, v)) dot(...iso(u, v), hash(i, j, 340 + k) < sandy ? sand : grit);
   }
+  for (let k = 0; k < 2; k++) {
+    if (hash(i, j, world.seed + 13 + k * 7) >= 0.35) continue;
+    const u = i + 0.1 + hash(i, j, 14 + k * 7) * 0.8, v = j + 0.1 + hash(i, j, 15 + k * 7) * 0.8;
+    if (bare(u, v)) dot(...iso(u, v), pebble);
+  }
+  if (hash(i, j, world.seed + 20) >= STONES) return;
+  const u = i + 0.35 + hash(i, j, 21) * 0.3, v = j + 0.35 + hash(i, j, 22) * 0.3;
+  if (!bare(u, v)) return;
+  const [x, y] = iso(u, v), wide = hash(i, j, 23) < 0.5;
+  // Two sizes: 3 x 2 and 4 x 3 pixels, with a dark line on the ground in front
+  const width = wide ? 4 : 3;
+  for (let dx = 0; dx < width; dx++) {
+    dot(x + dx, y + 1, stoneShade);
+    dot(x + dx, y, stoneBody);
+    if (wide) dot(x + dx, y - 1, dx === 0 || dx === width - 1 ? stoneBody : stoneLit);
+    else if (dx === 1) dot(x + dx, y - 1, stoneLit);
+  }
+  if (!wide) { dot(x, y, stoneLit); }
 }
 
 function drawSpire(i, j) {

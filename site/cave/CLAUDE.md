@@ -273,8 +273,12 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - **Fuel:** a fire burns from full to out in 4 minutes (`FIRE_BURNS_SECONDS`). Its light keeps full reach while it
   has more than half its fuel, then shrinks steadily (`fireStrength`); the flame comes in three sizes. A fire
   that is out leaves coals and no light, and stays in place so it can be fed again.
-- **Grass:** grows on lit floor through four stages over about two minutes, dies in the dark or under a tent
-  within about half a minute. Only tiles whose stage changes are repainted, on bare floor only.
+- **Grass:** grows on lit soil through four stages over about two minutes, dies in the dark or under a tent
+  within about half a minute. The rest of the floor is barren: grass grows there five times slower, on only 40 % of
+  the tiles, and no further than a few tufts (`BARREN_GRASS`), so where things grow can be seen at a glance. Barren
+  ground is drawn with grit and sand (thicker in some stretches, a slow noise fixed to the cave), pebbles, and on
+  about one tile in nine a small stone, lit on top with a dark line in front (`drawBarren`); decoration only,
+  walkable like any floor. Grass is only for the eye; no rule reads it. Only tiles whose stage changes are repainted, on bare floor only.
 - **Mushrooms:** the fungus patches glow cyan in the dark. Lit as strongly as grass needs, they turn green over
   about 2 s, stop glowing, take the firelight like everything else and grow one stalk per mushroom over about
   60 s (each patch at its own pace, `STALKS_GROW_SECONDS`): 8–13 px tall, two pixels thick at the base, with two small leaves.
