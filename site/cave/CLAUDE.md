@@ -275,7 +275,10 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   doesn't search the whole cave on its own; the stress check's stand-ins for hostiles use one too. `withinWalk` (ranges) is the same search with a budget.
 - **Lurkers** (`lurkers.js`): four-legged creatures, black with glowing red eyes, one per 300 open tiles and at
   least three, placed at the start anywhere in the dark, at least 10 steps from the light. They never step on
-  ground lit 0.2 or more (the light people work in), and flee at once if the ground under them becomes lit. A
+  ground lit 0.2 or more (the light people work in). One caught in the light (a fire built beside it) runs for
+  the dark at once, at 2 tiles a second, across the light by a third field (from the dark over open floor, up to
+  30 steps, worked out only while one is caught), then withdraws as after lurking; it used to stand still, as
+  withdrawing only steps from dark tile to dark tile and deep in new light there are none. A
   lurker that senses light (within 15 steps of its edge) cycles: rest in the dark (15–45 s), prowl up to the
   edge of the light, lurk there (10–25 s), withdraw eight steps into the dark. One further away goes about its
   business: it roams 3–8 steps, mostly straight on and never back, rests 6–20 s, and roams again, until it

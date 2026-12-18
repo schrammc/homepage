@@ -2,11 +2,12 @@
 // (LIGHT_TO_WORK_IN, the light people work in). They come up to the edge of the light, lurk there a while and
 // withdraw again. Where a light has gone out they eat the potatoes in the larders left in the dark, and gnaw at
 // whatever else was built there until it falls. Nothing fights them: light is the only defence, and once the
-// ground under one is lit, it flees. Those too far from any light to sense it roam the dark on their own, and
+// ground under one is lit, it runs for the dark, across the light if it has to. Those too far from any light to sense it roam the dark on their own, and
 // one that wanders close enough comes to look.
 //
-// They walk by two flow fields shared by all of them (see paths.js): toward the edge of the light, and toward
-// the buildings left in the dark. Both are worked out again every couple of seconds, as the light moves.
+// They walk by flow fields shared by all of them (see paths.js): toward the edge of the light, toward the
+// buildings left in the dark, and, for one caught in the light, back to the dark. They are worked out again every
+// couple of seconds, as the light moves.
 
 import { world, MAP, FLOOR, keyOf, tileOf, footprint, walkable, rebuildOccupancy, redrawObject } from './world.js?v=ASSET_VERSION';
 import { lightAt, LIGHT_TO_WORK_IN } from './light.js?v=ASSET_VERSION';
@@ -16,6 +17,8 @@ const OPEN_TILES_PER_LURKER = 300, FEWEST = 3;
 const STARTS_AT_LEAST = 10;            // steps into the dark from the edge of the light, at the start
 // Tiles per millisecond: a slow prowl toward the light, a little quicker away from it and toward prey
 const APPROACH_SPEED = 0.0005, WITHDRAW_SPEED = 0.0008, RAID_SPEED = 0.0007, ROAM_SPEED = 0.0004;
+// Caught in the light: a run, so the player sees them scatter when a new fire flares up
+const FLEE_SPEED = 0.002;
 const LURK_SECONDS = [10, 25], REST_SECONDS = [15, 45];
 // Roaming: a few steps in about the same direction, then a pause
 const ROAM_STEPS = [3, 8], ROAM_REST_SECONDS = [6, 20];
@@ -44,10 +47,22 @@ function inDark(i, j, length, depth) {
 
 // ---------- The flow fields ----------
 
-let toEdge = null, toPrey = null, preyBeside = new Map(), fieldsAt = -Infinity, fieldsForObjects = -1;
+let toEdge = null, toPrey = null, toDark = null, preyBeside = new Map(), fieldsAt = -Infinity, fieldsForObjects = -1;
+
+// From lit ground back to the dark, across anything walkable. Only needed while a lurker is caught in the light,
+// so it is worked out then, once per set of fields. A caught lurker may stand on an object built over it, so the
+// field starts from the dark and spreads over open floor; the lurker's own tile needn't be passable.
+const FLEES_AT_MOST = 30;
+function fleeField() {
+  if (toDark) return toDark;
+  const starts = [];
+  for (let key = 0; key < MAP * MAP; key++) if (darkTiles[key] === 1) starts.push(key);
+  toDark = walkingDistances(starts, FLEES_AT_MOST).cost;
+  return toDark;
+}
 
 function updateFields() {
-  fieldsAt = world.time; fieldsForObjects = world.objectChanges;
+  fieldsAt = world.time; fieldsForObjects = world.objectChanges; toDark = null;
   // Lit floor, and the dark ground lurkers may walk on
   const litFloor = new Uint8Array(MAP * MAP);
   darkTiles = new Uint8Array(MAP * MAP);
@@ -191,17 +206,24 @@ function roamStep(lurker, i, j) {
 
 function updateLurker(lurker, delta) {
   const ti = Math.floor(lurker.i), tj = Math.floor(lurker.j), tile = keyOf(ti, tj);
-  // Caught by the light: away from it at once, whatever it was doing
-  if (lurker.state !== 'withdraw' && lightAt(ti, tj) >= LIGHT_TO_WORK_IN) { lurker.state = 'withdraw'; lurker.withdrawing = WITHDRAW_STEPS; lurker.next = null; }
+  // Caught by the light: run for the dark at once, whatever it was doing. (Withdrawing only steps from dark tile to
+  // dark tile, which deep in a new fire's light there are none of: it used to stand there for good.)
+  if (lurker.state !== 'flee' && lightAt(ti, tj) >= LIGHT_TO_WORK_IN) { lurker.state = 'flee'; lurker.next = null; }
   // A building in the dark within reach draws it, unless it is already at one
   if (lurker.state !== 'feed' && lurker.state !== 'raid' && toPrey && Number.isFinite(toPrey[tile])) { lurker.state = 'raid'; lurker.next = null; }
 
   if (lurker.next) {
-    const speed = lurker.state === 'approach' ? APPROACH_SPEED : lurker.state === 'raid' ? RAID_SPEED : lurker.state === 'roam' ? ROAM_SPEED : WITHDRAW_SPEED;
+    const speed = { approach: APPROACH_SPEED, raid: RAID_SPEED, roam: ROAM_SPEED, flee: FLEE_SPEED }[lurker.state] ?? WITHDRAW_SPEED;
     moveToward(lurker, speed * delta);
     return;
   }
-  if (lurker.state === 'approach') {
+  if (lurker.state === 'flee') {
+    // Back in the dark: on a few steps further from the light, as after lurking
+    if (dark(ti, tj)) { lurker.state = 'withdraw'; lurker.withdrawing = WITHDRAW_STEPS; return; }
+    // With nowhere to run (the dark more than FLEES_AT_MOST away, or walled in by what was built) it tries again
+    // every step, until the light goes or the fields change
+    lurker.next = downhill(fleeField(), ti, tj);
+  } else if (lurker.state === 'approach') {
     lurker.next = downhill(toEdge, ti, tj, dark);
     if (!lurker.next) { lurker.state = 'lurk'; lurker.until = world.time + between(LURK_SECONDS); }
   } else if (lurker.state === 'raid') {
