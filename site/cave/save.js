@@ -18,7 +18,7 @@ import { world, MAP, seededRandom, generate, rebuildOccupancy } from './world.js
 import { refreshFields } from './lurkers.js?v=ASSET_VERSION';
 
 export const SAVE_FORMAT = 'dark-cave';
-export const SAVE_VERSION = 10;
+export const SAVE_VERSION = 11;
 
 // upgrades[n] turns a save of version n into one of version n + 1
 const upgrades = {
@@ -68,6 +68,12 @@ const upgrades = {
       : object.type === 'mine' ? { yields: 'iron', coal: 0, ...object } : object]),
     caravans: data.caravans.map(caravan => ({ ...caravan, cargo: { coal: 0, ...caravan.cargo } })),
     tally: { mined: 0, smithed: 0, coalMined: 0, coalBurned: 0, ...data.tally },
+  }),
+  // Version 11: lurkers strike caravans in the dark. A caravan has health and remembers what it set out with.
+  10: data => ({
+    ...data, version: 11,
+    caravans: data.caravans.map(caravan => ({ health: 1, setOutWith: { ...caravan.cargo }, safeUntil: 0, ...caravan })),
+    tally: { caravanStrikes: 0, caravansLost: 0, lurkersTook: 0, ...data.tally },
   }),
 };
 

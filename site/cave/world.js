@@ -283,7 +283,7 @@ export function besideVein(target) {
 export function generate(seed) {
   world.seed = seed;
   world.time = 0;
-  world.tally = { harvested: 0, burned: 0, wasted: 0, stored: 0, fetched: 0, carriedInside: 0, dug: 0, eaten: 0, abandoned: 0, lurkersAte: 0, destroyed: 0, partiesLost: 0, traded: 0, mined: 0, smithed: 0, coalMined: 0, coalBurned: 0 };
+  world.tally = { harvested: 0, burned: 0, wasted: 0, stored: 0, fetched: 0, carriedInside: 0, dug: 0, eaten: 0, abandoned: 0, lurkersAte: 0, destroyed: 0, partiesLost: 0, traded: 0, mined: 0, smithed: 0, coalMined: 0, coalBurned: 0, caravanStrikes: 0, caravansLost: 0, lurkersTook: 0 };
   world.random = seededRandom(seed ^ 0x5EED);
   const random = seededRandom(seed);
   for (let attempt = 0; attempt < 20; attempt++) {

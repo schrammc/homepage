@@ -12,12 +12,16 @@
 //   same rules, and walks home, where it unloads into its own stores.
 // - What doesn't fit stays on the donkey. At home it doesn't set out again until all of it has been put away.
 // The route is read when it sets out: changed on the way, it counts from the next tour. Its lantern burns while it
-// travels and never runs out, so the lurkers keep away; at home it is put out. If its post is taken away the
-// caravan goes with it; if the post it is going to is, it turns back.
+// travels and never runs out; at home it is put out. If its post is taken away the caravan goes with it; if the post
+// it is going to is, it turns back.
+// Travelling through the dark it may be struck by a pack of lurkers (lurkers.js): each strike costs a quarter of its
+// health and 30 % of the goods it set out with on that leg (`setOutWith`), and four strikes are its end. In the light
+// of a camp or a vent it heals, from nothing to full in HEALS_SECONDS, at home and on the way alike.
 
 import { world, GOODS, POST_SIZE, tileOf, walkable, pay, redrawObject, roomIn } from './world.js?v=ASSET_VERSION';
 import { findPath, waypoints } from './paths.js?v=ASSET_VERSION';
 import { PARTY_SPEED } from './parties.js?v=ASSET_VERSION';
+import { placeLitAt } from './light.js?v=ASSET_VERSION';
 
 export const STACK = 20, CARAVANS_PER_POST = 2;
 // A camp's reserve of what it lives on; iron, swords and tools it gives away to the last
@@ -26,6 +30,8 @@ export const KEEPS = { stalks: 10, potatoes: 10 };
 export const CARAVAN_COSTS = { stalks: 10, potatoes: 10 };
 export { GOODS };
 const LOOK_EVERY = 5000;
+// As a party's lantern fills in the light: two minutes from nothing to full
+export const HEALS_SECONDS = 120;
 
 const hairColors = ['#3b2a22', '#6b4a2a', '#2a2a2e', '#8a6a3a'];
 const skinColors = ['#e8b48e', '#c48e6a', '#8a5e44'];
@@ -53,6 +59,7 @@ export function newCaravan(postKey) {
   return {
     post: postKey, i: i + 0.5 - apart, j: j + 0.5 + apart, fromI: i + 0.5 - apart, fromJ: j + 0.5 + apart, path: [],
     route: { to: null, there: null, back: null }, trip: null, state: 'home', cargo: Object.fromEntries(GOODS.map(kind => [kind, 0])),
+    health: 1, setOutWith: Object.fromEntries(GOODS.map(kind => [kind, 0])), safeUntil: 0,
     light: 0, facing: 1, phase: Math.random() * 100, nextLook: world.time + LOOK_EVERY,
     people: Array.from({ length: 2 }, () => ({ hair: pick(hairColors), skin: pick(skinColors), shirt: pick(shirtColors) })),
   };
@@ -98,11 +105,13 @@ const carrying = caravan => GOODS.some(kind => caravan.cargo[kind] > 0);
 // ---------- The rules ----------
 
 // What a tour on the caravan's route would carry each way, or why it stays at home: { why, there, back }, where
-// `why` is null if it would set out. 'cargo': goods on the donkey that don't fit at home; 'route': no post to go
-// to; 'nothing': nothing to carry either way.
+// `why` is null if it would set out. 'cargo': goods on the donkey that don't fit at home; 'healing': hurt by lurkers
+// and not yet healed; 'route': no post to go to; 'nothing': nothing to carry either way.
 export function plan(caravan) {
   const home = world.objects.get(caravan.post)?.settlement, { to, there, back } = caravan.route;
   if (carrying(caravan)) return { why: 'cargo' };
+  // Hurt, it rests until it has healed: a caravan dies only of four strikes on one tour
+  if (caravan.health < 1) return { why: 'healing' };
   const other = to !== null ? world.objects.get(to) : null;
   if (other?.type !== 'post' || to === caravan.post) return { why: 'route' };
   const amountThere = there ? Math.min(STACK, spare(home, there), room(other.settlement, there)) : 0;
@@ -154,6 +163,7 @@ function trade(caravan) {
       world.tally.traded += amount;
     }
   }
+  caravan.setOutWith = { ...caravan.cargo };
   goHome(caravan);
 }
 
@@ -172,6 +182,7 @@ function look(caravan) {
     pay(there, i, j, home, caravan.trip.there);
     caravan.cargo[caravan.trip.there] += there;
   }
+  caravan.setOutWith = { ...caravan.cargo };
 }
 
 export function updateCaravans(delta) {
@@ -179,6 +190,7 @@ export function updateCaravans(delta) {
   world.caravans = world.caravans.filter(caravan => world.objects.get(caravan.post)?.type === 'post');
   for (const caravan of world.caravans) {
     caravan.fromI = caravan.i; caravan.fromJ = caravan.j;
+    if (caravan.health < 1 && placeLitAt(Math.floor(caravan.i), Math.floor(caravan.j))) caravan.health = Math.min(1, caravan.health + delta / 1000 / HEALS_SECONDS);
     if (caravan.state === 'home') {
       if (world.time < caravan.nextLook) continue;
       caravan.nextLook = world.time + LOOK_EVERY;

@@ -12,7 +12,7 @@ import { lit, litToBuild, inPlaceLight, nearLight, fieldLight, GRASS_GROWS_ABOVE
 import { STEP, step, foundCamp, STARVES_AFTER } from './simulation.js?v=ASSET_VERSION';
 import { MINE_CREW, FORGE_CREW, crewOf } from './people.js?v=ASSET_VERSION';
 import { newParty, sendParty, partyAt, PARTY_LIGHT_SECONDS, PARTY_REFILLS } from './parties.js?v=ASSET_VERSION';
-import { newCaravan, caravanAt, caravansOf, postOf, plan, suggestName, CARAVANS_PER_POST, CARAVAN_COSTS, GOODS, STACK, KEEPS, NAME_LONGEST } from './caravans.js?v=ASSET_VERSION';
+import { newCaravan, caravanAt, caravansOf, postOf, plan, suggestName, CARAVANS_PER_POST, CARAVAN_COSTS, GOODS, STACK, KEEPS, NAME_LONGEST, HEALS_SECONDS } from './caravans.js?v=ASSET_VERSION';
 import { rangeTiles, settlementCovering, settlementRangeTiles, tooCloseToAnother, APART } from './range.js?v=ASSET_VERSION';
 import { useStickCursor, drawHud, hudAt, TOOLS, drawObjectMenu, objectMenuAt, drawNameBox } from './hud.js?v=ASSET_VERSION';
 import { buildStatic, redrawAreas, repaintTiles } from './static.js?v=ASSET_VERSION';
@@ -230,10 +230,12 @@ const cargoText = caravan => GOODS.filter(kind => caravan.cargo[kind]).map(kind 
 // What a caravan is doing, or why it stays at home
 function caravanStatus(caravan) {
   const cargo = cargoText(caravan), withCargo = cargo ? ` with ${cargo}` : '';
-  if (caravan.state === 'out') return `On the way to ${postName(caravan.trip.to) ?? 'a trading post'}${withCargo}.`;
-  if (caravan.state === 'back') return `On the way home${withCargo}.`;
+  const hurt = caravan.health < 1 ? ` Struck by lurkers: ${Math.round(caravan.health * 100)} % left.` : '';
+  if (caravan.state === 'out') return `On the way to ${postName(caravan.trip.to) ?? 'a trading post'}${withCargo}.${hurt}`;
+  if (caravan.state === 'back') return `On the way home${withCargo}.${hurt}`;
   const why = plan(caravan).why;
   if (why === 'cargo') return `Waits at home with ${cargo} that don't fit into the stores.`;
+  if (why === 'healing') return `Heals at home from the lurkers' blows: ${Math.round(caravan.health * 100)} %, full in ${Math.ceil((1 - caravan.health) * HEALS_SECONDS)} s.`;
   if (why === 'route') return 'Rests at home. Choose a trading post for it to go to.';
   if (why === 'nothing') {
     const { there, back } = caravan.route;
@@ -621,8 +623,19 @@ function followParties() {
     : 'The lurkers took the exploration party in the dark, and nothing is left. Escape and New game for another cave.';
 }
 
+// A caravan struck or brought down by lurkers since the last frame, from the simulation's notes, which the sound
+// takes after the frame is drawn
+function followCaravans() {
+  for (const { type, post, taken } of world.fallen) {
+    const name = postName(post) ?? 'a trading post';
+    if (type === 'struck') hint = `Lurkers struck the caravan of ${name}${taken ? ` and took ${taken} of its goods` : ''}. It heals in a camp's light.`;
+    if (type === 'caravan') hint = `Lurkers brought down the caravan of ${name} in the dark, with all it carried.`;
+  }
+}
+
 const drawGame = (pixels, width, height) => {
   followParties();
+  followCaravans();
   const settlement = settlementShown();
   drawHud(pixels, width, height, { tool, stock: stock(settlement), food: food(settlement), settlement, costs: { ...COSTS, iron: COSTS.mine }, foodCosts: FOOD_COSTS, tools: goodsIn(settlement, 'tools'), toolCosts: TOOL_COSTS, hint: inspected ?? hint, fast, hovered: dragging ? null : hudHover });
   if (objectMenu !== null && !['post', 'pile', 'forge'].includes(world.objects.get(objectMenu)?.type)) objectMenu = null;

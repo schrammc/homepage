@@ -331,8 +331,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   back by the same rules, and unloads at home. So it carries two kinds on one tour, one each way. What doesn't fit
   stays on the donkey, comes home with it, and goes in as soon as there is room; until then it doesn't set out. The
   route is read when it sets out (`trip`), so a change counts from the next tour. Its lantern burns only while it
-  travels (a party's full light, `lightSources`) and never runs out, so the lurkers keep away; nothing hunts a
-  caravan. Removing a post (or lurkers bringing it down) takes its caravans with it; one whose goal goes turns back.
+  travels (a party's full light, `lightSources`) and never runs out, so the lurkers keep their distance, but packs of
+  them strike it in the dark (see Caravan raids). Removing a post (or lurkers bringing it down) takes its caravans with it; one whose goal goes turns back.
   Drawn like an exploration party with two people. The menu and hovering say what a caravan is doing or why it waits
   (no post to go to, nothing chosen to carry, nothing to carry by the rules, goods that don't fit, no way there).
   `world.tally.traded` counts what was carried. Until the routes (December 2026) a caravan fetched potatoes on its
@@ -526,6 +526,23 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   An exploration party whose lantern has gone out in the dark draws the three lurkers nearest to it, by a field over
   the whole dark cave worked out with the others while such a party exists; they come at 1 tile a second and take it
   (`hunt`), and growl as they set off.
+- **Caravan raids** (`lurkers.js`, December 2026): a caravan travelling over ground not lit 0.2 by fires and vents
+  (`placeLitAt`; its own lantern doesn't count) draws lurkers within 14 steps of it (`STALKS_WITHIN`): they stalk it
+  through the dark, keeping out of its lantern, a little faster than it walks. Once three or more stalkers are within
+  6 tiles of it (`PACK`, `PACK_CLOSE`), they all charge (`strike`, snarling), through its light; the first to reach
+  it strikes, and every charger within 12 tiles runs off and leaves caravans alone for 60–120 s (`CALM_SECONDS`).
+  A charge that hasn't reached it in 8 s gives up. A strike takes 25 % of its health (`STRIKE_HARM`) and 30 % of
+  each kind it set out with (`STRIKE_TAKES`, of `setOutWith`, as far as it still has them), and no pack strikes it
+  again for 20 s (`STRUCK_GAP`). At no health it is gone, with its goods. It heals in a camp's or a vent's light like
+  a party's lantern refills, two minutes from nothing to full (`HEALS_SECONDS`), and a hurt caravan doesn't set out
+  from home until it has healed (`why: 'healing'`), so it dies only of four strikes on one leg. The hint says when a
+  caravan is struck (and how much was taken) or lost; its status shows its health. `world.tally` counts
+  `caravanStrikes`, `caravansLost` and `lurkersTook`.
+  Tuned with a test that runs a caravan for 40 minutes between two camps, replacing it when lost, on four caves: on
+  routes of 25–28 steps nothing ever struck; on 43–52 steps up to two strikes a leg, none lost; on 73–78 steps
+  3 of 32 round trips lost (0–33 % by cave), on 99–106 steps 4 of 23 (0–43 %). Strikes grow more frequent over a
+  run, as the lurkers along a route gather near it. Before the wait for healing and the longer calm (20 s → 60–120
+  s), 40–83 % were lost on the long routes.
 - **Sound** (`sound.js`): the cave is the one place on the site with sound, on by default (browsers start it
   only with the first click or key); M or Settings in the menu turns it off, remembered in
   `localStorage`, and it stops in a hidden tab. All made in code with the Web Audio API from two seconds of
@@ -544,7 +561,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   runs in Node without it): timber giving way (splintering cracks, faster and faster, a heavy fall and pieces
   bouncing), folding up (a long rip that catches as it falls in pitch, poles clattering, a soft thump), or caving
   in (a low rumble swelling, a crash, rubble rattling down for a second and a half, settling dust); iron rings in
-  each. Building: a thud with dust; a tent's cloth flaps twice, a fire catches with a rising whoosh;
+  each. A caravan struck by a pack: a snarl as the pack charges, then blows (knock, thud, knock); a caravan brought
+  down folds up like a tent. Building: a thud with dust; a tent's cloth flaps twice, a fire catches with a rising whoosh;
   removing scrapes and thuds softly. It has its own random numbers, so the seeded snapshots stay the same.
   Sounds are checked by recording the page's output in Playwright (a tap on the destination) and looking at
   a spectrogram; how they sound in the end is a matter for ears.
@@ -560,7 +578,9 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   for both kinds of goods (version 7; a woodpile becomes a stockpile of stalks, a larder one of potatoes), and iron,
   swords and tools in stockpiles and on caravans, with mines and forges (version 8), and no markers (version 9: a
   save from before loses them), and coal in stockpiles, mines and caravans, with what a mine yields (version 10;
-  mines from before dig iron; the upgrade also adds the tally's mined and smithed, which version 8 forgot); about 235 KB, nearly all of it grass. Derived things (occupancy, light, ranges, the static layer)
+  mines from before dig iron; the upgrade also adds the tally's mined and smithed, which version 8 forgot), and the
+  caravans' health, what they set out with and when they may be struck again, with the lurkers' calm and the tally's
+  counts of strikes (version 11; caravans from before are whole); about 235 KB, nearly all of it grass. Derived things (occupancy, light, ranges, the static layer)
   are worked out again. A save names its format (`dark-cave`) and version; a change that old saves can't be
   read into raises `SAVE_VERSION` and adds an upgrade step. A save that isn't one, is newer, or is for another
   cave size is refused before anything is touched. The lurkers work out their fields on a clock of cave time

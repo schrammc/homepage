@@ -154,24 +154,30 @@ export function updateSound() {
   }
 
   // A lurker growls, sometimes, when it settles at the edge of the light, and when it goes for a party whose lantern
-  // has gone out. Going for a building it snarls: shorter, higher, baring its teeth.
+  // has gone out. Going for a building, or charging a caravan with its pack, it snarls: shorter, higher, baring its
+  // teeth.
   if (world.lurkers) for (const lurker of world.lurkers) {
     const before = lastState.get(lurker);
     lastState.set(lurker, lurker.state);
     const [x, y] = iso(lurker.i, lurker.j);
     if (lurker.state === 'feed') strike(lurker, x, y);
     if (before === undefined || before === lurker.state || now < nextSnarl) continue;
-    if (lurker.state === 'feed') { if (snarl(x, y, 1)) nextSnarl = now + between(2, 4); continue; }
+    if (lurker.state === 'feed' || lurker.state === 'strike') { if (snarl(x, y, 1)) nextSnarl = now + between(2, 4); continue; }
     const settles = lurker.state === 'lurk' && random() < 0.5;
     if (!settles && lurker.state !== 'hunt') continue;
     if (growl(x, y, settles ? 0.7 : 1)) nextSnarl = now + between(4, 9);
   }
 
-  // A building brought down: one of three crashes, at random
+  // A building brought down: one of three crashes, at random. A caravan struck by a pack: blows on the donkey's
+  // load; a caravan brought down: the load folding up under them.
   for (const { type, i, j } of fallen) {
     const [x, y] = iso(i, j);
     const out = placed(x, y, 1);
-    if (out) [timberCrash, tearingFold, rubbleCollapse][Math.floor(random() * 3)](context.currentTime + 0.02, out, IRON.has(type));
+    if (!out) continue;
+    const time = context.currentTime + 0.02;
+    if (type === 'struck') { knock(time, out, 1); thud(time + 0.12, out, 0.8); knock(time + between(0.25, 0.4), out, 0.7); continue; }
+    if (type === 'caravan') { tearingFold(time, out, false); continue; }
+    [timberCrash, tearingFold, rubbleCollapse][Math.floor(random() * 3)](time, out, IRON.has(type));
   }
 }
 
