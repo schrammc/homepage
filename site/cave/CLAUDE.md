@@ -284,7 +284,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   are worked out again. A save names its format (`dark-cave`) and version; a change that old saves can't be
   read into raises `SAVE_VERSION` and adds an upgrade step. A save that isn't one, is newer, or is for another
   cave size is refused before anything is touched. The lurkers work out their fields on a clock of cave time
-  (every even 2 s) so a loaded game goes on step for step like the one saved.
+  (every 2 s, half a second off the grass's whole seconds, so the two don't add up in one step) so a loaded
+  game goes on step for step like the one saved.
 - **Cursor:** a little wooden stick over the cave, its whittled tip the hotspot; drawn in `hud.js` at two sizes
   (`image-set`, sharp on high-density screens) and handed to the stylesheet as `--stick-cursor`.
 - Camera: drag with the mouse, or arrow keys / WASD.

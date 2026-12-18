@@ -8,7 +8,8 @@
 //
 // A loaded game goes on exactly as the saved one would have, step for step (`check.js roundtrip` checks this),
 // with one exception: the lurkers' fields are worked out again at once on loading, where the saved game would
-// have kept the old ones until the next even 2 s of cave time.
+// have kept the old ones until their next time (every 2 s of cave time, see lurkers.js); the same, unless the
+// light changed since.
 //
 // Every save names its format and version. A change to the state that old saves can't simply be read into
 // raises SAVE_VERSION and adds a step to `upgrades` that turns a save of the version before into the new one.

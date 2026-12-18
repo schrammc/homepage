@@ -463,12 +463,13 @@ async function stressFrames(mapSize) {
 
 // Saving and loading: a game is saved, played on, then the save is loaded (after another cave was played in
 // between, so nothing left over from before can help) and played on just as long; both must come out the same.
-// Saved at an even 2 s of cave time, where the lurkers' fields are fresh (see save.js).
+// Saved just after the lurkers worked out their fields (see save.js).
 async function roundtrip(seeds, minutes) {
   const load = name => import(`${pathToFileURL(path.join(SITE, 'cave', name)).href}?v=ASSET_VERSION`);
   const { world, generate } = await load('world.js');
   const { step, buildStartingBase } = await load('simulation.js');
   const { saveGame, loadGame } = await load('save.js');
+  const { FIELDS_PHASE } = await load('lurkers.js');
   const run = steps => { for (let k = 0; k < steps; k++) step(); };
   const snapshot = () => { const saved = saveGame({ view: [1, 2] }); delete saved.savedAt; return JSON.stringify(saved); };
   const firstDifference = (a, b, where = '') => {
@@ -480,7 +481,7 @@ async function roundtrip(seeds, minutes) {
     }
     return where;
   };
-  const steps = minutes * 600;
+  const steps = minutes * 600 + FIELDS_PHASE / 100;
   let failed = false;
   for (const seed of seeds) {
     const [i, j] = generate(seed);

@@ -202,11 +202,15 @@ function updateLurker(lurker, delta) {
   }
 }
 
+// The fields are worked out on a clock of cave time (every FIELDS_EVERY, not that long after the last time), so a
+// saved game that is loaded again works them out at the same moments as the game it was saved from. Half a second
+// past the even seconds, where the grass grows: the two dearest things in a step don't fall on the same one.
+export const FIELDS_PHASE = 1500;
+const fieldsDue = time => Math.floor((time + FIELDS_EVERY - FIELDS_PHASE) / FIELDS_EVERY);
+
 export function updateLurkers(delta) {
   if (!world.lurkers) placeLurkers();
-  // On a clock of their own (every FIELDS_EVERY of cave time, not 2 s after the last time), so a saved game
-  // that is loaded again works its fields out at the same moments as the game it was saved from
-  if (Math.floor(world.time / FIELDS_EVERY) !== Math.floor(fieldsAt / FIELDS_EVERY) || fieldsForObjects !== world.objectChanges) updateFields();
+  if (fieldsDue(world.time) !== fieldsDue(fieldsAt) || fieldsForObjects !== world.objectChanges) updateFields();
   for (const lurker of world.lurkers) {
     lurker.fromI = lurker.i; lurker.fromJ = lurker.j;
     updateLurker(lurker, delta);
