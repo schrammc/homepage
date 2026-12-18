@@ -148,6 +148,17 @@ export function litToBuild(target) {
   return true;
 }
 
+// A fire is the one thing that may stand beyond the light: up to half a fire's radius out from ground lit enough to
+// build on, so the light can be pushed into the dark by more than the last fire's edge
+export const FIRE_BEYOND_LIGHT = LIGHT_RADIUS_TILES / 2;
+export function nearLight(i, j, within = FIRE_BEYOND_LIGHT) {
+  const reach = Math.ceil(within);
+  for (let a = -reach; a <= reach; a++) for (let b = -reach; b <= reach; b++) {
+    if (a * a + b * b <= within * within && lightAt(i + a, j + b) >= BUILD_NEEDS_LIGHT) return true;
+  }
+  return false;
+}
+
 // Whether a footprint is lit enough at its centre for a tent
 export const lit = target => lightAt(target.i + (target.length - 1) / 2, target.j + (target.depth - 1) / 2) >= TENT_NEEDS_LIGHT;
 

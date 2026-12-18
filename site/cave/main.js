@@ -8,7 +8,7 @@
 // frame in render.js, the sound made in sound.js. It opens on the menu (title.js), which Escape brings back.
 
 import { world, TENT_LENGTH, TENT_DEPTH, PILE_HOLDS, LARDER_HOLDS, COSTS, FOOD_COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newLarder, newMarker, newTent, stock, food, pay, fieldOnSoil, walkable } from './world.js?v=ASSET_VERSION';
-import { lit, litToBuild, fieldLight, GRASS_GROWS_ABOVE } from './light.js?v=ASSET_VERSION';
+import { lit, litToBuild, nearLight, fieldLight, GRASS_GROWS_ABOVE, FIRE_BEYOND_LIGHT } from './light.js?v=ASSET_VERSION';
 import { STEP, step, foundCamp, STARVES_AFTER } from './simulation.js?v=ASSET_VERSION';
 import { newParty, sendParty, partyAt, PARTY_LIGHT_SECONDS } from './parties.js?v=ASSET_VERSION';
 import { MARKER_RANGE, tentsServedBy, tentsAMarkerWouldServe, rangeTiles, markerReach, settlementCovering, settlementRangeTiles } from './range.js?v=ASSET_VERSION';
@@ -65,6 +65,9 @@ function targetOf(tile) {
 // Which settlement a build here would belong to, and be paid by: the one whose range covers it, or null
 const ownerOf = target => settlementCovering(target);
 
+// Everything is built in the light, but a fire may stand up to half a fire's radius beyond it
+const litEnough = target => tool === 'fire' ? nearLight(target.i, target.j) : litToBuild(target);
+
 // Whether a settlement has what a build costs, in stalks and in potatoes
 const affords = (owner, name) => stock(owner) >= COSTS[name] && food(owner) >= (FOOD_COSTS[name] ?? 0);
 
@@ -72,7 +75,7 @@ function canPlace(target) {
   if (tool === 'inspect') return false;
   if (tool === 'remove') return target.anchor !== undefined;
   const owner = ownerOf(target);
-  if (owner === null || !roomFor(target) || !litToBuild(target) || !affords(owner, tool)) return false;
+  if (owner === null || !roomFor(target) || !litEnough(target) || !affords(owner, tool)) return false;
   if (tool === 'field' && !fieldOnSoil(target.i, target.j)) return false;
   return tool === 'tent' ? lit(target) : true;
 }
@@ -90,11 +93,13 @@ function whyNot(target) {
   if (!roomFor(target)) return `Not enough room here. This needs ${room} of open floor.`;
   if (tool === 'field' && !fieldOnSoil(target.i, target.j)) return 'Fields need soil: all four tiles on the dark, crumbly earth.';
   if (tool === 'tent' && litToBuild(target)) return 'Too dark here. A tent needs to stand close to a fire.';
+  if (tool === 'fire') return `Too far into the dark. A fire can stand at most ${FIRE_BEYOND_LIGHT} tiles beyond the light.`;
   return 'Too dark here. You can only build in the light.';
 }
 
 // What the hint line says once something is built
 const BUILT = {
+  fire: 'A new fire. It burns four minutes unless workers feed it, and pushes the light outward.',
   field: 'Workers plant a field near their tent once it is lit well enough to grow, and bring the potatoes to a larder.',
   larder: 'Every tent eats a potato a minute from a larder within its range.',
   marker: `A marker within a tent's range stretches it by ${MARKER_RANGE} steps of walking from the marker, and a second marker within that by ${MARKER_RANGE} more, as long as both are lit.`,
@@ -344,6 +349,7 @@ function selectTool(name) {
   if (name === 'inspect') hint = 'Hover anything built to inspect it.';
   if (name === 'remove') hint = 'Click anything built to take it away. Nothing comes back, and a woodpile or a larder loses what it holds.';
   if (COSTS[name] !== undefined) hint = `${costOf(name)}, taken from the woodpiles. You can only build in the light.`;
+  if (name === 'fire') hint = `${costOf(name)}, taken from the woodpiles. A fire can stand up to ${FIRE_BEYOND_LIGHT} tiles beyond the light, within a settlement's range.`;
   if (name === 'party') hint = `${costOf(name)}, taken from the woodpiles and larders. It sets out from the light within a settlement's range, to found a new camp away from the others.`;
   if (name === 'marker') hint = `${costOf(name)}. Lit within a tent's range, it stretches the range by ${MARKER_RANGE} steps of walking from itself; a second marker within that, ${MARKER_RANGE} more.`;
 }

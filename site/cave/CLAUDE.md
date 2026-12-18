@@ -213,7 +213,10 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   controls, so the keys are listed in the canvas's `aria-label`.
 - **Building:** everything is built only in the light: open floor under the whole footprint, every tile lit at
   least 0.2 (`BUILD_NEEDS_LIGHT`, as much as people need to work). A fire's light reaches that far about 6.4 tiles
-  out, so new fires push the light outward instead of landing in the dark. A tent covers 3 × 2 tiles and needs more light at its centre (0.45,
+  out. A fire is the exception: it may stand up to half a fire's radius beyond that, 2.25 tiles from ground lit 0.2
+  (`FIRE_BEYOND_LIGHT`, `nearLight`), so a new fire can stand about 8.5 tiles from the last one instead of 6.3 and
+  pushes the light out further (on five starting bases, 40–50 more spots for a fire). It still has to be within a
+  settlement's range. A tent covers 3 × 2 tiles and needs more light at its centre (0.45,
   about 4.7 tiles from a fire). A woodpile covers 2 × 2; removing it loses what it holds.
 - **Settlements** (December 2026): every object belongs to one (`object.settlement`, a number), and settlements
   stay apart, so the player runs several small bases rather than one sprawl. Each has its own stock (its woodpiles
