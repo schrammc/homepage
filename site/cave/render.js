@@ -5,7 +5,8 @@
 // map, and the glowing things (flames, embers, fungus, eyes) and people are added on top.
 
 import { world, MAP, WALL, WATER, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, LARDER_SIZE, hash, keyOf, tileOf, footprint, fires } from './world.js?v=ASSET_VERSION';
-import { WORKING, tentsServedBy } from './simulation.js?v=ASSET_VERSION';
+import { WORKING } from './people.js?v=ASSET_VERSION';
+import { tentsServedBy } from './range.js?v=ASSET_VERSION';
 import { lightAt, updateFrameLight, frameLight, fireStrength, SAMPLES, MARGIN, GRID } from './light.js?v=ASSET_VERSION';
 
 // The picture's size in game pixels: as much as fills the window at PIXEL_SIZE (set in fitToWindow)

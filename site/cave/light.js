@@ -7,9 +7,15 @@
 // the player sees is what the rules decide. Rock casts shadows into both: a fire lights a point only if
 // the straight line from the fire to it doesn't cross a wall.
 
-import { world, MAP, WALL, fires, keyOf } from './world.js?v=ASSET_VERSION';
+import { world, MAP, WALL, FIELD_SIZE, fires, keyOf } from './world.js?v=ASSET_VERSION';
 
 export const LIGHT_RADIUS_TILES = 4.5;
+
+// What the rules need, in units of this light. People work only where it is LIGHT_TO_WORK_IN or more and go home
+// below it; grass, mushrooms and crops grow from GRASS_GROWS_ABOVE and die back below GRASS_DIES_BELOW, and hold
+// in between, so nothing flickers back and forth at the edge of the light.
+export const LIGHT_TO_WORK_IN = 0.2;
+export const GRASS_GROWS_ABOVE = 0.35, GRASS_DIES_BELOW = 0.15;
 export const TENT_NEEDS_LIGHT = 0.45;
 // Past this squared, radius-relative distance a fire's light is too faint to matter (about 1.5 %)
 const CUTOFF = 8;
@@ -110,7 +116,7 @@ export function lightAt(i, j) {
 // Anything is built only in the light: on tiles lit at least as much as people need to work there. A new
 // fire can stand at most about 6 tiles out from a burning one, so the light is pushed outward, not dropped
 // into the dark.
-export const BUILD_NEEDS_LIGHT = 0.2;
+export const BUILD_NEEDS_LIGHT = LIGHT_TO_WORK_IN;
 export function litToBuild(target) {
   for (let a = 0; a < target.length; a++) for (let b = 0; b < target.depth; b++) {
     if (lightAt(target.i + a, target.j + b) < BUILD_NEEDS_LIGHT) return false;
@@ -120,6 +126,13 @@ export function litToBuild(target) {
 
 // Whether a footprint is lit enough at its centre for a tent
 export const lit = target => lightAt(target.i + (target.length - 1) / 2, target.j + (target.depth - 1) / 2) >= TENT_NEEDS_LIGHT;
+
+// The light on a field: the mean of its tiles
+export function fieldLight(i, j) {
+  let light = 0;
+  for (let a = 0; a < FIELD_SIZE; a++) for (let b = 0; b < FIELD_SIZE; b++) light += lightAt(i + a, j + b);
+  return light / (FIELD_SIZE * FIELD_SIZE);
+}
 
 // ---------- For the picture: a finer grid with flicker, every frame ----------
 

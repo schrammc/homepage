@@ -234,10 +234,11 @@ async function balance(withField, minutes, seeds) {
   // With the same ?v suffix as the modules use among themselves, so each is loaded once
   const load = name => import(`${pathToFileURL(path.join(SITE, 'cave', name)).href}?v=ASSET_VERSION`);
   const { world, MAP, generate, fires, stock, food, keyOf, roomFor, rebuildOccupancy, newField, FIELD_SIZE } = await load('world.js');
-  const { step, buildStartingBase, bedYield, inWorkRange, fieldLight, FUEL_PER_STALK } = await load('simulation.js');
+  const { step, buildStartingBase, bedYield } = await load('simulation.js');
+  const { inWorkRange } = await load('range.js'), { FUEL_PER_STALK } = await load('people.js');
   // How many lit, walkable tiles can be reached from (i, j): a field that lowers it by more than its own
   // tiles has closed a passage
-  const { lightAt } = await load('light.js');
+  const { lightAt, fieldLight } = await load('light.js');
   const reachable = (fromI, fromJ) => {
     const seen = new Set([keyOf(fromI, fromJ)]), stack = [[fromI, fromJ]];
     while (stack.length) {
@@ -346,12 +347,12 @@ async function stressSimulation(mapSize, minutes) {
   }
   const load = name => import(`${pathToFileURL(path.join(directory, name)).href}?v=ASSET_VERSION`);
   const worldModule = await load('world.js'), simulation = await load('simulation.js'), { findPath, walkingDistances, downhill } = await load('paths.js');
-  const { lightAt } = await load('light.js');
+  const light = await load('light.js'), range = await load('range.js'), { lightAt } = light;
   const { buildColony } = await import(pathToFileURL(path.join(__dirname, 'colony.js')).href);
   const { world, MAP, generate, walkable } = worldModule;
 
   const [fireI, fireJ] = generate(STRESS_SEED);
-  const counts = buildColony({ ...worldModule, ...simulation }, STRESS_TENTS);
+  const counts = buildColony({ ...worldModule, ...light, ...range, ...simulation }, STRESS_TENTS);
   const floor = [];
   for (let i = 0; i < MAP; i++) for (let j = 0; j < MAP; j++) if (walkable(i, j)) floor.push([i, j]);
   console.log(`Cave ${MAP} x ${MAP}, ${floor.length} open tiles; colony: ${Object.entries(counts).map(([type, count]) => `${count} ${type}s`).join(', ')}`);
@@ -419,10 +420,11 @@ async function stressFrames(mapSize) {
     const worldModule = await import('/cave/world.js?v=ASSET_VERSION');
     const simulation = await import('/cave/simulation.js?v=ASSET_VERSION');
     const render = await import('/cave/render.js?v=ASSET_VERSION');
+    const light = await import('/cave/light.js?v=ASSET_VERSION'), range = await import('/cave/range.js?v=ASSET_VERSION');
     const { buildColony } = await import('/cave/tools/colony.js');
     const { world } = worldModule;
     world.people = [];
-    buildColony({ ...worldModule, ...simulation }, tents);
+    buildColony({ ...worldModule, ...light, ...range, ...simulation }, tents);
     const keepFiresBurning = new Function('world', `(${keepFires})(world)`);
     window.keepFiresBurning = () => keepFiresBurning(world);
     setInterval(window.keepFiresBurning, 100);

@@ -3,12 +3,13 @@
 // in the light, and eyes watch from wherever the light doesn't reach.
 //
 // This file holds the tools, the input and the main loop. The cave and its state are in
-// world.js, the light in light.js, grass and people in simulation.js, and all drawing
-// in render.js.
+// world.js, the light in light.js, what grows and burns in simulation.js, the people in
+// people.js and their range in range.js, and all drawing in render.js.
 
 import { world, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, LARDER_SIZE, LARDER_HOLDS, COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newLarder, newMarker, newTent, stock, food, pay } from './world.js?v=ASSET_VERSION';
-import { lit, litToBuild } from './light.js?v=ASSET_VERSION';
-import { STEP, step, buildStartingBase, fieldLight, STARVES_AFTER, MARKER_RANGE, tentsServedBy, rangeTiles, markerReach } from './simulation.js?v=ASSET_VERSION';
+import { lit, litToBuild, fieldLight, GRASS_GROWS_ABOVE } from './light.js?v=ASSET_VERSION';
+import { STEP, step, buildStartingBase, STARVES_AFTER } from './simulation.js?v=ASSET_VERSION';
+import { MARKER_RANGE, tentsServedBy, rangeTiles, markerReach } from './range.js?v=ASSET_VERSION';
 import { useStickCursor, drawHud, hudAt } from './hud.js?v=ASSET_VERSION';
 import { camera, attach, buildStatic, redrawAreas, repaintTiles, render, clampCamera, centerOn, fitToWindow, tileAt, viewAt, VIEW_W, VIEW_H } from './render.js?v=ASSET_VERSION';
 
@@ -131,7 +132,7 @@ function describe(object, i, j) {
   if (object.type === 'larder') return `A larder with ${object.potatoes} of ${LARDER_HOLDS} potatoes.`;
   if (object.type === 'field') {
     if (object.planted) return `Potatoes, ${object.growth === 1 ? 'ripe, to be dug up' : `${Math.floor(object.growth * 100)} % grown`}.`;
-    return fieldLight(i, j) >= 0.35 ? 'A bare field, waiting for a worker to plant it.' : 'A bare field, too dark for anything to grow.';
+    return fieldLight(i, j) >= GRASS_GROWS_ABOVE ? 'A bare field, waiting for a worker to plant it.' : 'A bare field, too dark for anything to grow.';
   }
   if (object.abandoned) return 'An abandoned tent. Its people went hungry for too long and left.';
   if (object.hungrySince !== null) return `A hungry tent: no potatoes in a larder within its range. Its people leave in ${minutes(STARVES_AFTER - (world.time - object.hungrySince))}.`;

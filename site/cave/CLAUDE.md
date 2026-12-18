@@ -7,9 +7,13 @@ This file and `tools/` are excluded from the deploy.
 
 - `index.html`, `style.css` – the page.
 - `world.js` – the cave and all game state, in one `world` object: generation, tiles, objects, occupancy.
-- `light.js` – the light field, for the rules (`lightAt`, whether a tent's spot is lit) and for the picture.
-- `simulation.js` – what happens on its own: fires burning, grass, mushrooms, crops, eating, people.
-- `paths.js` – finding the way: A* on the tile grid, straightened into waypoints.
+- `light.js` – the light field, for the rules (`lightAt`, whether a tent's spot is lit, the thresholds for work and
+  growth) and for the picture.
+- `simulation.js` – what happens on its own: fires burning, grass, mushrooms, crops, eating; the starting base.
+- `people.js` – the people: coming out of tents and going home, and the worker's priority list.
+- `range.js` – how far a tent's people go: the walk from the tent and what markers add.
+- `paths.js` – finding the way: A* on the tile grid, straightened into waypoints; walking distances and flow fields.
+- `tools/colony.js` – a grown colony for the stress check.
 - `render.js` – all drawing: the static buffer, the light pass, sprites, camera.
 - `main.js` – the entry point: tools, input, the main loop.
 - `hud.js` – everything over the cave: the HUD drawn into the frame (pixel font, icons, layout and hit testing)
