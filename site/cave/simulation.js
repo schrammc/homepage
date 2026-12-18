@@ -6,7 +6,7 @@
 // frame rate, so rules and their numbers behave the same on every machine and a game
 // can be paused, sped up or replayed. The renderer interpolates between steps.
 
-import { world, MAP, FLOOR, WALL, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, LARDER_SIZE, LARDER_HOLDS, CROPS, hash, keyOf, tileOf, walkable, roomFor, rebuildOccupancy, newPile, newLarder, newTent, fires } from './world.js?v=ASSET_VERSION';
+import { world, MAP, FLOOR, WALL, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, LARDER_SIZE, LARDER_HOLDS, CROPS, hash, keyOf, tileOf, walkable, roomFor, rebuildOccupancy, redrawObject, newPile, newLarder, newTent, fires } from './world.js?v=ASSET_VERSION';
 import { lightAt, lit, litToBuild, fireStrength } from './light.js?v=ASSET_VERSION';
 import { findPath, waypoints } from './paths.js?v=ASSET_VERSION';
 
@@ -118,7 +118,7 @@ export const EAT_EVERY = 60000;      // milliseconds between meals
 // coming and build a field, as trouble should build slowly
 export const STARVES_AFTER = 180000;
 
-// The nearest larder within the tent's range that has a potato, or null
+// The key of the nearest larder within the tent's range that has a potato, or null
 function larderFor(tentKey) {
   const [ti, tj] = tileOf(tentKey);
   let best = null, bestDistance = Infinity;
@@ -126,7 +126,7 @@ function larderFor(tentKey) {
     if (object.type !== 'larder' || object.potatoes === 0) continue;
     const [i, j] = tileOf(key), ci = i + LARDER_SIZE / 2 - 0.5, cj = j + LARDER_SIZE / 2 - 0.5;
     const distance = Math.hypot(ci - ti, cj - tj);
-    if (footprintInRange(tentKey, i, j, LARDER_SIZE, LARDER_SIZE) && distance < bestDistance) { best = object; bestDistance = distance; }
+    if (footprintInRange(tentKey, i, j, LARDER_SIZE, LARDER_SIZE) && distance < bestDistance) { best = key; bestDistance = distance; }
   }
   return best;
 }
@@ -135,12 +135,12 @@ function feedTents() {
   for (const [key, tent] of world.objects) {
     if (tent.type !== 'tent' || tent.abandoned || world.time < tent.nextMeal) continue;
     const larder = larderFor(key);
-    if (larder) {
-      larder.potatoes--;
+    if (larder !== null) {
+      world.objects.get(larder).potatoes--;
       world.tally.eaten++;
       tent.nextMeal = world.time + EAT_EVERY;
       tent.hungrySince = null;
-      world.staticChanged = true;  // the larder is drawn into the static layer
+      redrawObject(larder);  // the larder is drawn into the static layer
       continue;
     }
     // Hungry: try again every step, and give up after a while
@@ -148,7 +148,7 @@ function feedTents() {
     if (world.time - tent.hungrySince >= STARVES_AFTER) {
       tent.abandoned = true;
       world.tally.abandoned++;
-      world.staticChanged = true;  // an abandoned tent is drawn faded
+      redrawObject(key);  // an abandoned tent is drawn faded
     }
   }
 }
@@ -492,7 +492,7 @@ function finishWork(person) {
     const moved = Math.min(person.carrying, LARDER_HOLDS - pile.potatoes);
     pile.potatoes += moved;
     person.carrying -= moved;
-    world.staticChanged = true;
+    redrawObject(person.pile);
   }
   if (pile?.type === 'pile' && (person.task === 'storing' || person.task === 'fetching')) {
     // What doesn't fit stays in the arms, for the next delivery
@@ -501,7 +501,7 @@ function finishWork(person) {
     person.carrying -= moved;
     if (moved > 0) world.tally.stored += moved; else world.tally.fetched -= moved;
     if (person.carrying) person.load = 'stalks';
-    world.staticChanged = true;  // the pile is drawn into the static layer
+    redrawObject(person.pile);  // the pile is drawn into the static layer
   }
   if (!person.carrying) person.load = null;
   person.task = null; person.patch = null; person.fire = null; person.pile = null; person.field = null;

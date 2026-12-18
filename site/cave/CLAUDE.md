@@ -109,7 +109,10 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   one or two ponds, stalagmites and glowing fungus near the walls. Isometric tiles of 24 × 12 pixels.
   Walls behind the floor stand tall; walls that would hide floor are cut down to rubble.
 - **Rendering:** terrain and objects are drawn once into a large static buffer (`Uint32Array`) by painter's
-  order, with a depth buffer for raised things. Each frame copies the visible part, multiplies it by a light
+  order, with a depth buffer for raised things. When an object comes, goes or changes its look (a woodpile's
+  stock, an abandoned tent), only the rectangle it can draw into is redrawn (`world.redraw`, `redrawAreas`):
+  cleared, then every tile that reaches into it drawn again back to front, clipped to it, so the result is the
+  same as a full build (0.7 ms instead of 30 ms, or 150 ms on a cave of 168 × 168). Each frame copies the visible part, multiplies it by a light
   map quantised into dithered steps, then draws glowing things (fungus, eyes, flames, embers) and people on
   top, depth-tested so tents and walls hide what stands behind them. 30 fps, paused in hidden tabs.
 - **Simulation:** fixed steps of 100 ms (ten a second), independent of the display's frame rate; grass every
@@ -117,7 +120,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   two positions, so they walk smoothly at 30 fps.
 - **Light:** every fire lights the area around it with an inverse-fourth falloff over about 4.5 tiles, with a
   slight flicker. One field in world coordinates: the rules read a steady value per tile (`lightAt`, recomputed
-  when objects change), the renderer a grid of four samples per tile with flicker, recomputed each frame and
+  when the light changes, `world.lightChanges`), the renderer a grid of four samples per tile with flicker, recomputed each frame and
   interpolated per pixel. Render cost per pixel doesn't depend on the number of fires (about 7 ms a frame with
   about ninety fires in the check; it was about 60 ms with fifty before the light grid).
 - **Shadows:** a fire lights a point only if the straight line to it crosses no tall rock (20 px and more; the
@@ -180,7 +183,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   to the pile instead of a fire, and harvesting goes on while a pile in range has room. When a fire drops below
   75 % and no ripe bed is in reach, a worker fetches up to 4 stalks (`FETCH_AT_ONCE`) from the pile. Workers use
   a pile whose centre is within the tent's range and that has a lit tile beside it. The pile is part of the
-  static buffer, which is rebuilt when its contents change (`world.staticChanged`).
+  static buffer and redrawn there when its contents change.
 - **Fields:** 2 × 2 tiles of dug soil in furrows, with a `crop` (only `potato` so far, see `CROPS`, so other crops
   can follow). A worker plants a bare field (2.5 s) once it is lit for growing (0.35, as grass); seed potatoes come
   from the last harvest, so replanting is free. The crop grows over 120 s in the light, holds in the half-light,
@@ -211,7 +214,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   blocked tiles), plus what stands right beside those tiles (fires, woodpiles, fields are worked from beside),
   plus what markers add. It ignores light; the work itself needs light (lit paths, lit tiles beside the target).
   A 2 × 2 object counts if any of its tiles is in range (`footprintInRange`). Worked out per tent (about 0.4 ms)
-  and cached until objects or light change (`rangeOf`); everything uses it: work, woodpiles, fields, larders,
+  and cached (`rangeOf`): the walks until objects change (`world.objectChanges`), the ranges until then or until a
+  marker turns lit or dark, not every time a fire's light shrinks; everything uses it: work, woodpiles, fields, larders,
   eating, and the inspect outline, which is exactly the rule. It replaced a circle of 9 tiles around the tent's
   middle, which reached through rock: on three caves, 4–24 tiles of the old circle lie behind rock, and in open
   ground the walk reaches slightly further. The balance check came out the same (the beds that dropped out were

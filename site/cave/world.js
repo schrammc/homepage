@@ -54,7 +54,9 @@ export const world = {
   // range, which only needs the objects, is too dear to work out that often.
   objectChanges: 0,
   lightChanges: 0,
-  staticChanged: false,  // set when something drawn into the static layer changed (a woodpile's stock)
+  // Footprints ({ i, j, length, depth }) whose look in the static layer changed (a woodpile's stock, an object
+  // built or removed), for the renderer to redraw
+  redraw: [],
   people: [],
   time: 0,          // milliseconds of simulation so far
   // Where the stalks went, for the balance check: harvested, burned in fires, wasted (fed to a fire past full),
@@ -102,17 +104,23 @@ export const food = () => {
 // Take stalks for building at (i, j), from the nearest woodpile first
 export function pay(stalks, i, j) {
   const piles = [...world.objects].filter(([, object]) => object.type === 'pile' && object.stalks > 0)
-    .map(([key, pile]) => { const [pi, pj] = tileOf(key); return { pile, distance: Math.hypot(pi - i, pj - j) }; })
+    .map(([key, pile]) => { const [pi, pj] = tileOf(key); return { key, pile, distance: Math.hypot(pi - i, pj - j) }; })
     .sort((a, b) => a.distance - b.distance);
-  for (const { pile } of piles) {
+  for (const { key, pile } of piles) {
     const taken = Math.min(stalks, pile.stalks);
     pile.stalks -= taken; stalks -= taken;
+    redrawObject(key);
   }
-  world.staticChanged = true;
 }
 
 const SIZES = { tent: [TENT_LENGTH, TENT_DEPTH], pile: [PILE_SIZE, PILE_SIZE], field: [FIELD_SIZE, FIELD_SIZE], larder: [LARDER_SIZE, LARDER_SIZE] };
 export const footprint = object => SIZES[object.type] ?? [1, 1];
+
+// Ask the renderer to redraw the tiles under an object, after something about its look changed
+export function redrawObject(key) {
+  const [i, j] = tileOf(key), [length, depth] = footprint(world.objects.get(key));
+  world.redraw.push({ i, j, length, depth });
+}
 
 // Call after every change to which objects stand where. Also tells the light that it is out of date, as a fire
 // may have come or gone. (A fire's fuel changes the light without moving anything: that bumps lightChanges alone.)
@@ -228,6 +236,7 @@ export function generate(seed) {
   // Start with one fire in open ground near the middle
   world.objects = new Map();
   world.people = [];
+  world.redraw = [];
   let start = null, bestDistance = Infinity;
   for (let i = 3; i < MAP - 3; i++) for (let j = 3; j < MAP - 3; j++) {
     if (tiles[i][j] !== FLOOR || spires.has(keyOf(i, j))) continue;

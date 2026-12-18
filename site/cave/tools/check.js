@@ -419,18 +419,25 @@ async function stressFrames(mapSize) {
     const keepFiresBurning = new Function('world', `(${keepFires})(world)`);
     window.keepFiresBurning = () => keepFiresBurning(world);
     setInterval(window.keepFiresBurning, 100);
-    // Every static rebuild the simulation asks for during its third minute, once the colony is busy
-    let rebuilds = 0;
+    // Every redraw of the static layer the simulation asks for during its third minute, once the colony is busy
+    let redraws = 0;
     for (let k = 0; k < 1800; k++) {
       keepFiresBurning(world);
       simulation.step();
-      if (world.staticChanged) { if (k >= 1200) rebuilds++; world.staticChanged = false; }
+      if (k >= 1200) redraws += world.redraw.length;
+      world.redraw = [];
     }
-    const started = performance.now();
+    let started = performance.now();
     render.buildStatic();
-    return { rebuilds, build: performance.now() - started, people: world.people.length };
+    const build = performance.now() - started;
+    // Redrawing around every woodpile, one at a time, as the loop does when their stock changes
+    const piles = [...world.objects].filter(([, object]) => object.type === 'pile').map(([key]) => key);
+    started = performance.now();
+    for (const key of piles) { worldModule.redrawObject(key); render.redrawAreas(world.redraw.splice(0)); }
+    return { redraws, build, redraw: (performance.now() - started) / piles.length, people: world.people.length };
   }, [STRESS_TENTS, keepFiresBurning.toString()]);
-  console.log(`Browser: ${report.people} people after three minutes; the static layer takes ${report.build.toFixed(1)} ms to build, asked for ${report.rebuilds} times in the third minute`);
+  console.log(`Browser: ${report.people} people after three minutes; the static layer takes ${report.build.toFixed(1)} ms to build in full,`
+    + ` ${report.redraw.toFixed(2)} ms to redraw around a woodpile; ${report.redraws} redraws asked for in the third minute`);
   // Centred on the colony, where the fires and people are
   await page.mouse.move(0, 0);
   await page.evaluate(() => { window.renderTimes = []; });

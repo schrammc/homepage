@@ -37,6 +37,9 @@ let ghost;
 const SHOWN = 1, HIDDEN = 2, OUTLINED = 3;
 // While repainting a single tile later on, only bare floor may be touched, so nothing standing in front is erased
 let floorOnly = false;
+// Drawing into the static buffer touches only this rectangle (left and top inclusive, right and bottom not):
+// all of it for a full build, a small part when redrawing around one object
+const clip = { left: 0, top: 0, right: SW, bottom: SH };
 
 export function attach(element) {
   canvas = element;
@@ -67,7 +70,7 @@ function polygon(points, color) {
   let top = Infinity, bottom = -Infinity;
   for (const [, y] of points) { top = Math.min(top, y); bottom = Math.max(bottom, y); }
   for (let y = Math.floor(top); y < Math.ceil(bottom); y++) {
-    if (y < 0 || y >= SH) continue;
+    if (y < clip.top || y >= clip.bottom) continue;
     const middle = y + 0.5;
     let left = Infinity, right = -Infinity;
     for (let k = 0; k < points.length; k++) {
@@ -78,7 +81,8 @@ function polygon(points, color) {
       }
     }
     if (left === Infinity) continue;
-    const from = Math.max(0, Math.round(left)), to = Math.min(SW, Math.round(right));
+    const from = Math.max(clip.left, Math.round(left)), to = Math.min(clip.right, Math.round(right));
+    if (from >= to) continue;
     if (floorOnly) {
       for (let index = y * SW + from; index < y * SW + to; index++) if (depthBuffer[index] === 0) staticBuffer[index] = packed;
       continue;
@@ -92,7 +96,7 @@ function polygon(points, color) {
 
 function dot(x, y, color) {
   x = Math.round(x); y = Math.round(y);
-  if (x < 0 || y < 0 || x >= SW || y >= SH) return;
+  if (x < clip.left || y < clip.top || x >= clip.right || y >= clip.bottom) return;
   if (floorOnly && depthBuffer[y * SW + x] !== 0) return;
   staticBuffer[y * SW + x] = pack(color);
   if (!floorOnly) { depthBuffer[y * SW + x] = drawingDepth; ownerOf[y * SW + x] = drawingOwner; }
@@ -319,50 +323,91 @@ function drawFirePit(i, j) {
   }
 }
 
-export function buildStatic() {
-  const { tiles, heights, spires, objects, grassStage } = world;
-  staticBuffer.fill(pack(background));
-  depthBuffer.fill(0);
-  objectDepth.fill(0);
-  ownerOf.fill(0);
-  // A large object is drawn once its frontmost tile comes up, after the floor beneath it
+// A large object is drawn once its frontmost tile comes up, after the floor beneath it: the anchor of the
+// object to draw at each such tile
+function objectsByFrontTile() {
   const drawAt = new Map();
-  for (const [key, object] of objects) {
+  for (const [key, object] of world.objects) {
     const [length, depth] = footprint(object);
     drawAt.set(key + (length - 1) * MAP + depth - 1, key);
   }
-  // Back to front, so nearer things cover farther ones
-  for (let sum = 0; sum < MAP * 2 - 1; sum++) {
-    for (let i = Math.max(0, sum - MAP + 1); i <= Math.min(sum, MAP - 1); i++) {
-      const j = sum - i;
-      const raised = depthOf(i, j);
-      if (tiles[i][j] === WALL) {
-        drawingDepth = raised; drawingOwner = keyOf(i, j) + 1;
-        drawBlock(i, j, heights[i][j]);
-        drawingOwner = 0;
-        continue;
-      }
-      drawingDepth = 0;
-      drawFloor(i, j);
-      const key = keyOf(i, j);
-      if (grassStage[key]) drawGrass(i, j, grassStage[key]);
-      drawingDepth = raised;
-      if (spires.has(key)) { drawingOwner = key + 1; drawSpire(i, j); drawingOwner = 0; }
-      const anchor = drawAt.get(key);
-      if (anchor === undefined) continue;
-      const object = objects.get(anchor), [ai, aj] = tileOf(anchor);
-      drawingObject = true;
-      if (object.type === 'tent') drawTent(ai, aj, object.variant, object.abandoned);
-      if (object.type === 'fire') drawFirePit(ai, aj);
-      if (object.type === 'pile') drawPile(ai, aj, object.stalks);
-      if (object.type === 'larder') drawLarder(ai, aj, object.potatoes);
-      if (object.type === 'marker') drawMarker(ai, aj);
-      drawingObject = false;
-      // A field lies flat: no ghost, nothing hides behind it. Its depth is 1 rather than 0 so that grass
-      // repainted around it (which only touches depth 0, bare floor) leaves it alone.
-      if (object.type === 'field') { drawingDepth = 1; drawField(ai, aj); }
-    }
+  return drawAt;
+}
+
+// Everything drawn at one tile: the wall, or the floor with its grass, a stalagmite, and the object whose
+// frontmost tile it is
+function drawTile(i, j, drawAt) {
+  const raised = depthOf(i, j), key = keyOf(i, j);
+  if (world.tiles[i][j] === WALL) {
+    drawingDepth = raised; drawingOwner = key + 1;
+    drawBlock(i, j, world.heights[i][j]);
+    drawingOwner = 0;
+    return;
   }
+  drawingDepth = 0;
+  drawFloor(i, j);
+  if (world.grassStage[key]) drawGrass(i, j, world.grassStage[key]);
+  drawingDepth = raised;
+  if (world.spires.has(key)) { drawingOwner = key + 1; drawSpire(i, j); drawingOwner = 0; }
+  const anchor = drawAt.get(key);
+  if (anchor === undefined) return;
+  const object = world.objects.get(anchor), [ai, aj] = tileOf(anchor);
+  drawingObject = true;
+  if (object.type === 'tent') drawTent(ai, aj, object.variant, object.abandoned);
+  if (object.type === 'fire') drawFirePit(ai, aj);
+  if (object.type === 'pile') drawPile(ai, aj, object.stalks);
+  if (object.type === 'larder') drawLarder(ai, aj, object.potatoes);
+  if (object.type === 'marker') drawMarker(ai, aj);
+  drawingObject = false;
+  // A field lies flat: no ghost, nothing hides behind it. Its depth is 1 rather than 0 so that grass
+  // repainted around it (which only touches depth 0, bare floor) leaves it alone.
+  if (object.type === 'field') { drawingDepth = 1; drawField(ai, aj); }
+}
+
+// Clear the clip rectangle and draw every tile whose drawing may reach into it, back to front, so nearer things
+// cover farther ones. Tiles are visited by diagonal rows (i + j, which is how far down the screen a tile sits)
+// and within a row by i - j (how far across); only rows and columns that can reach the rectangle are visited.
+function drawClipped(drawAt) {
+  const { left, top, right, bottom } = clip;
+  for (let y = top; y < bottom; y++) {
+    staticBuffer.fill(pack(background), y * SW + left, y * SW + right);
+    depthBuffer.fill(0, y * SW + left, y * SW + right);
+    objectDepth.fill(0, y * SW + left, y * SW + right);
+    ownerOf.fill(0, y * SW + left, y * SW + right);
+  }
+  // A tile draws from TALLEST pixels above its back corner (the highest wall) down to its front corner. Across,
+  // an object drawn at its front tile reaches back over its footprint: up to three columns left of that tile
+  // and two right (a tent), with a few pixels more for what sticks out (posts, a pit's stones).
+  const TALLEST = 60, SIDEWAYS = 8;
+  const firstRow = Math.max(0, Math.floor((top - OY) / HALF_H) - 3), lastRow = Math.min(MAP * 2 - 2, Math.ceil((bottom - OY + TALLEST) / HALF_H));
+  const firstColumn = Math.floor((left - OX - SIDEWAYS) / HALF_W) - 3, lastColumn = Math.ceil((right - OX + SIDEWAYS) / HALF_W) + 4;
+  for (let sum = firstRow; sum <= lastRow; sum++) {
+    // i - j = column and i + j = sum, so i = (sum + column) / 2, in steps of one column pair
+    const fromI = Math.max(0, sum - MAP + 1, Math.ceil((sum + firstColumn) / 2));
+    const toI = Math.min(sum, MAP - 1, Math.floor((sum + lastColumn) / 2));
+    for (let i = fromI; i <= toI; i++) drawTile(i, sum - i, drawAt);
+  }
+}
+
+export function buildStatic() {
+  Object.assign(clip, { left: 0, top: 0, right: SW, bottom: SH });
+  drawClipped(objectsByFrontTile());
+}
+
+// Redraw the static layer around these footprints ({ i, j, length, depth }, in tiles), for when an object came,
+// went or changed its look: only the pixels the object could ever have drawn, but with everything else that
+// reaches into them, so the result is the same as building the whole layer again.
+const OBJECT_HEIGHT = 32;  // more than the tallest object (a tent's ridge and poles, 26 px)
+export function redrawAreas(areas) {
+  const drawAt = objectsByFrontTile();
+  for (const { i, j, length, depth } of areas) {
+    clip.left = Math.max(0, Math.floor(iso(i, j + depth)[0]) - 2);
+    clip.right = Math.min(SW, Math.ceil(iso(i + length, j)[0]) + 3);
+    clip.top = Math.max(0, Math.floor(iso(i, j)[1]) - OBJECT_HEIGHT);
+    clip.bottom = Math.min(SH, Math.ceil(iso(i + length, j + depth)[1]) + 3);
+    if (clip.left < clip.right && clip.top < clip.bottom) drawClipped(drawAt);
+  }
+  Object.assign(clip, { left: 0, top: 0, right: SW, bottom: SH });
 }
 
 // ---------- Camera and view scale ----------

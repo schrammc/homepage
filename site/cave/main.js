@@ -10,7 +10,7 @@ import { world, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, LARD
 import { lit, litToBuild } from './light.js?v=ASSET_VERSION';
 import { STEP, step, buildStartingBase, fieldLight, STARVES_AFTER, MARKER_RANGE, tentsServedBy, rangeTiles, markerReach } from './simulation.js?v=ASSET_VERSION';
 import { useStickCursor, drawHud, hudAt } from './hud.js?v=ASSET_VERSION';
-import { camera, attach, buildStatic, repaintTiles, render, clampCamera, centerOn, fitToWindow, tileAt, viewAt, VIEW_W, VIEW_H } from './render.js?v=ASSET_VERSION';
+import { camera, attach, buildStatic, redrawAreas, repaintTiles, render, clampCamera, centerOn, fitToWindow, tileAt, viewAt, VIEW_W, VIEW_H } from './render.js?v=ASSET_VERSION';
 
 const canvas = document.querySelector('.cave');
 attach(canvas);
@@ -81,7 +81,7 @@ function useTool(tile) {
     : tool === 'marker' ? `A marker within a tent's range stretches it by ${MARKER_RANGE} steps of walking from the marker, and a second marker within that by ${MARKER_RANGE} more, as long as both are lit.`
     : 'You can only build in the light.';
   rebuildOccupancy();
-  buildStatic();
+  world.redraw.push(target);
 }
 
 // What the renderer draws over the cave for the cursor: the footprint the next click affects, and when
@@ -235,7 +235,7 @@ function tick(now) {
   if (keys.size) clampCamera();
   unsimulated += delta;
   while (unsimulated >= STEP) { unsimulated -= STEP; repaintTiles(step()); }
-  if (world.staticChanged) { world.staticChanged = false; buildStatic(); }
+  if (world.redraw.length) redrawAreas(world.redraw.splice(0));
   sinceDraw += delta;
   if (sinceDraw >= FRAME) {
     // Keep the remainder, so frames come at 30 a second on average whatever the display's rate
