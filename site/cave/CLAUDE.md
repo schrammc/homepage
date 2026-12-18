@@ -119,6 +119,13 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - **Map:** 56 × 56 tiles, cellular automaton (46 % rock, five smoothing passes, only the largest cavern kept),
   one or two ponds, stalagmites and glowing fungus near the walls. Isometric tiles of 24 × 12 pixels.
   Walls behind the floor stand tall; walls that would hide floor are cut down to rubble.
+- **Ponds** (`drawShore` in `static.js`): water is a tile rule, but the tiles at a pond are drawn pixel by pixel
+  from how wet each point looks: the tiles' water blended smoothly between their centres (rounding the corners)
+  plus a little noise fixed to the world, so the shore is round and wanders instead of a staircase of diamonds.
+  A strip of damp earth dithered in around it, a solid strip of shallow water at the edge, deep water dithered in
+  further out, a dark line where the back bank shades the water, and one faint glint per open-water tile. A floor
+  tile's corner can show water and an inner corner earth; walking and building still follow the tiles, and grass
+  and pebbles keep out of the water that shows. No measurable cost (a full static build 17.6 ms either way).
 - **Rendering:** terrain and objects are drawn once into a large static buffer (`Uint32Array`) by painter's
   order, with a depth buffer for raised things. When an object comes, goes or changes its look (a woodpile's
   stock, an abandoned tent), only the rectangle it can draw into is redrawn (`world.redraw`, `redrawAreas`):

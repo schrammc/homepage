@@ -81,7 +81,8 @@ function dot(x, y, color) {
 const background = rgb('#0c0b10');
 const stoneTop = rgb('#5b5662'), stoneLeft = rgb('#3d3943'), stoneRight = rgb('#4a4651');
 const floorColor = rgb('#4d4741'), floorAlt = rgb('#454039'), pebble = rgb('#6a645c');
-const water = rgb('#1c3442'), waterLight = rgb('#2c4d5e');
+const waterDeep = rgb('#142a37'), waterShallow = rgb('#2a4a57'), waterGlint = rgb('#365a69');
+const shoreMud = rgb('#36312b'), bankShadow = rgb('#101e27');
 const spireLight = rgb('#57525d'), spireDark = rgb('#45414b');
 const canvasColors = ['#8c7656', '#7a6f5b', '#86604c', '#7d7a62'].map(rgb);
 const pitStone = rgb('#6b6670'), log = rgb('#5c3a22'), logDark = rgb('#4a2e1c');
@@ -109,16 +110,21 @@ function drawBlock(i, j, height) {
   }
 }
 
-// Blades stay in the lower part of the tile, so they never poke into the tile behind
+// Blades stay in the lower part of the tile, so they never poke into the tile behind, and out of the water
+// where a pond's rounded shore reaches into the tile
 function drawGrass(i, j, stage) {
   if (stage >= 2) {
     for (let k = 0; k < stage; k++) {
-      const [x, y] = iso(i + 0.25 + hash(i, j, 200 + k) * 0.6, j + 0.25 + hash(i, j, 210 + k) * 0.6);
+      const u = i + 0.25 + hash(i, j, 200 + k) * 0.6, v = j + 0.25 + hash(i, j, 210 + k) * 0.6;
+      if (!dry(u, v)) continue;
+      const [x, y] = iso(u, v);
       dot(x, y, moss); dot(x + 1, y, moss);
     }
   }
   for (let k = 0; k < stage * 3; k++) {
-    const [x, y] = iso(i + 0.28 + hash(i, j, 100 + k) * 0.6, j + 0.28 + hash(i, j, 120 + k) * 0.6);
+    const u = i + 0.28 + hash(i, j, 100 + k) * 0.6, v = j + 0.28 + hash(i, j, 120 + k) * 0.6;
+    if (!dry(u, v)) continue;
+    const [x, y] = iso(u, v);
     const height = 1 + Math.min(2, Math.floor(hash(i, j, 140 + k) * (stage + 1) / 2));
     for (let h = 0; h < height; h++) dot(x, y - h, h === height - 1 ? grassTip : h === 0 ? grassStem : grassBlade);
   }
@@ -135,20 +141,63 @@ export function repaintTiles(keys) {
   floorOnly = false;
 }
 
-function drawFloor(i, j) {
-  const corners = [iso(i, j), iso(i + 1, j), iso(i + 1, j + 1), iso(i, j + 1)];
-  if (world.tiles[i][j] === WATER) {
-    polygon(corners, water);
-    for (let k = 0; k < 2; k++) {
-      const [x, y] = iso(i + hash(i, j, k + 20), j + hash(i, j, k + 30));
-      dot(x, y, waterLight); dot(x + 1, y, waterLight);
-    }
-    return;
+// ---------- Ponds ----------
+//
+// Water is a tile rule (nobody walks or builds there), but drawn tile by tile its shore would be a staircase of
+// diamonds. So the tiles at a pond are drawn pixel by pixel from how wet each point is: the tiles' water blended
+// smoothly between their centres, which rounds the corners off, plus a little noise fixed to the world, so the shore
+// wanders. A floor tile's corner can show water and an inner corner of the pond shows earth; the rules don't change.
+// Around the water a strip of damp earth, then a strip of shallow water, then deep water dithered in further out.
+// The back bank stands a little higher than the water and shades it.
+const isWater = (i, j) => world.tiles[i]?.[j] === WATER ? 1 : 0;
+function nearWater(i, j) {
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (isWater(i + a, j + b)) return true;
+  return false;
+}
+const smoothstep = t => t * t * (3 - 2 * t);
+// How wet the point (u, v), in tile coordinates, looks: 0 on dry ground, 1 in open water, the shore at 0.5
+function wetness(u, v) {
+  const fu = u - 0.5, fv = v - 0.5, i = Math.floor(fu), j = Math.floor(fv);
+  const across = smoothstep(fu - i), down = smoothstep(fv - j);
+  const back = isWater(i, j) * (1 - across) + isWater(i + 1, j) * across;
+  const front = isWater(i, j + 1) * (1 - across) + isWater(i + 1, j + 1) * across;
+  return back * (1 - down) + front * down + (hash(Math.floor(u * 3), Math.floor(v * 3), 77) - 0.5) * 0.18;
+}
+const SHORE = 0.5, DAMP_FROM = 0.32, SHALLOW_TO = 0.62;
+const dry = (u, v) => wetness(u, v) < DAMP_FROM;
+// The tile coordinates of the middle of the static buffer's pixel (x, y), on the floor
+const floorAt = (x, y) => {
+  const across = (x + 0.5 - OX) / HALF_W, down = (y + 0.5 - OY) / HALF_H;
+  return [(across + down) / 2, (down - across) / 2];
+};
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(value => (value + 0.5) / 16);
+
+function drawShore(i, j, floor) {
+  const [left] = iso(i, j + 1), [right] = iso(i + 1, j), [, top] = iso(i, j), [, bottom] = iso(i + 1, j + 1);
+  for (let y = Math.floor(top); y < Math.ceil(bottom); y++) for (let x = Math.floor(left); x < Math.ceil(right); x++) {
+    const [u, v] = floorAt(x, y);
+    if (Math.floor(u) !== i || Math.floor(v) !== j) continue;  // the tile's own pixels only
+    const wet = wetness(u, v), threshold = BAYER[(y & 3) * 4 + (x & 3)];
+    let color;
+    if (wet < SHORE) color = wet < DAMP_FROM + (SHORE - DAMP_FROM) * threshold ? floor : shoreMud;  // damp earth, dithered in
+    else if (wetness(...floorAt(x, y - 2)) < SHORE) color = bankShadow;  // dry ground just above: the bank's shadow
+    else if (wet < SHALLOW_TO) color = waterShallow;
+    else color = (wet - SHALLOW_TO) / (1 - SHALLOW_TO) * 1.4 > threshold ? waterDeep : waterShallow;
+    dot(x, y, color);
   }
-  polygon(corners, hash(i, j, world.seed + 12) < 0.35 ? floorAlt : floorColor);
-  if (hash(i, j, world.seed + 13) < 0.3) {
-    const [x, y] = iso(i + hash(i, j, 14), j + hash(i, j, 15));
-    dot(x, y, pebble);
+  if (isWater(i, j)) {
+    const u = i + 0.2 + hash(i, j, 20) * 0.6, v = j + 0.2 + hash(i, j, 30) * 0.6;
+    if (wetness(u, v) > 0.8) { const [x, y] = iso(u, v); dot(x, y, waterGlint); dot(x + 1, y, waterGlint); }
+  }
+}
+
+function drawFloor(i, j) {
+  const floor = hash(i, j, world.seed + 12) < 0.35 ? floorAlt : floorColor;
+  if (nearWater(i, j)) drawShore(i, j, floor);
+  else polygon([iso(i, j), iso(i + 1, j), iso(i + 1, j + 1), iso(i, j + 1)], floor);
+  if (world.tiles[i][j] !== WATER && hash(i, j, world.seed + 13) < 0.3) {
+    const u = i + hash(i, j, 14), v = j + hash(i, j, 15);
+    if (dry(u, v)) dot(...iso(u, v), pebble);
   }
 }
 
