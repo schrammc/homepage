@@ -12,6 +12,7 @@ This file and `tools/` are excluded from the deploy.
 - `simulation.js` – what happens on its own: fires burning, grass, mushrooms, crops, eating; the starting base.
 - `people.js` – the people: coming out of tents and going home, and the worker's priority list.
 - `range.js` – how far a tent's people go: the walk from the tent and what markers add.
+- `lurkers.js` – the creatures of the dark: lurking at the edge of the light, raiding what is left in the dark.
 - `paths.js` – finding the way: A* on the tile grid, straightened into waypoints; walking distances and flow fields.
 - `tools/colony.js` – a grown colony for the stress check.
 - `static.js` – the static layer: terrain and objects drawn into a large buffer, full builds and redraws.
@@ -241,10 +242,24 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   two arrays, and A* reuses scratch arrays stamped with a search number: on a cave of 168 × 168 a search across
   it takes 0.5 ms (4 ms at worst), five times less than before.
 - **Flow fields** (`walkingDistances` from many goals at once, followed with `downhill`): one field, about 4 ms on
-  a cave of 168 × 168, leads any number of walkers to the nearest goal. Nothing uses them in the game yet; they
-  are for the creatures to come (toward the light, toward people), so that each doesn't search the whole cave on
-  its own. The stress check's stand-ins for hostiles use one. `withinWalk` (ranges) is the same search with a budget.
-- **Watchers:** red eyes in the dark that vanish once light reaches their tile.
+  a cave of 168 × 168, leads any number of walkers to the nearest goal. The lurkers walk by two, so that each
+  doesn't search the whole cave on its own; the stress check's stand-ins for hostiles use one too. `withinWalk` (ranges) is the same search with a budget.
+- **Lurkers** (`lurkers.js`): four-legged creatures, black with glowing red eyes, one per 300 open tiles and at
+  least three, placed at the start in the deep dark. They never step on ground lit 0.2 or more (the light people
+  work in), and flee at once if the ground under them becomes lit. Their cycle: rest in the dark (15–45 s), prowl
+  up to the edge of the light, lurk there (10–25 s), withdraw eight steps into the dark. A building is in the
+  dark when none of its tiles is lit 0.2; any lurker within 25 steps then goes for it: it eats the potatoes in a
+  larder (one every 4 s each), then gnaws at the building, whatever it is (fire pit, tent, woodpile, larder,
+  field, marker), until it falls: 180 s for one lurker at a tent, 120 at a fire pit or larder, 90 at a woodpile,
+  60 at a field or marker; two take half as long. A fallen building is gone, with what it held and, for a tent,
+  its people. The light is the only defence: nothing fights them, they can't die, and gnawing isn't repaired.
+  They walk by two flow fields shared by all: to the edge of the light (within 40 steps of it) and to the
+  buildings in the dark, worked out again every 2 s and whenever objects change. Drawn as an 8 × 5 silhouette
+  facing the way it walks, legs moving, head dipping while it feeds; in the dark only the eyes show, at the
+  edge of the light the body does too. Hidden behind walls, without a ghost (it isn't the player's). Inspecting
+  a gnawed building says how far it is gone. They replaced the watchers, eyes that only watched. On a base
+  whose fire goes out, the lurkers have eaten the larder and brought down fire, tent, woodpile and larder about
+  two minutes later; while the fire still glows, they already raid whatever its shrinking light has left.
 - **Cursor:** a little wooden stick over the cave, its whittled tip the hotspot; drawn in `hud.js` at two sizes
   (`image-set`, sharp on high-density screens) and handed to the stylesheet as `--stick-cursor`.
 - Camera: drag with the mouse, or arrow keys / WASD.
@@ -263,7 +278,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   frames: ten caves × 30 minutes in about 1.5 s) from each cave's starting base, with nothing built, and reports
   the beds in reach and their yield, the fire's fuel, the stock, and where the stalks went (`world.tally`:
   harvested, burned, wasted by overfilling, stored, fetched, carried inside), and the food: potatoes dug and eaten,
-  and when the tent was abandoned. With `field`, the check first adds one field where the light is best within
+  and when the tent was abandoned, and what the lurkers ate and brought down. With `field`, the check first adds one field where the light is best within
   the tent's range, without closing a passage (a lit-tile count from beside the tent may only drop by the field).
   First result (10 seeds, 30 minutes, 10 % per stalk): caves whose base lights 2–3 beds (4–9 stalks a minute)
   keep the fire between 0.7 and 1.0 and end with 4–15 stalks; one bed of 1.6–1.9 a minute dies after 9–12
@@ -294,7 +309,10 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 
 - Shadows ignore height beyond "tall or not": the top of a tall rock behind another is as dark as the floor
   behind it, and a rock's face toward the camera is lit by a fire behind the rock.
-- Nothing threatens anyone yet; the watchers only watch.
+- Lurkers can't be fought, don't die, and nobody repairs what they gnaw: light is the only defence. Soldiers and
+  a guard post (roles) are the next step; a second species drawn to light could follow.
+- Lurkers don't harm people: people go home in the dark anyway, and as long as people come and go (plan step 3)
+  losing one would mean little.
 - Not tuned beyond one bed per fire (plan step 5). A bed's pace can't be seen; only its size can be counted.
 - Overfilling: whole bundles go into a fire even when only part fits, and a fetch takes 4 stalks whatever the
   fire needs; 30–40 % of a surplus is lost that way (see the balance check).
@@ -304,7 +322,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - A woodpile (or a field, or a larder) in a one-tile passage blocks it: workers can't get past, and beds behind it can't be harvested.
   Nothing warns about that yet.
 - Walls are only cut down when they stand directly in front of floor; taller ones further forward still hide
-  floor, which the ghosts work around. Mushrooms, flames and watchers behind walls stay hidden (a hidden fire
+  floor, which the ghosts work around. Mushrooms, flames and lurkers behind walls stay hidden (a hidden fire
   pit shows as a ghost, its flame doesn't).
 
 ## Ideas for next steps

@@ -117,7 +117,8 @@ function overlay() {
   if (object.type === 'tent' && object.hungrySince !== null && !object.abandoned) {
     shown.stock = { i: i + 0.5, j, share: 1 - (world.time - object.hungrySince) / STARVES_AFTER, kind: 'hunger', above: 34 };
   }
-  shown.text = describe(object, i, j);
+  // Gnawed by lurkers: how far, after whatever else it says
+  shown.text = describe(object, i, j) + (object.gnawed ? ` Gnawed by lurkers: ${Math.round(object.gnawed * 100)} %, it falls at 100.` : '');
   return shown;
 }
 

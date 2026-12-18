@@ -9,6 +9,7 @@ import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, PILE_SI
 import { lightAt, lit, litToBuild, fireStrength, fieldLight, GRASS_GROWS_ABOVE, GRASS_DIES_BELOW } from './light.js?v=ASSET_VERSION';
 import { footprintInRange } from './range.js?v=ASSET_VERSION';
 import { updatePeople } from './people.js?v=ASSET_VERSION';
+import { updateLurkers } from './lurkers.js?v=ASSET_VERSION';
 
 export const STEP = 100;               // milliseconds: ten steps a second
 const GRASS_EVERY = 10;                // steps: grass grows once a second
@@ -18,6 +19,7 @@ export function step() {
   world.time += STEP;
   burnFires(STEP / 1000);
   updatePeople(STEP);
+  updateLurkers(STEP);
   updateMushrooms(STEP / 1000);
   updateFields(STEP / 1000);
   feedTents();

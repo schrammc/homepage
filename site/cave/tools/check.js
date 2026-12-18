@@ -299,7 +299,8 @@ async function balance(withField, minutes, seeds) {
     const steps = minutes * 600;
     for (let k = 1; k <= steps; k++) {
       step();
-      const fuel = fires()[0].fuel;
+      // The fire may be gone: lurkers bring down what stands in the dark
+      const fuel = fires()[0]?.fuel ?? 0;
       lowest = Math.min(lowest, fuel); total += fuel;
       if (fuel === 0 && outAt === null) outAt = k / 600;
       if (abandonedAt === null && world.objects.get(tentKey)?.abandoned) abandonedAt = k / 600;
@@ -307,7 +308,7 @@ async function balance(withField, minutes, seeds) {
       if (k % 3000 === 0) everyFive.push(fuel.toFixed(2).slice(1));
     }
     const tally = world.tally, yieldPerMinute = beds.reduce((sum, patch) => sum + bedYield(patch), 0);
-    const fuel = fires()[0].fuel;
+    const fuel = fires()[0]?.fuel ?? 0;
     console.log([
       String(seed).padEnd(9), String(beds.length).padStart(4), yieldPerMinute.toFixed(1).padStart(11),
       '  ', lowest.toFixed(2).padStart(7), (total / steps).toFixed(2).padStart(5), fuel.toFixed(2).padStart(5),
@@ -317,7 +318,7 @@ async function balance(withField, minutes, seeds) {
       String(tally.stored).padStart(7), String(tally.fetched).padStart(8), String(tally.carriedInside).padStart(7),
       outAt === null ? '' : `  out after ${outAt.toFixed(1)} min`,
     ].join(' '));
-    console.log(' '.repeat(10) + `food ${startFood} → ${food()}, dug ${tally.dug}, eaten ${tally.eaten}`
+    console.log(' '.repeat(10) + `food ${startFood} → ${food()}, dug ${tally.dug}, eaten ${tally.eaten}, by lurkers ${tally.lurkersAte}, buildings lost ${tally.destroyed}`
       + (withField && !fieldAdded ? ', no lit spot for a field' : '')
       + (abandonedAt === null ? '' : `, tent abandoned after ${abandonedAt.toFixed(1)} min`));
   }

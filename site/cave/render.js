@@ -5,6 +5,7 @@
 import { world, MAP, PILE_SIZE, hash, keyOf, tileOf, fires } from './world.js?v=ASSET_VERSION';
 import { WORKING } from './people.js?v=ASSET_VERSION';
 import { tentsServedBy } from './range.js?v=ASSET_VERSION';
+import { standing } from './lurkers.js?v=ASSET_VERSION';
 import { lightAt, updateFrameLight, frameLight, fireStrength, SAMPLES, MARGIN, GRID } from './light.js?v=ASSET_VERSION';
 import { HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, MARKER_HEIGHT } from './static.js?v=ASSET_VERSION';
 
@@ -268,20 +269,8 @@ export function render(now, overlay, between, drawOver) {
   // Crops on the fields
   for (const [key, object] of world.objects) if (object.type === 'field') drawCrop(...tileOf(key), object, camX, camY);
 
-  // Watchers: eyes in the dark, gone as soon as light reaches them
-  for (const watcher of world.watchers) {
-    if (world.occupied.has(keyOf(watcher.i, watcher.j)) || lightAt(watcher.i, watcher.j) > 0.12) continue;
-    const blinking = !reducedMotion && (now + watcher.phase) % 5200 < 160;
-    if (blinking) continue;
-    const [x, y] = iso(watcher.i + 0.5, watcher.j + 0.5);
-    const sx = x - camX, sy = y - camY - 4;
-    if (sx < 0 || sy < 0 || sx > VIEW_W || sy > VIEW_H) continue;
-    const depth = depthOf(watcher.i, watcher.j);
-    put(sx - 1, sy, eyeColor, 1, depth); put(sx + 2, sy, eyeColor, 1, depth);
-    glow(sx + 0.5, sy, eyeColor, 3, 0.22, depth);
-  }
-
-  // Flames and people, back to front, so someone standing in front of a fire covers it and not the other way round
+  // Flames, lanterns, people and lurkers, back to front, so someone standing in front of a fire covers it and not
+  // the other way round
   const moving = [
     ...fires().map(fire => ({ depth: depthOf(fire.i, fire.j), draw: () => drawFlames(fire, now) })),
     ...[...world.objects].filter(([, object]) => object.type === 'marker')
@@ -290,6 +279,10 @@ export function render(now, overlay, between, drawOver) {
       // People move in steps; drawing them part of the way along keeps their walk smooth
       const i = person.fromI + (person.i - person.fromI) * between, j = person.fromJ + (person.j - person.fromJ) * between;
       return { depth: depthOf(Math.floor(i), Math.floor(j)) + 0.5, draw: () => drawPerson(person, i, j, now) };
+    }),
+    ...(world.lurkers ?? []).map(lurker => {
+      const i = lurker.fromI + (lurker.i - lurker.fromI) * between, j = lurker.fromJ + (lurker.j - lurker.fromJ) * between;
+      return { depth: depthOf(Math.floor(i), Math.floor(j)) + 0.5, draw: () => drawLurker(lurker, i, j, now) };
     }),
   ].sort((a, b) => a.depth - b.depth);
   for (const thing of moving) thing.draw();
@@ -446,6 +439,36 @@ function drawFlames(fire, now) {
     const ey = sy - rows.length - life * 26 * strength;
     put(ex, ey, k % 3 ? ember : emberBright, 1 - life, depth);
   }
+}
+
+// A lurker: a low, black, four-legged shape, 8 x 5, facing the way it goes. In the dark only its eyes show,
+// red and glowing; at the edge of the light the firelight picks out its body. While it eats or gnaws, its head
+// dips. It hides behind walls like the eyes always did, without a ghost: it isn't the player's.
+const lurkerRows = ['....b..b', 'b...bebe', '.bbbbbbb', '.bbbbbb.'];
+const lurkerLegs = [['.b.b.b.b'], ['b.b.b.b.']], lurkerStanding = ['.bb..bb.'];
+const lurkerBody = rgb('#141118');
+function drawLurker(lurker, i, j, now) {
+  const [x, y] = iso(i, j);
+  const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y);
+  if (sx < -8 || sy < -8 || sx > VIEW_W + 8 || sy > VIEW_H + 8) return;
+  const body = shadedByLight(lightAt(i - 0.5, j - 0.5))(lurkerBody);
+  const depth = depthOf(Math.floor(i), Math.floor(j)) + 1;
+  const still = standing(lurker) || reducedMotion;
+  const rows = [...lurkerRows, ...(still ? lurkerStanding : lurkerLegs[Math.floor(now / 160) % 2])];
+  const dipping = lurker.state === 'feed' && !reducedMotion && Math.floor(now / 300) % 2 === 1;
+  const blinking = !reducedMotion && (now + lurker.phase) % 5200 < 160;
+  const eyes = [];
+  rows.forEach((row, r) => {
+    for (let c = 0; c < row.length; c++) {
+      if (row[c] === '.') continue;
+      const px = sx - 4 + (lurker.facing > 0 ? c : row.length - 1 - c);
+      const py = sy - rows.length + r + (dipping && r < 2 && c >= 4 ? 1 : 0);
+      if (row[c] === 'e') { if (!blinking) eyes.push([px, py]); else put(px, py, body, 1, depth); }
+      else put(px, py, body, 1, depth);
+    }
+  });
+  for (const [px, py] of eyes) put(px, py, eyeColor, 1, depth);
+  if (eyes.length) glow((eyes[0][0] + eyes[1][0]) / 2, eyes[0][1], eyeColor, 3, 0.22, depth);
 }
 
 // A person is a 3 x 7 sprite, lit by the fires like everything else

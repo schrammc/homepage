@@ -1,0 +1,215 @@
+// Lurkers: four-legged creatures of the dark, black, with glowing red eyes. They never set foot on lit ground
+// (LIGHT_TO_WORK_IN, the light people work in). They come up to the edge of the light, lurk there a while and
+// withdraw again. Where a light has gone out they eat the potatoes in the larders left in the dark, and gnaw at
+// whatever else was built there until it falls. Nothing fights them: light is the only defence, and once the
+// ground under one is lit, it flees.
+//
+// They walk by two flow fields shared by all of them (see paths.js): toward the edge of the light, and toward
+// the buildings left in the dark. Both are worked out again every couple of seconds, as the light moves.
+
+import { world, MAP, FLOOR, keyOf, tileOf, footprint, walkable, rebuildOccupancy, redrawObject } from './world.js?v=ASSET_VERSION';
+import { lightAt, LIGHT_TO_WORK_IN } from './light.js?v=ASSET_VERSION';
+import { walkingDistances, downhill } from './paths.js?v=ASSET_VERSION';
+
+const OPEN_TILES_PER_LURKER = 300, FEWEST = 3;
+const STARTS_AT_LEAST = 10;            // steps into the dark from the edge of the light, at the start
+// Tiles per millisecond: a slow prowl toward the light, a little quicker away from it and toward prey
+const APPROACH_SPEED = 0.0005, WITHDRAW_SPEED = 0.0008, RAID_SPEED = 0.0007;
+const LURK_SECONDS = [10, 25], REST_SECONDS = [15, 45];
+const WITHDRAW_STEPS = 8;
+// How far a lurker comes for a building in the dark, in steps: on a large cave not every lurker in it comes at once
+const SCENTS_PREY_WITHIN = 25;
+const EATS_EVERY = 4000;               // milliseconds per potato, per lurker
+// Seconds one lurker takes to bring a building down; two take half as long
+const TOUGHNESS = { tent: 180, fire: 120, pile: 90, larder: 120, field: 60, marker: 60 };
+const FIELDS_EVERY = 2000;             // milliseconds of game time between new flow fields
+
+// How far from the light the lurkers' way to it is worked out, in steps: one further off stays in the deep dark
+// until the light comes closer
+const SEES_LIGHT_WITHIN = 40;
+
+// Ground a lurker may stand on: open floor in the dark, marked once each time the fields are worked out, as
+// the fields ask about every tile several times
+let darkTiles = new Uint8Array(MAP * MAP);
+const dark = (i, j) => i >= 0 && j >= 0 && i < MAP && j < MAP && darkTiles[i * MAP + j] === 1;
+
+// A building is in the dark when none of its tiles is lit enough for people to work there
+function inDark(i, j, length, depth) {
+  for (let a = 0; a < length; a++) for (let b = 0; b < depth; b++) if (lightAt(i + a, j + b) >= LIGHT_TO_WORK_IN) return false;
+  return true;
+}
+
+// ---------- The flow fields ----------
+
+let toEdge = null, toPrey = null, preyBeside = new Map(), fieldsAt = -Infinity, fieldsForObjects = -1;
+
+function updateFields() {
+  fieldsAt = world.time; fieldsForObjects = world.objectChanges;
+  // Lit floor, and the dark ground lurkers may walk on
+  const litFloor = new Uint8Array(MAP * MAP);
+  darkTiles = new Uint8Array(MAP * MAP);
+  for (let i = 0; i < MAP; i++) for (let j = 0; j < MAP; j++) {
+    if (world.tiles[i][j] !== FLOOR) continue;
+    const isLit = lightAt(i, j) >= LIGHT_TO_WORK_IN;
+    litFloor[i * MAP + j] = isLit ? 1 : 0;
+    if (!isLit && walkable(i, j)) darkTiles[i * MAP + j] = 1;
+  }
+  // The edge: dark tiles next to lit floor
+  const edge = [];
+  for (let i = 1; i < MAP - 1; i++) for (let j = 1; j < MAP - 1; j++) {
+    const key = i * MAP + j;
+    if (darkTiles[key] !== 1) continue;
+    if (litFloor[key - MAP - 1] || litFloor[key - MAP] || litFloor[key - MAP + 1] || litFloor[key - 1] || litFloor[key + 1]
+      || litFloor[key + MAP - 1] || litFloor[key + MAP] || litFloor[key + MAP + 1]) edge.push(key);
+  }
+  toEdge = walkingDistances(edge, SEES_LIGHT_WITHIN, dark).cost;
+  // Prey: dark tiles beside buildings in the dark, and which buildings each is beside
+  preyBeside = new Map();
+  for (const [key, object] of world.objects) {
+    const [i, j] = tileOf(key), [length, depth] = footprint(object);
+    if (!inDark(i, j, length, depth)) continue;
+    for (let a = -1; a <= length; a++) for (let b = -1; b <= depth; b++) {
+      if (a >= 0 && a < length && b >= 0 && b < depth) continue;
+      if (!dark(i + a, j + b)) continue;
+      const tile = keyOf(i + a, j + b);
+      if (!preyBeside.has(tile)) preyBeside.set(tile, []);
+      preyBeside.get(tile).push(key);
+    }
+  }
+  toPrey = preyBeside.size ? walkingDistances([...preyBeside.keys()], SCENTS_PREY_WITHIN, dark).cost : null;
+}
+
+// The neighbouring dark tile furthest from the light, for withdrawing, or null
+function awayFromLight(i, j) {
+  const here = toEdge[keyOf(i, j)];
+  let best = null, bestCost = Number.isFinite(here) ? here : -1;
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+    if ((!a && !b) || !dark(i + a, j + b)) continue;
+    if (a && b && (!dark(i + a, j) || !dark(i, j + b))) continue;
+    const cost = toEdge[keyOf(i + a, j + b)];
+    if (Number.isFinite(cost) && cost > bestCost) { best = [i + a, j + b]; bestCost = cost; }
+  }
+  return best;
+}
+
+// ---------- The lurkers ----------
+
+const between = ([low, high]) => (low + world.random() * (high - low)) * 1000;
+
+// In the deep dark, at least STARTS_AT_LEAST steps from the light where possible
+function placeLurkers() {
+  updateFields();
+  let open = 0;
+  const deep = [], anyDark = [];
+  for (let i = 0; i < MAP; i++) for (let j = 0; j < MAP; j++) {
+    if (!walkable(i, j)) continue;
+    open++;
+    if (!dark(i, j)) continue;
+    anyDark.push([i, j]);
+    const cost = toEdge[keyOf(i, j)];
+    if (Number.isFinite(cost) && cost >= STARTS_AT_LEAST) deep.push([i, j]);
+  }
+  const spots = deep.length ? deep : anyDark;
+  world.lurkers = [];
+  const count = Math.max(FEWEST, Math.round(open / OPEN_TILES_PER_LURKER));
+  for (let n = 0; n < count && spots.length; n++) {
+    const [i, j] = spots.splice(Math.floor(world.random() * spots.length), 1)[0];
+    world.lurkers.push({
+      i: i + 0.5, j: j + 0.5, fromI: i + 0.5, fromJ: j + 0.5, next: null, facing: world.random() < 0.5 ? -1 : 1,
+      state: 'rest', until: world.time + between(REST_SECONDS), withdrawing: 0, prey: null, nextBite: 0,
+      phase: world.random() * 6000,
+    });
+  }
+}
+
+// Bring a building down: gone, and everything that stood on it or depended on it with it
+function destroy(key) {
+  const object = world.objects.get(key), [i, j] = tileOf(key), [length, depth] = footprint(object);
+  world.objects.delete(key);
+  rebuildOccupancy();
+  world.redraw.push({ i, j, length, depth });
+  world.tally.destroyed++;
+}
+
+// Eat a potato or take a bite out of the building beside the lurker. Returns false once there is nothing left
+// to do here: the building is gone or lit again.
+function feed(lurker, delta) {
+  const key = lurker.prey, object = world.objects.get(key);
+  if (!object) return false;
+  const [i, j] = tileOf(key), [length, depth] = footprint(object);
+  if (!inDark(i, j, length, depth)) return false;
+  if (object.type === 'larder' && object.potatoes > 0) {
+    if (world.time >= lurker.nextBite) {
+      object.potatoes--;
+      world.tally.lurkersAte++;
+      lurker.nextBite = world.time + EATS_EVERY;
+      redrawObject(key);
+    }
+    return true;
+  }
+  object.gnawed = (object.gnawed ?? 0) + delta / 1000 / TOUGHNESS[object.type];
+  if (object.gnawed >= 1) { destroy(key); return false; }
+  return true;
+}
+
+// The building in the dark beside this tile that is still standing, or null
+function preyAt(tile) {
+  return (preyBeside.get(tile) ?? []).find(key => world.objects.has(key)) ?? null;
+}
+
+function moveToward(lurker, distance) {
+  const ti = lurker.next[0] + 0.5, tj = lurker.next[1] + 0.5;
+  const di = ti - lurker.i, dj = tj - lurker.j, left = Math.hypot(di, dj);
+  // Facing where it goes on screen, which runs along i - j
+  if (Math.abs(di - dj) > 0.01) lurker.facing = di - dj > 0 ? 1 : -1;
+  if (left <= distance) { lurker.i = ti; lurker.j = tj; lurker.next = null; return; }
+  lurker.i += di / left * distance; lurker.j += dj / left * distance;
+}
+
+function updateLurker(lurker, delta) {
+  const ti = Math.floor(lurker.i), tj = Math.floor(lurker.j), tile = keyOf(ti, tj);
+  // Caught by the light: away from it at once, whatever it was doing
+  if (lurker.state !== 'withdraw' && lightAt(ti, tj) >= LIGHT_TO_WORK_IN) { lurker.state = 'withdraw'; lurker.withdrawing = WITHDRAW_STEPS; lurker.next = null; }
+  // A building in the dark within reach draws it, unless it is already at one
+  if (lurker.state !== 'feed' && lurker.state !== 'raid' && toPrey && Number.isFinite(toPrey[tile])) { lurker.state = 'raid'; lurker.next = null; }
+
+  if (lurker.next) {
+    const speed = lurker.state === 'approach' ? APPROACH_SPEED : lurker.state === 'raid' ? RAID_SPEED : WITHDRAW_SPEED;
+    moveToward(lurker, speed * delta);
+    return;
+  }
+  if (lurker.state === 'approach') {
+    lurker.next = downhill(toEdge, ti, tj, dark);
+    if (!lurker.next) { lurker.state = 'lurk'; lurker.until = world.time + between(LURK_SECONDS); }
+  } else if (lurker.state === 'raid') {
+    if (!toPrey || !Number.isFinite(toPrey[tile])) { lurker.state = 'rest'; lurker.until = world.time; return; }
+    lurker.next = downhill(toPrey, ti, tj, dark);
+    if (!lurker.next) {
+      lurker.prey = preyAt(tile);
+      lurker.state = lurker.prey === null ? 'rest' : 'feed';
+      lurker.until = world.time;
+    }
+  } else if (lurker.state === 'feed') {
+    if (!feed(lurker, delta)) { lurker.prey = null; lurker.state = 'rest'; lurker.until = world.time + 1000; }
+  } else if (lurker.state === 'withdraw') {
+    lurker.next = lurker.withdrawing-- > 0 ? awayFromLight(ti, tj) : null;
+    if (!lurker.next) { lurker.state = 'rest'; lurker.until = world.time + between(REST_SECONDS); }
+  } else if (world.time >= lurker.until) {
+    // Done lurking: back into the dark. Done resting: up to the light again, if there is a way.
+    if (lurker.state === 'lurk') { lurker.state = 'withdraw'; lurker.withdrawing = WITHDRAW_STEPS; }
+    else if (Number.isFinite(toEdge[tile])) lurker.state = 'approach';
+    else lurker.until = world.time + between(REST_SECONDS);
+  }
+}
+
+export function updateLurkers(delta) {
+  if (!world.lurkers) placeLurkers();
+  if (world.time - fieldsAt >= FIELDS_EVERY || fieldsForObjects !== world.objectChanges) updateFields();
+  for (const lurker of world.lurkers) {
+    lurker.fromI = lurker.i; lurker.fromJ = lurker.j;
+    updateLurker(lurker, delta);
+  }
+}
+
+// The states in which a lurker stands still, for the renderer: still legs, and a bob of the head while feeding
+export const standing = lurker => !lurker.next;

@@ -1,7 +1,7 @@
 // Light: one field in world (tile) coordinates, read by the game's rules and by the renderer.
 //
 // The rules (where tents may stand, where grass grows, where people feel safe, where the
-// watchers hide) read a steady value per tile, recomputed only when the objects change.
+// lurkers may go) read a steady value per tile, recomputed only when the objects change.
 // The renderer reads a finer grid, four samples per tile, with the fires' flicker,
 // recomputed every frame and sampled per pixel. Both come from the same falloff, so what
 // the player sees is what the rules decide. Rock casts shadows into both: a fire lights a point only if

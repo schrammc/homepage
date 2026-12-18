@@ -40,7 +40,8 @@ export const world = {
   // green (0 to 1) and grow stalks (0 to 1, 1 is ripe), which will one day feed the fires.
   fungus: null,
   mushroomTiles: null,  // keys of the tiles with a patch: no grass grows there
-  watchers: null,   // eyes in the dark: { i, j, phase }
+  // The creatures of the dark (lurkers.js), placed when the simulation first runs, as they start in the dark
+  lurkers: null,
   // Objects are stored by their anchor tile (the one farthest back); occupied maps every tile they cover to that anchor
   objects: null,
   occupied: null,
@@ -64,7 +65,7 @@ export const world = {
   time: 0,          // milliseconds of simulation so far
   // Where the stalks went, for the balance check: harvested, burned in fires, wasted (fed to a fire past full),
   // stored in and fetched from woodpiles, carried inside a tent by someone going home; and the food:
-  // potatoes dug and eaten, tents abandoned
+  // potatoes dug and eaten, tents abandoned; potatoes the lurkers ate and buildings they brought down
   tally: null,
   // The simulation's own random numbers, seeded with the cave, so the same cave and the
   // same actions at the same ticks play out the same way
@@ -168,7 +169,7 @@ export function roomFor(target) {
 export function generate(seed) {
   world.seed = seed;
   world.time = 0;
-  world.tally = { harvested: 0, burned: 0, wasted: 0, stored: 0, fetched: 0, carriedInside: 0, dug: 0, eaten: 0, abandoned: 0 };
+  world.tally = { harvested: 0, burned: 0, wasted: 0, stored: 0, fetched: 0, carriedInside: 0, dug: 0, eaten: 0, abandoned: 0, lurkersAte: 0, destroyed: 0 };
   world.random = seededRandom(seed ^ 0x5EED);
   const random = seededRandom(seed);
   for (let attempt = 0; attempt < 20; attempt++) {
@@ -228,21 +229,21 @@ export function generate(seed) {
     return hidesFloor ? 4 + Math.floor(hash(i, j, seed + 1) * 4) : 30 + Math.floor(hash(i, j, seed + 2) * 22);
   }));
 
-  // Stalagmites, glowing fungus and watchers near the cave walls
-  const spires = world.spires = new Set(), fungus = world.fungus = [], watchers = world.watchers = [];
+  // Stalagmites and glowing fungus near the cave walls
+  const spires = world.spires = new Set(), fungus = world.fungus = [];
   world.grass = new Float32Array(MAP * MAP); world.grassStage = new Uint8Array(MAP * MAP);
   for (let i = 1; i < MAP - 1; i++) for (let j = 1; j < MAP - 1; j++) {
     if (tiles[i][j] !== FLOOR) continue;
     const byWall = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => tiles[i + a][j + b] === WALL);
     if (byWall && hash(i, j, seed + 3) < 0.12) spires.add(keyOf(i, j));
     else if (byWall && hash(i, j, seed + 4) < 0.1) fungus.push({ i, j, dots: Array.from({ length: 3 + Math.floor(hash(i, j, seed + 5) * 3) }, (_, k) => [hash(i, k, seed + 6), hash(j, k, seed + 7)]), green: 0, stalks: 0 });
-    if (hash(i, j, seed + 8) < 0.03) watchers.push({ i, j, phase: hash(i, j, seed + 9) * 6000 });
   }
   world.mushroomTiles = new Set(fungus.map(patch => keyOf(patch.i, patch.j)));
 
   // Start with one fire in open ground near the middle
   world.objects = new Map();
   world.people = [];
+  world.lurkers = null;
   world.redraw = [];
   let start = null, bestDistance = Infinity;
   for (let i = 3; i < MAP - 3; i++) for (let j = 3; j < MAP - 3; j++) {
