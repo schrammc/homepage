@@ -48,7 +48,12 @@ export const world = {
   // and the visible stage (0 to 4) it was last drawn at
   grass: null,
   grassStage: null,
-  changes: 0,       // counts changes to the objects, so derived things like the light know when to update
+  // Counters that derived things check to know when to update: objectChanges counts changes to which objects
+  // stand where (ranges, paths), lightChanges anything that moves the light (a fire built, removed, burning
+  // down or fed). Kept apart because the light changes nearly every step while fires burn low, and a tent's
+  // range, which only needs the objects, is too dear to work out that often.
+  objectChanges: 0,
+  lightChanges: 0,
   staticChanged: false,  // set when something drawn into the static layer changed (a woodpile's stock)
   people: [],
   time: 0,          // milliseconds of simulation so far
@@ -109,10 +114,11 @@ export function pay(stalks, i, j) {
 const SIZES = { tent: [TENT_LENGTH, TENT_DEPTH], pile: [PILE_SIZE, PILE_SIZE], field: [FIELD_SIZE, FIELD_SIZE], larder: [LARDER_SIZE, LARDER_SIZE] };
 export const footprint = object => SIZES[object.type] ?? [1, 1];
 
-// Call after every change to which objects stand where. Also tells the light that it is out of date.
-// (A fire's fuel changes the light without moving anything: that bumps world.changes on its own.)
+// Call after every change to which objects stand where. Also tells the light that it is out of date, as a fire
+// may have come or gone. (A fire's fuel changes the light without moving anything: that bumps lightChanges alone.)
 export function rebuildOccupancy() {
-  world.changes++;
+  world.objectChanges++;
+  world.lightChanges++;
   world.occupied = new Map();
   for (const [key, object] of world.objects) {
     const [length, depth] = footprint(object);

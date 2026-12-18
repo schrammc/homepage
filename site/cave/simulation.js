@@ -31,7 +31,7 @@ function burnFires(seconds) {
     if (object.type !== 'fire' || object.fuel <= 0) continue;
     const before = fireStrength(object.fuel);
     object.fuel = Math.max(0, object.fuel - seconds / FIRE_BURNS_SECONDS);
-    if (fireStrength(object.fuel) !== before) world.changes++;  // the light has moved
+    if (fireStrength(object.fuel) !== before) world.lightChanges++;  // the light has moved
   }
 }
 
@@ -270,20 +270,40 @@ function withinWalk(starts, budget) {
   return tiles;
 }
 
-// A tent's range: { tiles, markers } (the markers that count for it). Worked out again when the objects or the
-// light change (world.changes), as a marker only counts while lit.
-const rangeCache = new Map();
-let rangesFor = -1;
+// A tent's range: { tiles, markers } (the markers that count for it). The walks depend only on where things
+// stand, so they are kept until the objects change; which markers count depends on the light as well, but only
+// on whether each is lit, so a fire burning down doesn't throw the ranges away unless a marker goes dark.
+const walks = new Map(), rangeCache = new Map();
+let walksFor = -1, litMarkers = [], litMarkersFor = -1;
+
+function forgetRangesIfStale() {
+  if (walksFor !== world.objectChanges) { walks.clear(); rangeCache.clear(); walksFor = world.objectChanges; }
+  if (litMarkersFor === world.lightChanges) return;
+  litMarkersFor = world.lightChanges;
+  const lit = [];
+  for (const [key, object] of world.objects) if (object.type === 'marker' && lightAt(...tileOf(key)) >= LIGHT_TO_WORK_IN) lit.push(key);
+  if (lit.join() !== litMarkers.join()) rangeCache.clear();
+  litMarkers = lit;
+}
+
+// withinWalk from a tent's own tiles or from a marker, kept until the objects change
+function walkFrom(key, budget, starts) {
+  const cacheKey = `${key} ${budget}`;
+  let tiles = walks.get(cacheKey);
+  if (!tiles) { tiles = withinWalk(starts, budget); walks.set(cacheKey, tiles); }
+  return tiles;
+}
+
 function rangeOf(tentKey) {
-  if (rangesFor !== world.changes) { rangeCache.clear(); rangesFor = world.changes; }
+  forgetRangesIfStale();
   let range = rangeCache.get(tentKey);
   if (range) return range;
   const [ti, tj] = tileOf(tentKey);
   const own = [];
   for (let a = 0; a < TENT_LENGTH; a++) for (let b = 0; b < TENT_DEPTH; b++) own.push(keyOf(ti + a, tj + b));
-  const tiles = withinWalk(own, WORK_RANGE);
-  const lit = [];
-  for (const [key, object] of world.objects) if (object.type === 'marker' && lightAt(...tileOf(key)) >= LIGHT_TO_WORK_IN) lit.push(key);
+  // A copy: markers add to it, and the walk itself is kept for the next time
+  const tiles = new Set(walkFrom(tentKey, WORK_RANGE, own));
+  const lit = litMarkers;
   const markers = [];
   let reached = tiles;
   for (let hop = 0; hop < MARKER_HOPS; hop++) {
@@ -291,7 +311,7 @@ function rangeOf(tentKey) {
     for (const marker of lit) {
       if (markers.includes(marker) || !reached.has(marker)) continue;
       markers.push(marker);
-      for (const key of withinWalk([marker], MARKER_RANGE)) next.add(key);
+      for (const key of walkFrom(marker, MARKER_RANGE, [marker])) next.add(key);
     }
     for (const key of next) tiles.add(key);
     reached = next;
@@ -456,7 +476,7 @@ function finishWork(person) {
       world.tally.burned += fits; world.tally.wasted += person.carrying - fits;
       fire.fuel = Math.min(1, fire.fuel + person.carrying * FUEL_PER_STALK);
       person.carrying = 0;
-      world.changes++;  // the light grows again
+      world.lightChanges++;  // the light grows again
     }
   }
   const field = world.objects.get(person.field);

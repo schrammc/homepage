@@ -329,7 +329,7 @@ const STRESS_SEED = 424242, STRESS_TENTS = 27, HOSTILES = 40;
 // A grown colony keeps its fires going. Topped up only once low, so each still shrinks below half and its light
 // changes step by step, as fires do in play.
 function keepFiresBurning(world) {
-  for (const object of world.objects.values()) if (object.type === 'fire' && object.fuel < 0.25) { object.fuel = 1; world.changes++; }
+  for (const object of world.objects.values()) if (object.type === 'fire' && object.fuel < 0.25) { object.fuel = 1; world.lightChanges++; }
 }
 const percentile = (sorted, share) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))];
 const timings = times => {

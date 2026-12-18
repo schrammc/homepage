@@ -80,7 +80,7 @@ const tileLight = new Float32Array(MAP * MAP);
 let tileLightFor = -1;
 
 function updateTileLight() {
-  tileLightFor = world.changes;
+  tileLightFor = world.lightChanges;
   tileLight.fill(0);
   for (const fire of fires()) {
     const radius = LIGHT_RADIUS_TILES * fireStrength(fire.fuel);
@@ -100,7 +100,7 @@ const tileValue = (i, j) => i < 0 || j < 0 || i >= MAP || j >= MAP ? 0 : tileLig
 
 // Light at a tile, without flicker. Between tiles (people walk anywhere) it is interpolated.
 export function lightAt(i, j) {
-  if (tileLightFor !== world.changes) updateTileLight();
+  if (tileLightFor !== world.lightChanges) updateTileLight();
   const i0 = Math.floor(i), j0 = Math.floor(j), fi = i - i0, fj = j - j0;
   if (fi === 0 && fj === 0) return tileValue(i0, j0);
   return (tileValue(i0, j0) * (1 - fi) + tileValue(i0 + 1, j0) * fi) * (1 - fj)
