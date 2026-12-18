@@ -6,9 +6,10 @@ export const MAP = 168;
 export const WALL = 1, FLOOR = 0, WATER = 2;
 export const TENT_LENGTH = 3, TENT_DEPTH = 2;  // tiles along i and along j
 export const FIRE_BURNS_SECONDS = 240;         // from full to out, unless someone feeds it
-// An iron brazier burns coal, and only coal: twice as long as a fire from full to out, and a coal fills a fifth of it,
-// so it takes 0.6 coal a minute to keep one burning (a fire takes 2.5 stalks)
-export const BRAZIER_BURNS_SECONDS = 480;
+// An iron brazier burns coal, and only coal: half an hour from full to out, and a coal fills a fifth of it, so one
+// takes about 0.17 coal a minute and a coal mine (about 0.55 a minute with the walking) keeps three burning. At 8
+// minutes one brazier took all a mine gave.
+export const BRAZIER_BURNS_SECONDS = 1800;
 // A stockpile covers 2 x 2 tiles and holds 15 of one kind of goods, the kind the player chose for it
 export const PILE_SIZE = 2, PILE_HOLDS = 15;
 // What a stockpile can hold. Until December 2026 there were woodpiles for stalks and larders for potatoes; one

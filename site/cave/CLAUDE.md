@@ -166,8 +166,11 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   ore iron (`besideVein`, iron first where both touch; `mine.yields`).
 - **Iron braziers** (December 2026): the second light, Lamp (9) in the HUD ("Brazier" is 27 pixels, as wide as the
   button). A bowl on three legs, 1 × 1, 4 stalks and 2 tools (`TOOL_COSTS`, tools from the settlement's stockpiles
-  like stalks). It burns coal only: 8 minutes from full to out (`BRAZIER_BURNS_SECONDS`, twice a fire), a lump is
-  20 % (`FUEL_PER_COAL`), so about 0.6 coal a minute. Its light reaches two tiles further than a fire's: the radius is
+  like stalks). It burns coal only: 30 minutes from full to out (`BRAZIER_BURNS_SECONDS`), a lump is 20 %
+  (`FUEL_PER_COAL`), so about 0.17 coal a minute, and one coal mine keeps three braziers burning. It burned 8
+  minutes at first (twice a fire), 0.6 coal a minute, which took all one mine with a small crew dug. At 30 minutes,
+  on seeds 99 and 1, a camp beside a seam kept three braziers between 0.8 and 0.93 for an hour: 52 coal mined,
+  27 burned, the mine and its pile full part of the time. Its light reaches two tiles further than a fire's: the radius is
   `BRAZIER_LIGHT` (about 1.31) times a fire's, so ground is lit 0.2 about 8.4 tiles out instead of 6.4 (8.25 against
   6.32 measured on seed 424242, with rock around), and its sight is worked out to `BRAZIER_REACH` (18 tiles). It
   counts as a fire everywhere a fire does (`fires()` lists both, with `kind`): range, building beside the light
@@ -175,9 +178,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   It keeps 11 tiles from another settlement's light instead of 9, as its light reaches two further. Workers fill it
   from a coal pile (`stoke`), carry coal from a mine straight to it when it is below 75 % (else to a pile), and
   harvest no stalks for it. Drawn as blackened iron in the static layer (`drawBrazier`; plain iron gray vanished into
-  the floor in its own glow), with the glowing coal and a flame in its bowl each frame. On seed 424242 a camp with two
-  tents beside a seam kept a brazier between 0.75 and 0.9 for 16 minutes, mining about as much coal as it burned
-  (9 and 9): one coal mine with a small crew just feeds one brazier.
+  the floor in its own glow), with the glowing coal and a flame in its bowl each frame.
 - **Ponds** (`drawShore` in `static.js`): water is a tile rule, but the tiles at a pond are drawn pixel by pixel
   from how wet each point looks: the tiles' water blended smoothly between their centres (rounding the corners)
   plus a little noise fixed to the world, so the shore is round and wanders instead of a staircase of diamonds.

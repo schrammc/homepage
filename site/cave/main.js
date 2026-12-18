@@ -132,7 +132,7 @@ const BUILT = {
   pile: 'A stockpile for stalks. Choose in its menu what it stores: stalks for building and the fires, or potatoes, which the tents eat.',
   post: 'A trading post, with a caravan. Click the post to give the caravan a route.',
   mine: `A mine. It digs only while a crew of ${MINE_CREW} works there; others carry what it digs to a stockpile for it.`,
-  brazier: `An iron brazier, full of coal. It lights two tiles further than a fire and burns twice as long; workers feed it coal from a stockpile for coal.`,
+  brazier: `An iron brazier, full of coal. It lights two tiles further than a fire and burns half an hour on a full load; workers feed it coal from a stockpile for coal. One coal mine keeps three burning.`,
   forge: `A forge over the vent's heat. With a crew of ${FORGE_CREW} it turns ${IRON_PER_PIECE} iron into a sword or a set of tools; choose which in its menu.`,
 };
 
@@ -580,7 +580,7 @@ function selectTool(name) {
   if (name === 'fire') hint = `${costOf(name)}, taken from the stockpiles. A fire can stand up to ${FIRE_BEYOND_LIGHT} tiles beyond a settlement's light, and pushes it out: the light is the settlement's reach.`;
   if (name === 'party') hint = `${costOf(name)}, taken from the stockpiles. It sets out from the light within a settlement's range, to found a new camp away from the others.`;
   if (name === 'post') hint = `${costOf(name)}, one to a settlement. Its caravans carry goods to other trading posts and back, on routes you give them.`;
-  if (name === 'brazier') hint = `${costOf(name)}, taken from the stockpiles. It burns coal, lights two tiles further than a fire and lasts twice as long. It can stand up to ${FIRE_BEYOND_LIGHT} tiles beyond a settlement's light.`;
+  if (name === 'brazier') hint = `${costOf(name)}, taken from the stockpiles. It burns coal, lights two tiles further than a fire and burns half an hour when full; one coal mine keeps three going. It can stand up to ${FIRE_BEYOND_LIGHT} tiles beyond a settlement's light.`;
   if (name === 'iron') hint = `A mine (${COSTS.mine} stalks) stands right beside a vein of iron ore (rust-flecked rock) or a seam of coal (black rock) and digs it; a forge (${COSTS.forge} stalks) over a magma vent. A mine needs a crew of ${MINE_CREW}, a forge ${FORGE_CREW}.`;
   if (name === 'pile') hint = `Free. Holds up to ${PILE_HOLDS} of one kind of goods, stalks or potatoes; its menu opens once it stands, to choose which.`;
 }

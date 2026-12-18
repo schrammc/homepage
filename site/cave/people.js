@@ -77,7 +77,7 @@ function pathLength(person) {
 // Of a full fire: 10 stalks fill one, which burns 2.5 stalks a minute. An average bed (4 stalks every 90 s)
 // gives 2.7 a minute, so one bed keeps one fire alive with a little to spare for building.
 export const FUEL_PER_STALK = 0.1;
-// Of a full brazier: 5 coal fill one, which burns 0.6 coal a minute (BRAZIER_BURNS_SECONDS)
+// Of a full brazier: 5 coal fill one, which burns about 0.17 coal a minute (BRAZIER_BURNS_SECONDS)
 export const FUEL_PER_COAL = 0.2;
 // What feeds what: stalks a fire, coal a brazier
 const FUEL_OF = { fire: 'stalks', brazier: 'coal' };
