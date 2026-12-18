@@ -63,8 +63,8 @@ needs a third kind of action (clicking to harvest, steering a soldier, selling b
 - **The economy:** fires burn fuel, ripe mushroom stalks are the first fuel, and mushrooms only grow stalks in
   the light. Mushrooms grow at the walls, so placing a fire trades room (open ground, space for tents) against
   fuel (walls, mushroom beds). Stalks are also the building material. In stalks per minute: a fire burns 2.5,
-  a bed gives size × pace × 0.67, 1.5 to 4.2 and 2.7 on average, so one average bed keeps one fire alive
-  with a little to spare. Building comes from beds beyond the first per fire: the economy rewards fires that
+  a bed gives size × pace, 2.3 to 6.3 and 4 on average, so one average bed keeps one fire alive with some to
+  spare (it was size × pace × 0.67 until stalks grew in 60 s instead of 90, as waiting for them felt long). Building comes from beds beyond the first per fire: the economy rewards fires that
   light several beds, and a fire without a bed has to be fed from elsewhere. A fire that has gone out can be
   fed again from within a neighbouring fire's light, so a network of fires holds itself up and a lone outpost
   can die.
@@ -200,7 +200,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   within about half a minute. Only tiles whose stage changes are repainted, on bare floor only.
 - **Mushrooms:** the fungus patches glow cyan in the dark. Lit as strongly as grass needs, they turn green over
   about 2 s, stop glowing, take the firelight like everything else and grow one stalk per mushroom over about
-  90 s (each patch at its own pace): 8–13 px tall, two pixels thick at the base, with two small leaves.
+  60 s (each patch at its own pace, `STALKS_GROW_SECONDS`): 8–13 px tall, two pixels thick at the base, with two small leaves.
   A ripe stalk carries a pale 2 × 2 bud. In the dark they turn back within 2 s and
   the stalks wither over 15 s; in between the two thresholds they hold. State per patch in `world.fungus`
   (`green`, `stalks` from 0 to 1, 1 is ripe), ready for harvesting. No grass grows on a mushroom bed, and the

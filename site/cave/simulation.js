@@ -64,7 +64,7 @@ function growGrass(seconds) {
 // The same thresholds as grass. Between them a patch keeps what it is doing, so it doesn't
 // flicker back and forth at the edge of the light.
 const MUSHROOMS_TURN_ABOVE = GRASS_GROWS_ABOVE, MUSHROOMS_REVERT_BELOW = GRASS_DIES_BELOW;
-const TURNING_SECONDS = 2, STALKS_GROW_SECONDS = 90, STALKS_WITHER_SECONDS = 15;
+const TURNING_SECONDS = 2, STALKS_GROW_SECONDS = 60, STALKS_WITHER_SECONDS = 15;
 
 // Each bed grows at its own pace, from 0.75 to 1.25, fixed by where it is
 const paceOf = patch => 0.75 + 0.5 * hash(patch.i, patch.j, world.seed + 78);
