@@ -5,6 +5,8 @@
 import { MAP, keyOf, walkable } from './world.js?v=ASSET_VERSION';
 
 const NEIGHBOURS = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]];
+// The same steps as flat arrays, for the loops that visit every tile of the cave
+const STEP_I = NEIGHBOURS.map(([a]) => a), STEP_J = NEIGHBOURS.map(([, b]) => b), STEP_COST = NEIGHBOURS.map(([, , cost]) => cost);
 
 // Octile distance: the exact cost on open ground with diagonal steps
 function estimate(i, j, toI, toJ) {
@@ -18,34 +20,42 @@ function estimate(i, j, toI, toJ) {
 // The start may be blocked (someone standing where a tent was just put up); every other tile must be passable,
 // which by default means walkable (the simulation also asks for paths that stay in the light).
 export function findPath(fromI, fromJ, isGoal, towardI, towardJ, passable = walkable) {
+  // A new search number makes every entry of the scratch arrays from earlier searches stale at once
+  search++;
   const start = keyOf(fromI, fromJ);
-  const cost = new Map([[start, 0]]), cameFrom = new Map();
   const guess = towardI === undefined ? () => 0 : (i, j) => estimate(i, j, towardI, towardJ);
-  const open = [[guess(fromI, fromJ), start]];
-  const closed = new Set();
-  while (open.length) {
-    const [, key] = popSmallest(open);
-    if (closed.has(key)) continue;
-    closed.add(key);
+  const open = newHeap();
+  costOf[start] = 0; seenIn[start] = search;
+  pushHeap(open, guess(fromI, fromJ), start);
+  while (open.keys.length) {
+    const key = popSmallest(open);
+    if (closedIn[key] === search) continue;
+    closedIn[key] = search;
     const i = Math.floor(key / MAP), j = key % MAP;
     if (isGoal(i, j)) {
       const tiles = [];
-      for (let at = key; at !== start; at = cameFrom.get(at)) tiles.push([Math.floor(at / MAP), at % MAP]);
+      for (let at = key; at !== start; at = cameFrom[at]) tiles.push([Math.floor(at / MAP), at % MAP]);
       return tiles.reverse();
     }
-    for (const [a, b, stepCost] of NEIGHBOURS) {
-      const ni = i + a, nj = j + b;
+    for (let n = 0; n < 8; n++) {
+      const a = STEP_I[n], b = STEP_J[n], ni = i + a, nj = j + b;
       if (!passable(ni, nj)) continue;
       if (a && b && (!passable(i + a, j) || !passable(i, j + b))) continue;
-      const next = keyOf(ni, nj), newCost = cost.get(key) + stepCost;
-      if (closed.has(next) || newCost >= (cost.get(next) ?? Infinity)) continue;
-      cost.set(next, newCost);
-      cameFrom.set(next, key);
-      pushHeap(open, [newCost + guess(ni, nj), next]);
+      const next = key + a * MAP + b, newCost = costOf[key] + STEP_COST[n];
+      if (closedIn[next] === search || (seenIn[next] === search && newCost >= costOf[next])) continue;
+      costOf[next] = newCost; seenIn[next] = search;
+      cameFrom[next] = key;
+      pushHeap(open, newCost + guess(ni, nj), next);
     }
   }
   return null;
 }
+
+// Scratch space for findPath, one entry per tile, reused by every search: an entry counts only if it carries
+// the current search's number, so nothing has to be cleared between searches
+const costOf = new Float64Array(MAP * MAP), cameFrom = new Int32Array(MAP * MAP);
+const seenIn = new Uint32Array(MAP * MAP), closedIn = new Uint32Array(MAP * MAP);
+let search = 0;
 
 // Whether someone can walk in a straight line from one point to another without touching a blocked tile
 export function lineIsClear(i0, j0, i1, j1, passable = walkable) {
@@ -71,33 +81,82 @@ export function waypoints(i, j, tiles, passable = walkable) {
   return kept;
 }
 
-// ---------- A small binary heap of [priority, value] ----------
-
-function pushHeap(heap, item) {
-  heap.push(item);
-  let at = heap.length - 1;
-  while (at > 0) {
-    const parent = (at - 1) >> 1;
-    if (heap[parent][0] <= heap[at][0]) break;
-    [heap[parent], heap[at]] = [heap[at], heap[parent]];
-    at = parent;
+// Walking distances from the start tiles (which may be blocked, like a tent's own tiles) to every passable tile
+// within `budget`, by the same steps as findPath. Returns { cost, reached }: the distance per tile key (Infinity
+// where not reached) and the keys reached, nearest first.
+export function walkingDistances(starts, budget = Infinity, passable = walkable) {
+  const cost = new Float64Array(MAP * MAP).fill(Infinity), reached = [], open = newHeap();
+  for (const key of starts) { cost[key] = 0; pushHeap(open, 0, key); }
+  while (open.keys.length) {
+    const key = popSmallest(open), spent = open.priority;
+    if (spent > cost[key]) continue;
+    reached.push(key);
+    const i = Math.floor(key / MAP), j = key % MAP;
+    for (let n = 0; n < 8; n++) {
+      const a = STEP_I[n], b = STEP_J[n], next = spent + STEP_COST[n];
+      if (next > budget || !passable(i + a, j + b)) continue;
+      if (a && b && (!passable(i + a, j) || !passable(i, j + b))) continue;
+      const nextKey = key + a * MAP + b;
+      if (next >= cost[nextKey]) continue;
+      cost[nextKey] = next;
+      pushHeap(open, next, nextKey);
+    }
   }
+  return { cost, reached };
 }
 
+// A flow field is walkingDistances from every goal tile at once ("the nearest light", "the nearest person"):
+// worked out once, it leads any number of walkers, each just stepping to the neighbour nearest a goal. For the
+// creatures to come, which would otherwise each search the whole cave on their own.
+// The next tile from (i, j) toward the nearest goal, or null at a goal or where none can be reached.
+export function downhill(cost, i, j, passable = walkable) {
+  let best = null, bestCost = cost[keyOf(i, j)] ?? Infinity;
+  for (const [a, b] of NEIGHBOURS) {
+    const ni = i + a, nj = j + b;
+    if (ni < 0 || nj < 0 || ni >= MAP || nj >= MAP || cost[keyOf(ni, nj)] >= bestCost) continue;
+    if (a && b && (!passable(i + a, j) || !passable(i, j + b))) continue;
+    best = [ni, nj]; bestCost = cost[keyOf(ni, nj)];
+  }
+  return best;
+}
+
+// ---------- A small binary heap of tile keys by priority ----------
+
+// Two parallel arrays rather than a pair per entry: the searches push hundreds of thousands of entries
+const newHeap = () => ({ priorities: [], keys: [] });
+
+function pushHeap(heap, priority, key) {
+  const { priorities, keys } = heap;
+  let at = priorities.length;
+  priorities.push(priority); keys.push(key);
+  while (at > 0) {
+    const parent = (at - 1) >> 1;
+    if (priorities[parent] <= priority) break;
+    priorities[at] = priorities[parent]; keys[at] = keys[parent];
+    at = parent;
+  }
+  priorities[at] = priority; keys[at] = key;
+}
+
+// Take the entry with the smallest priority: returns its key, and leaves its priority in heap.priority
 function popSmallest(heap) {
-  const top = heap[0], last = heap.pop();
-  if (heap.length) {
-    heap[0] = last;
+  const { priorities, keys } = heap;
+  const top = keys[0];
+  heap.priority = priorities[0];
+  const lastPriority = priorities.pop(), lastKey = keys.pop();
+  const size = priorities.length;
+  if (size) {
     let at = 0;
     for (;;) {
       const left = at * 2 + 1, right = left + 1;
-      let smallest = at;
-      if (left < heap.length && heap[left][0] < heap[smallest][0]) smallest = left;
-      if (right < heap.length && heap[right][0] < heap[smallest][0]) smallest = right;
+      let smallest = at, smallestPriority = lastPriority;
+      if (left < size && priorities[left] < smallestPriority) { smallest = left; smallestPriority = priorities[left]; }
+      if (right < size && priorities[right] < smallestPriority) { smallest = right; smallestPriority = priorities[right]; }
       if (smallest === at) break;
-      [heap[smallest], heap[at]] = [heap[at], heap[smallest]];
+      priorities[at] = priorities[smallest]; keys[at] = keys[smallest];
       at = smallest;
     }
+    priorities[at] = lastPriority; keys[at] = lastKey;
   }
   return top;
 }

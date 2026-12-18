@@ -228,7 +228,15 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - **Paths:** A* over walkable tiles in eight directions, never diagonally between two walls; the tile path is
   then straightened wherever the straight line is clear. People follow it as a list of waypoints. Work and
   wandering keep to tiles lit at least 0.2, the light below which people turn back and go home (checked on the
-  tile they stand on); only the way home may cross the dark.
+  tile they stand on), and to the tent's range, where everything they work on is anyway, so a search that finds
+  nothing gives up after a few hundred tiles; only the way home may cross the dark and leave the range.
+  Walkability is a flat grid rebuilt with the occupancy (`world.blocked`), the heap keeps priorities and keys in
+  two arrays, and A* reuses scratch arrays stamped with a search number: on a cave of 168 × 168 a search across
+  it takes 0.5 ms (4 ms at worst), five times less than before.
+- **Flow fields** (`walkingDistances` from many goals at once, followed with `downhill`): one field, about 4 ms on
+  a cave of 168 × 168, leads any number of walkers to the nearest goal. Nothing uses them in the game yet; they
+  are for the creatures to come (toward the light, toward people), so that each doesn't search the whole cave on
+  its own. The stress check's stand-ins for hostiles use one. `withinWalk` (ranges) is the same search with a budget.
 - **Watchers:** red eyes in the dark that vanish once light reaches their tile.
 - **Cursor:** a little wooden stick over the cave, its whittled tip the hotspot; drawn in `hud.js` at two sizes
   (`image-set`, sharp on high-density screens) and handed to the stylesheet as `--stick-cursor`.
@@ -282,7 +290,6 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 
 ## Ideas for next steps
 
-- Shared flow fields for pathfinding ("everyone to the nearest light") once there are many people.
 - Light sources with character: torches (cheap, burn out), glowworm colonies (living, need feeding),
   crystals that redirect light, shafts from the surface that move with the time of day.
 - Creatures that treat light differently: most flee it, some are drawn to it, some eat lamps.

@@ -10,7 +10,7 @@
 //                                                       the stalks and the potatoes went
 //   node site/cave/tools/check.js stress [size]         a large cave (168 x 168 by default) with a colony of
 //                                                       27 tents, about 80 people and 40 stand-ins for
-//                                                       hostiles: simulation step times in Node, then
+//                                                       hostiles (A* and a shared flow field): simulation step times in Node, then
 //                                                       frame times and static rebuilds in the browser
 //
 // This folder is excluded from the deploy (see .github/workflows/deploy.yml).
@@ -345,7 +345,7 @@ async function stressSimulation(mapSize, minutes) {
     fs.writeFileSync(path.join(directory, name), name === 'world.js' ? withMapSize(source, mapSize) : source);
   }
   const load = name => import(`${pathToFileURL(path.join(directory, name)).href}?v=ASSET_VERSION`);
-  const worldModule = await load('world.js'), simulation = await load('simulation.js'), { findPath } = await load('paths.js');
+  const worldModule = await load('world.js'), simulation = await load('simulation.js'), { findPath, walkingDistances, downhill } = await load('paths.js');
   const { lightAt } = await load('light.js');
   const { buildColony } = await import(pathToFileURL(path.join(__dirname, 'colony.js')).href);
   const { world, MAP, generate, walkable } = worldModule;
@@ -356,12 +356,13 @@ async function stressSimulation(mapSize, minutes) {
   for (let i = 0; i < MAP; i++) for (let j = 0; j < MAP; j++) if (walkable(i, j)) floor.push([i, j]);
   console.log(`Cave ${MAP} x ${MAP}, ${floor.length} open tiles; colony: ${Object.entries(counts).map(([type, count]) => `${count} ${type}s`).join(', ')}`);
 
-  // Stand-ins for hostiles, which don't exist yet: each looks for a way every 3 s, half of them toward a random
-  // open tile (A*, as a creature heading somewhere), half to the nearest lit tile (searching in all directions,
-  // as a creature drawn to the light, which is the expensive kind). Nothing moves; this is only their searching.
+  // Stand-ins for hostiles, which don't exist yet. Half head for a random open tile every 3 s, each searching on
+  // its own (A*, as a creature with a place to go). Half are drawn to the light and follow one shared flow field
+  // to the nearest lit tile, worked out again every 3 s, a step each every half second. They don't move;
+  // this is only the searching.
   const random = (() => { let state = 1234567; return () => ((state = (state * 1103515245 + 12345) >>> 0) / 4294967296); })();
   const hostiles = Array.from({ length: HOSTILES }, (_, k) => ({ at: floor[Math.floor(random() * floor.length)], next: k * 75, toward: k % 2 === 0 }));
-  const lit = (i, j) => lightAt(i, j) >= 0.2;
+  let towardLight = null, fieldUntil = 0;
 
   const stepTimes = [], hostileTimes = [];
   let people = 0, mostPeople = 0;
@@ -372,14 +373,20 @@ async function stressSimulation(mapSize, minutes) {
     simulation.step();
     stepTimes.push(performance.now() - started);
     started = performance.now();
+    if (world.time >= fieldUntil) {
+      const litTiles = [];
+      for (const [i, j] of floor) if (lightAt(i, j) >= 0.2) litTiles.push(worldModule.keyOf(i, j));
+      towardLight = walkingDistances(litTiles).cost;
+      fieldUntil = world.time + 3000;
+    }
     for (const hostile of hostiles) {
       if (world.time < hostile.next) continue;
-      hostile.next = world.time + 3000;
       const [i, j] = hostile.at;
       if (hostile.toward) {
+        hostile.next = world.time + 3000;
         const [ti, tj] = floor[Math.floor(random() * floor.length)];
         findPath(i, j, (a, b) => a === ti && b === tj, ti, tj);
-      } else findPath(i, j, lit);
+      } else { hostile.next = world.time + 500; downhill(towardLight, i, j); }
     }
     hostileTimes.push(performance.now() - started);
     people = world.people.length; mostPeople = Math.max(mostPeople, people);

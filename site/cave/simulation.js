@@ -8,7 +8,7 @@
 
 import { world, MAP, FLOOR, WALL, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, LARDER_SIZE, LARDER_HOLDS, CROPS, hash, keyOf, tileOf, walkable, roomFor, rebuildOccupancy, redrawObject, newPile, newLarder, newTent, fires } from './world.js?v=ASSET_VERSION';
 import { lightAt, lit, litToBuild, fireStrength } from './light.js?v=ASSET_VERSION';
-import { findPath, waypoints } from './paths.js?v=ASSET_VERSION';
+import { findPath, waypoints, walkingDistances } from './paths.js?v=ASSET_VERSION';
 
 export const STEP = 100;               // milliseconds: ten steps a second
 const GRASS_EVERY = 10;                // steps: grass grows once a second
@@ -172,9 +172,12 @@ function doorOf(anchor) {
 // the goal tile) or else in the middle of it. Returns false, and changes nothing, if there is no way.
 // Work and wandering keep to the light: a path through the dark would send its walker home halfway.
 // The same tiles and threshold as the turn-back rule in updatePeople, so the two never disagree.
+// They also keep to the tent's range, where everything they work on is anyway: a search that finds nothing
+// then gives up after the range (a few hundred tiles) instead of the whole lit cave.
 const inLight = (i, j) => walkable(i, j) && lightAt(i, j) >= LIGHT_TO_WORK_IN;
+const atWork = person => (i, j) => inLight(i, j) && inWorkRange(person.tent, i, j);
 
-function walkTo(person, isGoal, towardI, towardJ, end, passable = inLight) {
+function walkTo(person, isGoal, towardI, towardJ, end, passable = atWork(person)) {
   const tiles = findPath(Math.floor(person.i), Math.floor(person.j), isGoal, towardI, towardJ, passable);
   if (!tiles) return false;
   const [goalI, goalJ] = tiles.length ? tiles[tiles.length - 1] : [Math.floor(person.i), Math.floor(person.j)];
@@ -241,26 +244,9 @@ export const MARKER_HOPS = 2;
 // Tiles within `budget` steps of the start tiles (which may be blocked, like the tent itself), and the tiles
 // beside them that aren't rock
 function withinWalk(starts, budget) {
-  const cost = new Map(starts.map(key => [key, 0]));
-  const queue = starts.map(key => [0, key]);
-  while (queue.length) {
-    // Small sets: a sorted array is plenty
-    queue.sort((p, q) => p[0] - q[0]);
-    const [spent, key] = queue.shift();
-    if (spent > cost.get(key)) continue;
-    const [i, j] = tileOf(key);
-    for (const [a, b, step] of [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]]) {
-      const ni = i + a, nj = j + b, next = spent + step;
-      if (next > budget || !walkable(ni, nj)) continue;
-      if (a && b && (!walkable(i + a, j) || !walkable(i, j + b))) continue;
-      const nextKey = keyOf(ni, nj);
-      if (next >= (cost.get(nextKey) ?? Infinity)) continue;
-      cost.set(nextKey, next);
-      queue.push([next, nextKey]);
-    }
-  }
-  const tiles = new Set(cost.keys());
-  for (const key of cost.keys()) {
+  const { reached } = walkingDistances(starts, budget);
+  const tiles = new Set(reached);
+  for (const key of reached) {
     const [i, j] = tileOf(key);
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
       const ni = i + a, nj = j + b;

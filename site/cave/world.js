@@ -44,6 +44,9 @@ export const world = {
   // Objects are stored by their anchor tile (the one farthest back); occupied maps every tile they cover to that anchor
   objects: null,
   occupied: null,
+  // 1 for every tile nobody can step on (rock, water, a stalagmite, an object), 0 for open floor: rebuilt with
+  // the occupancy, as the paths ask about tiles hundreds of thousands of times
+  blocked: null,
   // Grass on every floor tile: an amount from 0 to 1 that grows in the light and dies in the dark,
   // and the visible stage (0 to 4) it was last drawn at
   grass: null,
@@ -133,6 +136,11 @@ export function rebuildOccupancy() {
     const [i, j] = tileOf(key);
     for (let a = 0; a < length; a++) for (let b = 0; b < depth; b++) world.occupied.set(keyOf(i + a, j + b), key);
   }
+  world.blocked = new Uint8Array(MAP * MAP);
+  for (let i = 0; i < MAP; i++) for (let j = 0; j < MAP; j++) {
+    const key = keyOf(i, j);
+    if (world.tiles[i][j] !== FLOOR || world.spires.has(key) || world.occupied.has(key)) world.blocked[key] = 1;
+  }
 }
 
 export function fires() {
@@ -143,8 +151,7 @@ export function fires() {
   return list;
 }
 
-export const walkable = (i, j) => i >= 0 && j >= 0 && i < MAP && j < MAP && world.tiles[i][j] === FLOOR
-  && !world.spires.has(keyOf(i, j)) && !world.occupied.has(keyOf(i, j));
+export const walkable = (i, j) => i >= 0 && j >= 0 && i < MAP && j < MAP && world.blocked[i * MAP + j] === 0;
 
 // Open floor under every tile of a footprint
 export function roomFor(target) {
