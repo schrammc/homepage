@@ -163,6 +163,7 @@ function destroy(key) {
   rebuildOccupancy();
   world.redraw.push({ i, j, length, depth });
   world.tally.destroyed++;
+  world.fallen.push({ type: object.type, i: i + length / 2, j: j + depth / 2 });
 }
 
 // Eat a potato or take a bite out of the building beside the lurker. Returns false once there is nothing left

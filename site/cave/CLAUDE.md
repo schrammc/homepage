@@ -527,8 +527,17 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   as loud as the fires in hearing burn (`fireStrength`), summed and saturating, so a dying fire is heard
   growing quiet and ten fires aren't ten times as loud. Lurkers: a growl (a sawtooth voice with wavering
   pitch, throbbing at about 30 Hz for roughness, through two mouth-like resonances, with breath), half the
-  time when one settles at the edge of the light and always when one starts on a building, at most one every
-  4–9 s. Building: a thud with dust; a tent's cloth flaps twice, a fire catches with a rising whoosh;
+  time when one settles at the edge of the light and when one sets off after a lost party, at most one every
+  4–9 s. Going for a building it snarls instead (`snarl`, December 2026): shorter and higher, at full loudness at
+  once, the pitch jerking up and falling, a faster rattle in the throat, brighter resonances and breath hissing
+  through the teeth. While it gnaws it strikes the building about once a second (in cave time, so nothing is heard
+  while paused): a hollow knock with a crack and a thud on wood, a dull ringing clang on iron (brazier, forge), and
+  now and then another snarl; eating potatoes isn't heard. A building brought down plays one of three crashes at
+  random (`destroy` in `lurkers.js` notes it in `world.fallen`, which the sound takes each frame, as the simulation
+  runs in Node without it): timber giving way (splintering cracks, faster and faster, a heavy fall and pieces
+  bouncing), folding up (a long rip that catches as it falls in pitch, poles clattering, a soft thump), or caving
+  in (a low rumble swelling, a crash, rubble rattling down for a second and a half, settling dust); iron rings in
+  each. Building: a thud with dust; a tent's cloth flaps twice, a fire catches with a rising whoosh;
   removing scrapes and thuds softly. It has its own random numbers, so the seeded snapshots stay the same.
   Sounds are checked by recording the page's output in Playwright (a tap on the destination) and looking at
   a spectrogram; how they sound in the end is a matter for ears.
@@ -621,8 +630,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 
 ## Known limitations
 
-- Sound: nothing is heard when a lurker brings a building down or a tent is abandoned, and no sound marks
-  people working. The growl is synthetic and may need tuning by ear.
+- Sound: nothing is heard when a tent is abandoned, and no sound marks people working. The growl is synthetic and may need tuning by ear.
 - Shadows ignore height beyond "tall or not": the top of a tall rock behind another is as dark as the floor
   behind it, and a rock's face toward the camera is lit by a fire behind the rock.
 - Lurkers can't be fought, don't die, and nobody repairs what they gnaw: light is the only defence. Soldiers and

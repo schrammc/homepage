@@ -98,6 +98,8 @@ export const world = {
   // Footprints ({ i, j, length, depth }) whose look in the static layer changed (a stockpile's stock, an object
   // built or removed), for the renderer to redraw
   redraw: [],
+  // Buildings the lurkers brought down since the sound last looked ({ type, i, j }), for the crash it plays
+  fallen: [],
   people: [],
   // Exploration parties (parties.js): a donkey, three people and a lantern, steered through the dark to found a
   // settlement. Not objects: they walk, and stand on nothing.
@@ -364,6 +366,7 @@ export function generate(seed) {
   world.caravans = [];
   world.lurkers = null;
   world.redraw = [];
+  world.fallen = [];
   const BEDS_NEAR_START = 4, bedsNear = new Uint8Array(MAP * MAP);
   for (const patch of fungus) {
     for (let a = -BEDS_NEAR_START; a <= BEDS_NEAR_START; a++) for (let b = -BEDS_NEAR_START; b <= BEDS_NEAR_START; b++) {

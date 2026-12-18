@@ -22,6 +22,10 @@ let crackleBed = null, cracklePan = null, rumble = null;
 let lastUpdate = 0;
 const lastState = new WeakMap();
 let nextSnarl = 0;
+// When each gnawing lurker strikes next, in cave time, so nothing is heard while the game is paused
+const nextHit = new WeakMap();
+// What is made of iron rings when it is struck; everything else knocks like wood
+const IRON = new Set(['brazier', 'forge']);
 
 export const soundOn = () => on;
 
@@ -92,7 +96,8 @@ function burst(time, length, chain, out) {
   let node = source;
   for (const next of chain) node = node.connect(next);
   node.connect(out);
-  source.start(time, random() * 1.5, length + 0.05);
+  // From anywhere in the two seconds of noise that leaves room for the whole burst
+  source.start(time, random() * Math.max(0, 1.95 - length), length + 0.05);
   return source;
 }
 
@@ -118,6 +123,8 @@ function placed(x, y, level) {
 // ---------- Each frame: the fires' crackle and the lurkers' snarls ----------
 
 export function updateSound() {
+  // Taken even when nothing is heard, or they would pile up and all crash at once when the sound comes on
+  const fallen = world.fallen.splice(0);
   if (!context || !on || context.state !== 'running') return;
   const now = context.currentTime;
   const elapsed = Math.min(now - lastUpdate, 0.2);
@@ -146,18 +153,42 @@ export function updateSound() {
     pops -= 1;
   }
 
-  // A lurker snarls, sometimes, when it settles at the edge of the light, and when it goes for a building or for a
-  // party whose lantern has gone out
+  // A lurker growls, sometimes, when it settles at the edge of the light, and when it goes for a party whose lantern
+  // has gone out. Going for a building it snarls: shorter, higher, baring its teeth.
   if (world.lurkers) for (const lurker of world.lurkers) {
     const before = lastState.get(lurker);
     lastState.set(lurker, lurker.state);
-    if (before === undefined || before === lurker.state || now < nextSnarl) continue;
-    const settles = lurker.state === 'lurk' && random() < 0.5;
-    const attacks = lurker.state === 'feed' || lurker.state === 'hunt';
-    if (!settles && !attacks) continue;
     const [x, y] = iso(lurker.i, lurker.j);
-    if (snarl(x, y, attacks ? 1 : 0.7)) nextSnarl = now + between(4, 9);
+    if (lurker.state === 'feed') strike(lurker, x, y);
+    if (before === undefined || before === lurker.state || now < nextSnarl) continue;
+    if (lurker.state === 'feed') { if (snarl(x, y, 1)) nextSnarl = now + between(2, 4); continue; }
+    const settles = lurker.state === 'lurk' && random() < 0.5;
+    if (!settles && lurker.state !== 'hunt') continue;
+    if (growl(x, y, settles ? 0.7 : 1)) nextSnarl = now + between(4, 9);
   }
+
+  // A building brought down: one of three crashes, at random
+  for (const { type, i, j } of fallen) {
+    const [x, y] = iso(i, j);
+    const out = placed(x, y, 1);
+    if (out) [timberCrash, tearingFold, rubbleCollapse][Math.floor(random() * 3)](context.currentTime + 0.02, out, IRON.has(type));
+  }
+}
+
+// A lurker at a building strikes it every second or so: a knock on wood or a clang on iron, now and then another
+// snarl. Eating potatoes out of a stockpile is quieter work and isn't heard.
+function strike(lurker, x, y) {
+  const object = world.objects.get(lurker.prey);
+  if (!object || (object.type === 'pile' && object.potatoes > 0)) return;
+  const due = nextHit.get(lurker);
+  if (due === undefined) { nextHit.set(lurker, world.time + between(150, 500)); return; }
+  if (world.time < due) return;
+  nextHit.set(lurker, world.time + between(800, 1600));
+  const out = placed(x, y, 0.8);
+  if (!out) return;
+  const time = context.currentTime + 0.01;
+  if (IRON.has(object.type)) clang(time, out, between(0.5, 0.8)); else knock(time, out, between(0.6, 1));
+  if (random() < 0.12 && context.currentTime >= nextSnarl && snarl(x, y, 0.8)) nextSnarl = context.currentTime + between(3, 6);
 }
 
 function pop(time, loudness, pan) {
@@ -172,7 +203,7 @@ function pop(time, loudness, pan) {
 }
 
 // A growl: a buzzing low voice with a wavering pitch, rough like a throat, and breath over it
-function snarl(x, y, level) {
+function growl(x, y, level) {
   const out = placed(x, y, level);
   if (!out) return false;
   const time = context.currentTime + 0.02, length = between(1.1, 1.9), base = between(70, 105);
@@ -216,6 +247,165 @@ function snarl(x, y, level) {
 
   for (const source of [voice, throb]) { source.start(time); source.stop(end); }
   return true;
+}
+
+// A snarl: a lurker baring its teeth as it goes for a building. Shorter and higher than the growl, starting at once,
+// the pitch jerking up and falling, harsh with a rattle in the throat and a hiss of breath through the teeth
+function snarl(x, y, level) {
+  const out = placed(x, y, level);
+  if (!out) return false;
+  const time = context.currentTime + 0.02, length = between(0.55, 0.85), base = between(140, 190);
+  const end = time + length + 0.1;
+
+  const envelope = context.createGain();
+  envelope.gain.setValueAtTime(0.0001, time);
+  envelope.gain.exponentialRampToValueAtTime(1, time + 0.04);
+  envelope.gain.setValueAtTime(1, time + length * 0.35);
+  envelope.gain.exponentialRampToValueAtTime(0.0001, time + length);
+  envelope.connect(out);
+
+  const voice = context.createOscillator();
+  voice.type = 'sawtooth';
+  voice.frequency.setValueAtTime(base * 0.9, time);
+  voice.frequency.exponentialRampToValueAtTime(base * 1.6, time + 0.08);
+  voice.frequency.exponentialRampToValueAtTime(base * 0.8, time + length);
+  const waver = context.createGain(); waver.gain.value = base * 0.3;
+  burst(time, length, [filter('lowpass', 60)], waver);
+  waver.connect(voice.frequency);
+
+  // A faster, deeper rattle than the growl's
+  const throat = context.createGain(); throat.gain.value = 0.45;
+  const rattle = context.createOscillator();
+  rattle.type = 'square'; rattle.frequency.value = between(45, 60);
+  const rattleDepth = context.createGain(); rattleDepth.gain.value = 0.45;
+  rattle.connect(rattleDepth).connect(throat.gain);
+
+  // An open mouth: the resonances higher than the growl's, and brighter
+  const shaped = context.createGain(); shaped.gain.value = 1.3;
+  voice.connect(throat);
+  throat.connect(filter('bandpass', between(700, 900), 3)).connect(shaped);
+  throat.connect(filter('bandpass', between(1700, 2200), 5)).connect(shaped);
+  shaped.connect(filter('lowpass', 3200)).connect(envelope);
+
+  // Breath hissing through bared teeth
+  const hiss = context.createGain(); hiss.gain.value = 0.3;
+  burst(time, length, [filter('bandpass', 3500, 1.5)], hiss);
+  hiss.connect(envelope);
+
+  for (const source of [voice, rattle]) { source.start(time); source.stop(end); }
+  return true;
+}
+
+// ---------- Lurkers striking, and what they bring down ----------
+
+// Wood struck hard: a short hollow knock, the crack of the blow and a dull thud behind it
+function knock(time, out, level) {
+  const envelope = context.createGain();
+  envelope.gain.setValueAtTime(0.0001, time);
+  envelope.gain.exponentialRampToValueAtTime(0.7 * level, time + 0.003);
+  envelope.gain.exponentialRampToValueAtTime(0.0001, time + 0.09);
+  envelope.connect(out);
+  burst(time, 0.09, [filter('bandpass', between(500, 800), 4)], envelope);
+  const crack = context.createGain();
+  crack.gain.setValueAtTime(0.4 * level, time);
+  crack.gain.exponentialRampToValueAtTime(0.0001, time + 0.02);
+  crack.connect(out);
+  burst(time, 0.02, [filter('highpass', 2500)], crack);
+  thud(time, out, 0.5 * level);
+}
+
+// Iron struck: a dull clang, a few inharmonic partials ringing out over half a second
+function clang(time, out, level) {
+  const base = between(380, 460);
+  for (const [ratio, loudness, ring] of [[1, 0.25, 0.5], [2.76, 0.12, 0.3], [5.4, 0.06, 0.15]]) {
+    const partial = context.createOscillator();
+    partial.type = 'sine'; partial.frequency.value = base * ratio;
+    const envelope = context.createGain();
+    envelope.gain.setValueAtTime(0.0001, time);
+    envelope.gain.exponentialRampToValueAtTime(loudness * level, time + 0.002);
+    envelope.gain.exponentialRampToValueAtTime(0.0001, time + ring);
+    partial.connect(envelope).connect(out);
+    partial.start(time); partial.stop(time + ring + 0.05);
+  }
+  const hit = context.createGain();
+  hit.gain.setValueAtTime(0.35 * level, time);
+  hit.gain.exponentialRampToValueAtTime(0.0001, time + 0.03);
+  hit.connect(out);
+  burst(time, 0.03, [filter('bandpass', 1800, 1)], hit);
+}
+
+// Small pieces tumbling: `count` little knocks spread over `over` seconds, thinning out and growing quieter
+function debris(time, out, count, over, level, iron) {
+  for (let k = 0; k < count; k++) {
+    const at = time + over * Math.pow(random(), 1.6), fade = 1 - (at - time) / (over * 1.2);
+    const envelope = context.createGain();
+    const length = between(0.01, 0.04);
+    envelope.gain.setValueAtTime(level * fade * between(0.3, 1), at);
+    envelope.gain.exponentialRampToValueAtTime(0.0001, at + length);
+    envelope.connect(out);
+    burst(at, length, [filter('bandpass', iron ? between(1800, 3200) : between(600, 2000), iron ? 8 : 2)], envelope);
+  }
+}
+
+// One: timber gives way. A few splintering cracks, faster and faster, then the heavy fall and pieces bouncing.
+function timberCrash(time, out, iron) {
+  let at = time;
+  for (let k = 0; k < 4; k++) {
+    const crack = context.createGain();
+    crack.gain.setValueAtTime(0.5 + k * 0.1, at);
+    crack.gain.exponentialRampToValueAtTime(0.0001, at + 0.06);
+    crack.connect(out);
+    burst(at, 0.06, [filter('highpass', between(1500, 3000)), filter('peaking', 2400, 2)], crack);
+    at += between(0.18, 0.3) * (1 - k * 0.2);
+  }
+  thud(at, out, 1.2);
+  dust(at, out, 0.5);
+  if (iron) clang(at, out, 0.8);
+  debris(at + 0.05, out, 14, 0.9, 0.35, iron);
+}
+
+// Two: it folds up. A long tearing rip, falling in pitch and catching as it goes, poles clattering, a soft thump.
+function tearingFold(time, out, iron) {
+  const length = 0.7;
+  const sweep = filter('bandpass', 2600, 2);
+  sweep.frequency.setValueAtTime(2600, time);
+  sweep.frequency.exponentialRampToValueAtTime(500, time + length);
+  const envelope = context.createGain();
+  envelope.gain.setValueAtTime(0.0001, time);
+  envelope.gain.exponentialRampToValueAtTime(0.45, time + 0.05);
+  envelope.gain.exponentialRampToValueAtTime(0.0001, time + length);
+  // The rip catches and jerks: its loudness flutters
+  const flutter = context.createGain(); flutter.gain.value = 1;
+  const jerk = context.createOscillator(); jerk.type = 'square'; jerk.frequency.value = between(14, 22);
+  const jerkDepth = context.createGain(); jerkDepth.gain.value = 0.6;
+  jerk.connect(jerkDepth).connect(flutter.gain);
+  jerk.start(time); jerk.stop(time + length + 0.05);
+  flutter.connect(envelope).connect(out);
+  burst(time, length, [sweep], flutter);
+  const fall = time + length * 0.8;
+  for (let k = 0; k < 3; k++) (iron ? clang : knock)(fall + k * between(0.09, 0.16), out, 0.7 - k * 0.15);
+  thud(fall + 0.4, out, 0.8);
+  dust(fall + 0.4, out, 0.4);
+}
+
+// Three: it caves in. A low rumble swelling up, a crash, and rubble rattling down long after, then settling dust.
+function rubbleCollapse(time, out, iron) {
+  const rumbleLength = 1.4;
+  const envelope = context.createGain();
+  envelope.gain.setValueAtTime(0.0001, time);
+  envelope.gain.exponentialRampToValueAtTime(0.9, time + 0.35);
+  envelope.gain.exponentialRampToValueAtTime(0.0001, time + rumbleLength);
+  envelope.connect(out);
+  burst(time, rumbleLength, [filter('lowpass', 160, 1.2)], envelope);
+  thud(time + 0.3, out, 1.3);
+  if (iron) clang(time + 0.3, out, 0.6);
+  debris(time + 0.32, out, 22, 1.6, 0.3, iron);
+  const settle = context.createGain();
+  settle.gain.setValueAtTime(0.0001, time + 0.4);
+  settle.gain.exponentialRampToValueAtTime(0.12, time + 0.8);
+  settle.gain.exponentialRampToValueAtTime(0.0001, time + 2.2);
+  settle.connect(out);
+  burst(time + 0.4, 1.8, [filter('bandpass', 1200, 0.5)], settle);
 }
 
 // ---------- Building and taking away ----------

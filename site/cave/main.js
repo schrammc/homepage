@@ -523,7 +523,7 @@ const keepFiresBurning = () => { for (const object of world.objects.values()) if
 function showTitle() {
   const [i, j] = generate(TITLE_SEED);
   for (let k = 0; k < TITLE_HEAD_START; k++) { keepFiresBurning(); step(); }
-  world.redraw = [];
+  world.redraw = []; world.fallen = [];
   buildStatic();
   // The fire a little above the middle, between the title and the buttons
   centerOn(i, j);

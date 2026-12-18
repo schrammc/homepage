@@ -143,7 +143,7 @@ export function loadGame(saved) {
   world.parties = copy(data.parties);
   world.caravans = copy(data.caravans);
   world.lurkers = data.lurkers ? copy(data.lurkers) : null;
-  world.redraw = [];
+  world.redraw = []; world.fallen = [];
   // Counts up rather than back to the saved numbers: everything cached for the game before must be thrown away
   rebuildOccupancy();
   refreshFields();
