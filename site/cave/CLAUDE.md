@@ -287,7 +287,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   caravan what it is doing and its route, three values that change with a click (the left half of a value steps
   back, the right half forward): the post it goes to (Nowhere, or another post by name), what it takes there and what
   it brings back (Nothing, Stalks or Potatoes). "+ New caravan" adds one, up to two to a post (`CARAVANS_PER_POST`),
-  for nothing. Two caravans stand side by side where the view is wide enough (1400 pixels), else one above the other;
+  for 10 stalks and 10 potatoes (`CARAVAN_COSTS`) from the post's camp, nearest to the post first (the button says
+  so, in red while the camp is short; the post's first caravan comes with it). Two caravans stand side by side where the view is wide enough (1400 pixels), else one above the other;
   a caravan's part has a fixed height (three lines of status), so a status that grows never moves the buttons under
   the pointer. Escape, X or choosing a tool closes it; the game runs on behind it.
   A caravan (two people, a donkey and a lantern) rests beside its post and is a role in the post's frame: it is given

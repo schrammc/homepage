@@ -402,7 +402,8 @@ export function drawHud(frame, viewWidth, viewHeight, state) {
 //
 // Opened by clicking a post: its name (Rename), and for each caravan what it is doing and its route, as three values
 // that change with a click (the post it goes to, what it takes there, what it brings back), and a button for another
-// caravan. `model`, from main.js: { name, subtitle, caravans: [{ title, status, to, there, back }], canAdd }.
+// caravan. `model`, from main.js: { name, subtitle, caravans: [{ title, status, to, there, back }], canAdd, addLabel,
+// canAfford (else the add button's text is red) }.
 // One layout for drawing and clicking, like the HUD's.
 
 const MENU = { x: 6, y: 24, pad: 5, column: 150, gap: 8, row: 11, button: 9, labelW: 52, statusLines: 3 };
@@ -441,7 +442,7 @@ function menuLayout(model, viewWidth) {
   let bottom = blocksTop + Math.ceil(model.caravans.length / columns) * CARAVAN_H * u;
   if (model.canAdd) {
     const { x: ax, y: ay } = slot(model.caravans.length);
-    items.push({ menu: true, action: 'add', label: '+ New caravan', x: ax, y: ay, w: columnW, h: MENU.button * u });
+    items.push({ menu: true, action: 'add', label: model.addLabel, short: !model.canAfford, x: ax, y: ay, w: columnW, h: MENU.button * u });
     bottom = Math.max(bottom, ay + MENU.row * u);
   }
   const panel = { x, y: MENU.y * u, w: innerW + 2 * MENU.pad * u, h: bottom - MENU.y * u + (MENU.pad - 4) * u };
@@ -465,7 +466,7 @@ export function drawPostMenu(frame, viewWidth, viewHeight, model, hovered) {
     const isHovered = hovered?.menu && hovered.x === item.x && hovered.y === item.y;
     block(item.x, item.y, item.w, item.h, colors.button);
     frameAround(item.x, item.y, item.w, item.h, isHovered ? colors.hovered : colors.buttonEdge);
-    text(item.label, item.x + Math.round((item.w - textWidth(item.label) * UI) / 2 / UI) * UI, item.y + 2 * UI, isHovered ? colors.chosen : colors.text);
+    text(item.label, item.x + Math.round((item.w - textWidth(item.label) * UI) / 2 / UI) * UI, item.y + 2 * UI, item.short ? colors.short : isHovered ? colors.chosen : colors.text);
   }
 }
 

@@ -20,6 +20,8 @@ import { findPath, waypoints } from './paths.js?v=ASSET_VERSION';
 import { PARTY_SPEED } from './parties.js?v=ASSET_VERSION';
 
 export const STACK = 20, KEEPS = 10, CARAVANS_PER_POST = 2;
+// A post comes with one caravan; another costs this much, from the post's own camp
+export const CARAVAN_COSTS = { stalks: 10, potatoes: 10 };
 // What a caravan can carry, and where each kind is kept
 export const GOODS = ['stalks', 'potatoes'];
 const STORES = { stalks: { type: 'pile', holds: PILE_HOLDS }, potatoes: { type: 'larder', holds: LARDER_HOLDS } };

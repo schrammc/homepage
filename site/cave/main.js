@@ -11,7 +11,7 @@ import { world, TENT_LENGTH, TENT_DEPTH, PILE_HOLDS, LARDER_HOLDS, COSTS, FOOD_C
 import { lit, litToBuild, nearLight, fieldLight, GRASS_GROWS_ABOVE, FIRE_BEYOND_LIGHT } from './light.js?v=ASSET_VERSION';
 import { STEP, step, foundCamp, STARVES_AFTER } from './simulation.js?v=ASSET_VERSION';
 import { newParty, sendParty, partyAt, PARTY_LIGHT_SECONDS } from './parties.js?v=ASSET_VERSION';
-import { newCaravan, caravanAt, caravansOf, postOf, plan, suggestName, CARAVANS_PER_POST, GOODS, STACK, KEEPS, NAME_LONGEST } from './caravans.js?v=ASSET_VERSION';
+import { newCaravan, caravanAt, caravansOf, postOf, plan, suggestName, CARAVANS_PER_POST, CARAVAN_COSTS, GOODS, STACK, KEEPS, NAME_LONGEST } from './caravans.js?v=ASSET_VERSION';
 import { MARKER_RANGE, tentsServedBy, tentsAMarkerWouldServe, rangeTiles, markerReach, settlementCovering, settlementRangeTiles } from './range.js?v=ASSET_VERSION';
 import { useStickCursor, drawHud, hudAt, TOOLS, drawPostMenu, postMenuAt, drawNameBox } from './hud.js?v=ASSET_VERSION';
 import { buildStatic, redrawAreas, repaintTiles } from './static.js?v=ASSET_VERSION';
@@ -254,6 +254,8 @@ function menuModel(key) {
       back: caravan.route.back ? capital(GOOD_NAMES[caravan.route.back]) : 'Nothing',
     })),
     canAdd: caravansOf(key).length < CARAVANS_PER_POST,
+    addLabel: `+ New caravan: ${CARAVAN_COSTS.stalks} stalks, ${CARAVAN_COSTS.potatoes} food`,
+    canAfford: stock(post.settlement) >= CARAVAN_COSTS.stalks && food(post.settlement) >= CARAVAN_COSTS.potatoes,
   };
 }
 
@@ -266,7 +268,18 @@ function useMenu(item, x) {
   const key = postMenu, caravan = caravansOf(key)[item.index];
   if (item.action === 'close') postMenu = null;
   if (item.action === 'rename') startNaming(key, false);
-  if (item.action === 'add') { world.caravans.push(newCaravan(key)); hint = 'A new caravan. Give it a route.'; }
+  // Another caravan is paid for by the post's camp, from the stores nearest to the post
+  if (item.action === 'add') {
+    const settlement = world.objects.get(key).settlement, [pi, pj] = tileOf(key);
+    if (stock(settlement) < CARAVAN_COSTS.stalks || food(settlement) < CARAVAN_COSTS.potatoes) {
+      hint = `A caravan costs ${CARAVAN_COSTS.stalks} stalks and ${CARAVAN_COSTS.potatoes} potatoes, and Camp ${settlement} has ${stock(settlement)} stalks and ${food(settlement)} potatoes.`;
+    } else {
+      pay(CARAVAN_COSTS.stalks, pi, pj, settlement);
+      pay(CARAVAN_COSTS.potatoes, pi, pj, settlement, 'potatoes');
+      world.caravans.push(newCaravan(key));
+      hint = 'A new caravan. Give it a route.';
+    }
+  }
   if (item.action === 'to') {
     const others = [...world.objects].filter(([other, object]) => object.type === 'post' && other !== key)
       .sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([other]) => other);
