@@ -3,7 +3,7 @@
 // stalks for the fires, fetch from a woodpile, dig up and plant the fields, harvest for the woodpile, wander.
 // Where they may go is the tent's range (range.js).
 
-import { world, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, LARDER_SIZE, LARDER_HOLDS, CROPS, keyOf, tileOf, walkable, redrawObject, fires } from './world.js?v=ASSET_VERSION';
+import { world, TENT_LENGTH, TENT_DEPTH, PILE_HOLDS, LARDER_HOLDS, CROPS, keyOf, tileOf, footprint, walkable, redrawObject, fires } from './world.js?v=ASSET_VERSION';
 import { lightAt, lit, fieldLight, LIGHT_TO_WORK_IN, GRASS_GROWS_ABOVE } from './light.js?v=ASSET_VERSION';
 import { findPath, waypoints } from './paths.js?v=ASSET_VERSION';
 import { inWorkRange, footprintInRange } from './range.js?v=ASSET_VERSION';
@@ -81,7 +81,7 @@ const FIRE_WANTS_FUEL_BELOW = 0.9;
 // to a woodpile, and only below it are stalks fetched back from one
 const WELL_FED = 0.75;
 const FETCH_AT_ONCE = 4;          // stalks taken from a woodpile in one go
-const HARVEST_MILLISECONDS = 1500, FEED_MILLISECONDS = 800, PILE_MILLISECONDS = 800, FIELD_MILLISECONDS = 2500;
+const HARVEST_MILLISECONDS = 1500, FEED_MILLISECONDS = 800, STORE_MILLISECONDS = 800, FIELD_MILLISECONDS = 2500;
 
 const nearTent = (person, i, j) => inWorkRange(person.tent, i, j);
 
@@ -95,51 +95,45 @@ function allFiresWellFed(person) {
   return fires().every(fire => !nearTent(person, fire.i, fire.j) || fire.fuel >= WELL_FED);
 }
 
-// The woodpiles (or larders, or fields: any 2 x 2 `type`) near the tent for which `wanted` holds: { key, i, j, pile }
-function pilesNear(person, wanted, type = 'pile') {
+// The objects of a type (woodpiles, larders, fields) that the tent's range reaches, any tile of them, and for
+// which wanted(object, i, j) holds: { key, i, j, length, depth, object }
+function placesNear(person, type, wanted = () => true) {
   const found = [];
   for (const [key, object] of world.objects) {
-    if (object.type !== type || !wanted(object)) continue;
-    const [i, j] = tileOf(key);
-    // measured from the middle of the pile
-    if (footprintInRange(person.tent, i, j, PILE_SIZE, PILE_SIZE)) found.push({ key, i, j, pile: object });
+    if (object.type !== type) continue;
+    const [i, j] = tileOf(key), [length, depth] = footprint(object);
+    if (wanted(object, i, j) && footprintInRange(person.tent, i, j, length, depth)) found.push({ key, i, j, length, depth, object });
   }
   return found;
 }
+const pileHasRoom = pile => pile.stalks < PILE_HOLDS;
 const larderHasRoom = larder => larder.potatoes < LARDER_HOLDS;
 
-// A lit tile next to any of these footprints ({ i, j } with a size), for walking to
-function besideAny(places, size) {
+// A lit tile next to any of these footprints ({ i, j, length, depth }), for walking to
+function besideAny(places) {
   return (i, j) => lightAt(i, j) >= LIGHT_TO_WORK_IN && places.some(place =>
-    i >= place.i - 1 && i <= place.i + size && j >= place.j - 1 && j <= place.j + size
-    && !(i >= place.i && i < place.i + size && j >= place.j && j < place.j + size));
+    i >= place.i - 1 && i <= place.i + place.length && j >= place.j - 1 && j <= place.j + place.depth
+    && !(i >= place.i && i < place.i + place.length && j >= place.j && j < place.j + place.depth));
 }
 
-// Which of these places the end of the path is beside
-const placeAtPathEnd = (person, places, size) => {
+// Walk to whichever of these places is nearest, to stand beside it. Returns the key of the one the path ends
+// beside, or null if none can be reached.
+function walkBeside(person, places) {
+  if (!places.length || !walkTo(person, besideAny(places))) return null;
   const [last] = person.path.slice(-1), i = Math.floor(last.i), j = Math.floor(last.j);
-  return places.find(place => besideAny([place], size)(i, j));
-};
+  return places.find(place => besideAny([place])(i, j)).key;
+}
 
 // Take what you carry somewhere: to the nearest woodpile with room when every fire near the tent is well
 // fed, otherwise to the hungriest fire that can be reached in the light. A fire that is out can be fed too,
 // from the light of another one: a network of fires holds itself up.
 function deliver(person) {
-  if (person.load === 'potatoes') {
-    const larders = pilesNear(person, larderHasRoom, 'larder');
-    if (!larders.length || !walkTo(person, besideAny(larders, LARDER_SIZE))) return false;
-    person.task = 'store'; person.pile = placeAtPathEnd(person, larders, LARDER_SIZE).key;
-    return true;
-  }
-  if (allFiresWellFed(person)) {
-    const piles = pilesNear(person, pile => pile.stalks < PILE_HOLDS);
-    if (piles.length && walkTo(person, besideAny(piles, PILE_SIZE))) {
-      person.task = 'store'; person.pile = placeAtPathEnd(person, piles, PILE_SIZE).key;
-      return true;
-    }
-  }
+  const store = person.load === 'potatoes' ? walkBeside(person, placesNear(person, 'larder', larderHasRoom))
+    : allFiresWellFed(person) ? walkBeside(person, placesNear(person, 'pile', pileHasRoom)) : null;
+  if (store !== null) { person.task = 'store'; person.store = store; return true; }
+  if (person.load === 'potatoes') return false;
   for (const fire of firesToFeed(person)) {
-    if (walkTo(person, besideAny([fire], 1), fire.i, fire.j)) { person.task = 'feed'; person.fire = fire.key; return true; }
+    if (walkTo(person, besideAny([{ i: fire.i, j: fire.j, length: 1, depth: 1 }]), fire.i, fire.j)) { person.task = 'feed'; person.fire = fire.key; return true; }
   }
   return false;
 }
@@ -147,7 +141,7 @@ function deliver(person) {
 // Go to the nearest ripe, lit bed near the tent that nobody else is already on the way to: for the fires
 // when one near the tent wants fuel, otherwise for a woodpile there with room
 function harvest(person, forFires) {
-  const needed = forFires ? firesToFeed(person).some(fire => fire.fuel < FIRE_WANTS_FUEL_BELOW) : pilesNear(person, pile => pile.stalks < PILE_HOLDS).length;
+  const needed = forFires ? firesToFeed(person).some(fire => fire.fuel < FIRE_WANTS_FUEL_BELOW) : placesNear(person, 'pile', pileHasRoom).length;
   if (!needed) return false;
   const taken = new Set(world.people.filter(other => other.task === 'harvest' || other.task === 'harvesting').map(other => other.patch));
   const ripe = new Map();
@@ -164,9 +158,9 @@ function harvest(person, forFires) {
 // Nothing ripe to harvest, but a fire near the tent has dropped below its reserve: fetch stalks from a woodpile
 function fetchFromPile(person) {
   if (allFiresWellFed(person)) return false;
-  const piles = pilesNear(person, pile => pile.stalks > 0);
-  if (!piles.length || !walkTo(person, besideAny(piles, PILE_SIZE))) return false;
-  person.task = 'fetch'; person.pile = placeAtPathEnd(person, piles, PILE_SIZE).key;
+  const store = walkBeside(person, placesNear(person, 'pile', pile => pile.stalks > 0));
+  if (store === null) return false;
+  person.task = 'fetch'; person.store = store;
   return true;
 }
 
@@ -175,7 +169,7 @@ const fieldsTaken = () => new Set(world.people.filter(other => other.field !== u
 
 // A ripe field near the tent, when a larder there has room: dig up the crop and bring it in
 function dig(person) {
-  if (!pilesNear(person, larderHasRoom, 'larder').length) return false;
+  if (!placesNear(person, 'larder', larderHasRoom).length) return false;
   return goToField(person, field => field.planted && field.growth === 1, 'dig');
 }
 
@@ -187,9 +181,9 @@ function plant(person) {
 
 function goToField(person, wanted, task) {
   const taken = fieldsTaken();
-  const fields = pilesNear(person, field => true, 'field').filter(({ key, i, j, pile }) => !taken.has(key) && wanted(pile, i, j));
-  if (!fields.length || !walkTo(person, besideAny(fields, FIELD_SIZE))) return false;
-  person.task = task; person.field = placeAtPathEnd(person, fields, FIELD_SIZE).key;
+  const field = walkBeside(person, placesNear(person, 'field', (object, i, j) => !taken.has(keyOf(i, j)) && wanted(object, i, j)));
+  if (field === null) return false;
+  person.task = task; person.field = field;
   return true;
 }
 
@@ -223,24 +217,25 @@ function finishWork(person) {
     world.tally.dug += person.carrying;
   }
   if (field?.type === 'field' && person.task === 'planting' && !field.planted) { field.planted = true; field.growth = 0; }
-  const pile = world.objects.get(person.pile);
-  if (pile?.type === 'larder' && person.task === 'storing') {
-    const moved = Math.min(person.carrying, LARDER_HOLDS - pile.potatoes);
-    pile.potatoes += moved;
+  // A woodpile or a larder, both drawn into the static layer, so redrawn when their stock changes
+  const store = world.objects.get(person.store);
+  if (store?.type === 'larder' && person.task === 'storing') {
+    const moved = Math.min(person.carrying, LARDER_HOLDS - store.potatoes);
+    store.potatoes += moved;
     person.carrying -= moved;
-    redrawObject(person.pile);
+    redrawObject(person.store);
   }
-  if (pile?.type === 'pile' && (person.task === 'storing' || person.task === 'fetching')) {
+  if (store?.type === 'pile' && (person.task === 'storing' || person.task === 'fetching')) {
     // What doesn't fit stays in the arms, for the next delivery
-    const moved = person.task === 'storing' ? Math.min(person.carrying, PILE_HOLDS - pile.stalks) : -Math.min(pile.stalks, FETCH_AT_ONCE);
-    pile.stalks += moved;
+    const moved = person.task === 'storing' ? Math.min(person.carrying, PILE_HOLDS - store.stalks) : -Math.min(store.stalks, FETCH_AT_ONCE);
+    store.stalks += moved;
     person.carrying -= moved;
     if (moved > 0) world.tally.stored += moved; else world.tally.fetched -= moved;
     if (person.carrying) person.load = 'stalks';
-    redrawObject(person.pile);  // the pile is drawn into the static layer
+    redrawObject(person.store);
   }
   if (!person.carrying) person.load = null;
-  person.task = null; person.patch = null; person.fire = null; person.pile = null; person.field = null;
+  person.task = null; person.patch = null; person.fire = null; person.store = null; person.field = null;
 }
 
 // Something to do, in this order: deliver what you carry; harvest stalks if a fire needs them; fetch from a
@@ -266,8 +261,8 @@ function arrive(person) {
   if (person.task === 'home') return false;  // inside the tent again
   if (person.task === 'harvest') { person.task = 'harvesting'; person.wait = HARVEST_MILLISECONDS; return true; }
   if (person.task === 'feed') { person.task = 'feeding'; person.wait = FEED_MILLISECONDS; return true; }
-  if (person.task === 'store') { person.task = 'storing'; person.wait = PILE_MILLISECONDS; return true; }
-  if (person.task === 'fetch') { person.task = 'fetching'; person.wait = PILE_MILLISECONDS; return true; }
+  if (person.task === 'store') { person.task = 'storing'; person.wait = STORE_MILLISECONDS; return true; }
+  if (person.task === 'fetch') { person.task = 'fetching'; person.wait = STORE_MILLISECONDS; return true; }
   if (person.task === 'dig') { person.task = 'digging'; person.wait = FIELD_MILLISECONDS; return true; }
   if (person.task === 'plant') { person.task = 'planting'; person.wait = FIELD_MILLISECONDS; return true; }
   person.task = null;
@@ -289,7 +284,7 @@ export function updatePeople(delta) {
     if (!door) continue;
     world.people.push({
       tent: key, i: door[0] + 0.5, j: door[1] + 0.5, fromI: door[0] + 0.5, fromJ: door[1] + 0.5,
-      path: [], task: null, wait: 800 + world.random() * 1500, carrying: 0, load: null, field: null,
+      path: [], task: null, wait: 800 + world.random() * 1500, carrying: 0, load: null, store: null, field: null,
       hair: pick(hairColors), skin: pick(skinColors), shirt: pick(shirtColors),
     });
   }
