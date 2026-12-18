@@ -242,7 +242,7 @@ async function balance(withField, minutes, seeds) {
   const load = name => import(`${pathToFileURL(path.join(SITE, 'cave', name)).href}?v=ASSET_VERSION`);
   const { world, MAP, generate, fires, stock, food, keyOf, roomFor, rebuildOccupancy, newField, FIELD_SIZE, fieldOnSoil } = await load('world.js');
   const { step, buildStartingBase, bedYield } = await load('simulation.js');
-  const { inWorkRange } = await load('range.js'), { FUEL_PER_STALK } = await load('people.js');
+  const { inWorkRange, footprintInRange } = await load('range.js'), { FUEL_PER_STALK } = await load('people.js');
   // How many lit, walkable tiles can be reached from (i, j): a field that lowers it by more than its own
   // tiles has closed a passage
   const { lightAt, fieldLight } = await load('light.js');
@@ -279,12 +279,15 @@ async function balance(withField, minutes, seeds) {
       const light = fieldLight(i, j);
       if (light <= bestLight) continue;
       const key = keyOf(i, j);
-      world.objects.set(key, newField()); rebuildOccupancy();
-      const closesPassage = reachable(startI, startJ) < before - FIELD_SIZE * FIELD_SIZE;
+      world.objects.set(key, { ...newField(), settlement: 1 }); rebuildOccupancy();
+      // A field also blocks the walk the range is made of: the woodpile and larder must stay within it
+      const closesPassage = reachable(startI, startJ) < before - FIELD_SIZE * FIELD_SIZE
+        || [...world.objects].some(([store, object]) => (object.type === 'pile' || object.type === 'larder')
+          && !footprintInRange(tentKey, Math.floor(store / MAP), store % MAP, 2, 2));
       world.objects.delete(key); rebuildOccupancy();
       if (!closesPassage) { bestLight = light; best = target; }
     }
-    if (best) { world.objects.set(keyOf(best.i, best.j), newField()); rebuildOccupancy(); }
+    if (best) { world.objects.set(keyOf(best.i, best.j), { ...newField(), settlement: 1 }); rebuildOccupancy(); }
     return Boolean(best);
   };
   const burnsPerMinute = 60 / (240 * FUEL_PER_STALK);
@@ -299,7 +302,8 @@ async function balance(withField, minutes, seeds) {
     buildStartingBase(fireI, fireJ);
     const tentKey = [...world.objects].find(([, object]) => object.type === 'tent')?.[0];
     const fieldAdded = withField && tentKey !== undefined && addField(tentKey);
-    const startStock = stock(), startFood = food();
+    // The starting base is the only settlement, number 1
+    const startStock = stock(1), startFood = food(1);
     let abandonedAt = null;
     let lowest = 1, total = 0, beds = [], outAt = null;
     const everyFive = [];
@@ -320,12 +324,12 @@ async function balance(withField, minutes, seeds) {
       String(seed).padEnd(9), String(beds.length).padStart(4), yieldPerMinute.toFixed(1).padStart(11),
       '  ', lowest.toFixed(2).padStart(7), (total / steps).toFixed(2).padStart(5), fuel.toFixed(2).padStart(5),
       '  ', everyFive.join(' ').padEnd(31),
-      `${startStock} → ${stock()}`.padEnd(10),
+      `${startStock} → ${stock(1)}`.padEnd(10),
       String(tally.harvested).padStart(10), String(tally.burned).padStart(7), String(tally.wasted).padStart(7),
       String(tally.stored).padStart(7), String(tally.fetched).padStart(8), String(tally.carriedInside).padStart(7),
       outAt === null ? '' : `  out after ${outAt.toFixed(1)} min`,
     ].join(' '));
-    console.log(' '.repeat(10) + `food ${startFood} → ${food()}, dug ${tally.dug}, eaten ${tally.eaten}, by lurkers ${tally.lurkersAte}, buildings lost ${tally.destroyed}`
+    console.log(' '.repeat(10) + `food ${startFood} → ${food(1)}, dug ${tally.dug}, eaten ${tally.eaten}, by lurkers ${tally.lurkersAte}, buildings lost ${tally.destroyed}`
       + (withField && !fieldAdded ? ', no lit spot for a field' : '')
       + (abandonedAt === null ? '' : `, tent abandoned after ${abandonedAt.toFixed(1)} min`));
   }

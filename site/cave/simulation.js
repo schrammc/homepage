@@ -5,7 +5,7 @@
 // frame rate, so rules and their numbers behave the same on every machine and a game
 // can be paused, sped up or replayed. The renderer interpolates between steps.
 
-import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, LARDER_SIZE, LARDER_HOLDS, CROPS, hash, keyOf, tileOf, walkable, roomFor, rebuildOccupancy, redrawObject, newPile, newLarder, newTent } from './world.js?v=ASSET_VERSION';
+import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, LARDER_SIZE, LARDER_HOLDS, CROPS, hash, keyOf, tileOf, walkable, roomFor, rebuildOccupancy, redrawObject, newPile, newLarder, newTent, newSettlementId } from './world.js?v=ASSET_VERSION';
 import { lightAt, lit, litToBuild, fireStrength, fieldLight, GRASS_GROWS_ABOVE, GRASS_DIES_BELOW, LIGHT_TO_WORK_IN } from './light.js?v=ASSET_VERSION';
 import { footprintInRange } from './range.js?v=ASSET_VERSION';
 import { updatePeople, doorSpots } from './people.js?v=ASSET_VERSION';
@@ -111,12 +111,12 @@ export const EAT_EVERY = 60000;      // milliseconds between meals
 // coming and build a field, as trouble should build slowly
 export const STARVES_AFTER = 180000;
 
-// The key of the nearest larder within the tent's range that has a potato, or null
+// The key of the nearest larder of the tent's settlement within its range that has a potato, or null
 function larderFor(tentKey) {
-  const [ti, tj] = tileOf(tentKey);
+  const [ti, tj] = tileOf(tentKey), settlement = world.objects.get(tentKey).settlement;
   let best = null, bestDistance = Infinity;
   for (const [key, object] of world.objects) {
-    if (object.type !== 'larder' || object.potatoes === 0) continue;
+    if (object.type !== 'larder' || object.potatoes === 0 || object.settlement !== settlement) continue;
     const [i, j] = tileOf(key), ci = i + LARDER_SIZE / 2 - 0.5, cj = j + LARDER_SIZE / 2 - 0.5;
     const distance = Math.hypot(ci - ti, cj - tj);
     if (footprintInRange(tentKey, i, j, LARDER_SIZE, LARDER_SIZE) && distance < bestDistance) { best = key; bestDistance = distance; }
@@ -142,6 +142,7 @@ function feedTents() {
       tent.abandoned = true;
       world.tally.abandoned++;
       redrawObject(key);  // an abandoned tent is drawn faded
+      world.objectChanges++;  // and its walk no longer counts for the settlement's range
     }
   }
 }
@@ -152,6 +153,9 @@ function feedTents() {
 // (food for a quarter of an hour, time enough to build a field), everything else has to be paid for. Each goes where the most tiles around it stay open, so the base doesn't close a
 // passage, and about three tiles from the fire.
 export function buildStartingBase(fireI, fireJ) {
+  // A settlement of its own, the fire's if it has one already
+  const fire = world.objects.get(keyOf(fireI, fireJ));
+  const settlement = fire.settlement ??= newSettlementId();
   const openAround = target => {
     let open = 0;
     for (let i = target.i - 1; i <= target.i + target.length; i++) for (let j = target.j - 1; j <= target.j + target.depth; j++) {
@@ -211,17 +215,17 @@ export function buildStartingBase(fireI, fireJ) {
   const tent = place(TENT_LENGTH, TENT_DEPTH, target => lit(target) && doorReachesFire(target, null));
   if (!tent) return;
   const tentKey = keyOf(tent.i, tent.j);
-  world.objects.set(tentKey, newTent(Math.floor(hash(tent.i, tent.j, world.seed) * 4), world.time + 1500));
+  world.objects.set(tentKey, { ...newTent(Math.floor(hash(tent.i, tent.j, world.seed) * 4), world.time + 1500), settlement });
   rebuildOccupancy();
   const inRange = target => footprintInRange(tentKey, target.i, target.j, target.length, target.depth) && doorReachesFire(tent, target);
   const pile = place(PILE_SIZE, PILE_SIZE, inRange);
   if (pile) {
-    world.objects.set(keyOf(pile.i, pile.j), { ...newPile(), stalks: Math.floor(PILE_HOLDS / 2) });
+    world.objects.set(keyOf(pile.i, pile.j), { ...newPile(), stalks: Math.floor(PILE_HOLDS / 2), settlement });
     rebuildOccupancy();
   }
   const larder = place(LARDER_SIZE, LARDER_SIZE, inRange);
   if (larder) {
-    world.objects.set(keyOf(larder.i, larder.j), { ...newLarder(), potatoes: LARDER_HOLDS });
+    world.objects.set(keyOf(larder.i, larder.j), { ...newLarder(), potatoes: LARDER_HOLDS, settlement });
     rebuildOccupancy();
   }
 }

@@ -208,9 +208,22 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   least 0.2 (`BUILD_NEEDS_LIGHT`, as much as people need to work). A fire's light reaches that far about 6.4 tiles
   out, so new fires push the light outward instead of landing in the dark. A tent covers 3 × 2 tiles and needs more light at its centre (0.45,
   about 4.7 tiles from a fire). A woodpile covers 2 × 2; removing it loses what it holds.
+- **Settlements** (December 2026): every object belongs to one (`object.settlement`, a number), and settlements
+  stay apart, so the player runs several small bases rather than one sprawl. Each has its own stock (its woodpiles
+  and larders), one range shared by all its tents (`range.js`: the walks of its living tents together, stretched
+  by its own lit markers), and its tents eat only from its own larders; its people feed only its own fires and use
+  only its own piles, fields and larders. Building takes the settlement whose range covers the spot
+  (`settlementCovering`; where two reach, the one with a tent nearest), which pays and owns it; outside every
+  range nothing can be built ("Out of reach"), so a settlement grows by its range (markers), not by a chain of
+  fires. While a build tool is chosen, that settlement's range is outlined. A settlement whose tents are all
+  abandoned has no range. The HUD shows the stock of the settlement under the pointer, else the last one, and a
+  plaque top left names it ("Camp 1"). New settlements are founded (the starting base is settlement 1, numbered
+  by `newSettlementId`); they never grow together, even where their ranges touch. Abandoning a tent counts as an
+  object change, as it shrinks the range. On the stress colony each starting base is its own settlement; the step
+  time stayed the same (median 0.20 ms, 99th percentile 1.8 ms).
 - **Costs:** a fire costs 2 stalks, a tent 4, a field 2, a marker 3, a woodpile and a larder nothing (`COSTS`). They are taken at once from the
-  woodpiles, nearest to the build first; all piles together are the stock, shown in the HUD. Removing gives
-  nothing back. A new fire still starts full.
+  settlement's woodpiles, nearest to the build first; its piles together are its stock, shown in the HUD. Removing
+  gives nothing back. A new fire still starts full.
 - **Starting base:** one fire in open ground towards the middle and beside mushroom beds (up to three beds
   within 4 tiles weigh as much as the most open ground; without that, the cave of 168 × 168 put 6 of 10 first fires
   in the middle of a hall with no bed in reach), a tent in its light, a woodpile with 7 stalks
@@ -355,7 +368,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   simulation's random state (`seededRandom` can give and take its state), the grass (base64 of the typed
   arrays), each mushroom bed's green and stalks, the objects in their order, the people (a person's bed as its
   index), the lurkers, the tally and what has been seen (version 2; a version 1 save loads with nothing seen,
-  and what is lit is seen again at once); about 235 KB, nearly all of it grass. Derived things (occupancy, light, ranges, the static layer)
+  and what is lit is seen again at once), and each object's settlement (version 3; an older save puts everything
+  in settlement 1); about 235 KB, nearly all of it grass. Derived things (occupancy, light, ranges, the static layer)
   are worked out again. A save names its format (`dark-cave`) and version; a change that old saves can't be
   read into raises `SAVE_VERSION` and adds an upgrade step. A save that isn't one, is newer, or is for another
   cave size is refused before anything is touched. The lurkers work out their fields on a clock of cave time
@@ -392,6 +406,9 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   stalks a cave before), fires burn 74 stalks in 30 minutes instead of about 100, and the base with one bed
   (424242, 3.1 a minute), whose fire went out after 24.5 minutes, keeps it to the end. The rest end with a full
   woodpile, as before.
+  Soil (December 2026): the check's field now goes on soil, and never where it would cut the tent's walk so
+  that its woodpile or larder fell out of range (on one cave the brightest soil did, the tent never ate, and the
+  lurkers got the larder). With that, all ten bases hold 30 minutes with one field, everyone fed.
   With food (10 seeds, 30 minutes): left alone, every tent is abandoned after 19 minutes (15 potatoes, then
   three hungry minutes). With one field, tents whose fire lasts are fed (24–36 potatoes dug, 30 eaten); where the
   fire dies, the crop withers with it and the tent is abandoned after 23–27 minutes. The first check placed the

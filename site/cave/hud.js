@@ -297,12 +297,20 @@ export function hudAt(x, y, viewWidth, viewHeight) {
   return inside(panel, x, y) ? { panel: true } : null;
 }
 
-// Draws the HUD into the frame. `state`: { tool, stock, food, costs, hint, fast (twice the speed), hovered (what
-// hudAt gave, or null) }
+// Draws the HUD into the frame. `state`: { tool, stock, food (the shown settlement's), settlement (its number, or
+// null), costs, hint, fast (twice the speed), hovered (what hudAt gave, or null) }
 export function drawHud(frame, viewWidth, viewHeight, state) {
   out = frame; width = viewWidth; height = viewHeight;
   const { panel, buttons } = layout(width, height);
   const isHovered = box => state.hovered && state.hovered.x === box.x && state.hovered.y === box.y;
+
+  // Which settlement the stock below is for, top left: settlements keep their stocks apart
+  if (state.settlement !== null && state.settlement !== undefined) {
+    const label = `Camp ${state.settlement}`, w = (textWidth(label) + 10) * UI, h = 13 * UI;
+    block(6 * UI, 6 * UI, w, h, colors.panel, 0.85);
+    frameAround(6 * UI, 6 * UI, w, h, colors.edge);
+    text(label, 11 * UI, 10 * UI, colors.text);
+  }
 
   // The hint, above the panel, wrapped to the panel's width or the window's
   const lines = wrap(state.hint, Math.min(width, panel.w) / UI - 16);

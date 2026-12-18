@@ -10,7 +10,7 @@
 import { world, TENT_LENGTH, TENT_DEPTH, PILE_HOLDS, LARDER_HOLDS, COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newLarder, newMarker, newTent, stock, food, pay, fieldOnSoil } from './world.js?v=ASSET_VERSION';
 import { lit, litToBuild, fieldLight, GRASS_GROWS_ABOVE } from './light.js?v=ASSET_VERSION';
 import { STEP, step, buildStartingBase, STARVES_AFTER } from './simulation.js?v=ASSET_VERSION';
-import { MARKER_RANGE, tentsServedBy, tentsAMarkerWouldServe, rangeTiles, markerReach } from './range.js?v=ASSET_VERSION';
+import { MARKER_RANGE, tentsServedBy, tentsAMarkerWouldServe, rangeTiles, markerReach, settlementCovering, settlementRangeTiles } from './range.js?v=ASSET_VERSION';
 import { useStickCursor, drawHud, hudAt, TOOLS } from './hud.js?v=ASSET_VERSION';
 import { buildStatic, redrawAreas, repaintTiles } from './static.js?v=ASSET_VERSION';
 import { drawMenu, menuAt, menuButtons } from './title.js?v=ASSET_VERSION';
@@ -58,10 +58,14 @@ function targetOf(tile) {
   return { i: tool === 'tent' ? tile.i - 1 : tile.i, j: tile.j, length, depth };
 }
 
+// Which settlement a build here would belong to, and be paid by: the one whose range covers it, or null
+const ownerOf = target => settlementCovering(target);
+
 function canPlace(target) {
   if (tool === 'inspect') return false;
   if (tool === 'remove') return target.anchor !== undefined;
-  if (!roomFor(target) || !litToBuild(target) || stock() < COSTS[tool]) return false;
+  const owner = ownerOf(target);
+  if (owner === null || !roomFor(target) || !litToBuild(target) || stock(owner) < COSTS[tool]) return false;
   if (tool === 'field' && !fieldOnSoil(target.i, target.j)) return false;
   return tool === 'tent' ? lit(target) : true;
 }
@@ -71,7 +75,9 @@ const costOf = name => `${NAMES[name]} costs ${COSTS[name] || 'nothing'}${COSTS[
 
 // Why a build can't go here, for the hint
 function whyNot(target) {
-  if (stock() < COSTS[tool]) return `Not enough stalks. ${costOf(tool)}, and the woodpiles hold ${stock()}.`;
+  const owner = ownerOf(target);
+  if (owner === null) return 'Out of reach. You can only build within the range of a settlement, where its people walk to work.';
+  if (stock(owner) < COSTS[tool]) return `Not enough stalks. ${costOf(tool)}, and this settlement's woodpiles hold ${stock(owner)}.`;
   const room = target.length * target.depth === 1 ? 'a tile' : `${target.length} × ${target.depth} tiles`;
   if (!roomFor(target)) return `Not enough room here. This needs ${room} of open floor.`;
   if (tool === 'field' && !fieldOnSoil(target.i, target.j)) return 'Fields need soil: all four tiles on the dark, crumbly earth.';
@@ -95,8 +101,10 @@ function useTool(tile) {
   const middleI = target.i + target.length / 2, middleJ = target.j + target.depth / 2;
   if (tool === 'remove') { world.objects.delete(target.anchor); playRemove(middleI, middleJ); }
   else {
-    if (COSTS[tool]) pay(COSTS[tool], target.i + (target.length - 1) / 2, target.j + (target.depth - 1) / 2);
-    world.objects.set(keyOf(target.i, target.j), BUILD[tool]());
+    const owner = ownerOf(target);
+    if (COSTS[tool]) pay(COSTS[tool], target.i + (target.length - 1) / 2, target.j + (target.depth - 1) / 2, owner);
+    world.objects.set(keyOf(target.i, target.j), { ...BUILD[tool](), settlement: owner });
+    shownSettlement = owner;
     playBuild(tool, middleI, middleJ);
     hint = BUILT[tool] ?? 'You can only build in the light.';
   }
@@ -112,6 +120,12 @@ function overlay() {
     const target = targetOf(hover);
     // What is about to be built is shaded in; removing only outlines what would go
     const shown = { footprint: { ...target, valid: canPlace(target), shaded: tool !== 'remove' } };
+    // Building is bound to a settlement's range: outline the range of the one that would build here, or of the
+    // one shown in the HUD
+    if (BUILD[tool]) {
+      const settlement = ownerOf(target) ?? settlementShown();
+      if (settlement !== null) shown.range = settlementRangeTiles(settlement);
+    }
     // A marker about to be placed shows what it would add, and which tents it would add it for
     if (tool === 'marker') {
       shown.markerRange = markerReach(target.i, target.j);
@@ -172,7 +186,7 @@ const seedInAddress = Number.parseInt(new URLSearchParams(location.search).get('
 
 // The seed goes into the address, so a cave worth keeping can be reloaded or shared
 function newCave(caveSeed) {
-  tool = 'inspect'; hint = START_HINT; hover = null; hudHover = null;
+  tool = 'inspect'; hint = START_HINT; hover = null; hudHover = null; shownSettlement = null;
   const [i, j] = generate(caveSeed);
   buildStartingBase(i, j);
   buildStatic();
@@ -264,8 +278,26 @@ function hudUnder(event) {
 
 // While inspecting, the hint line tells about the hovered object
 let inspected = null;
-const drawGame = (pixels, width, height) =>
-  drawHud(pixels, width, height, { tool, stock: stock(), food: food(), costs: COSTS, hint: inspected ?? hint, fast, hovered: dragging ? null : hudHover });
+
+// The settlement the HUD shows the stock of: the one under the pointer (what stands there, else whose range covers
+// it), else the last one shown
+let shownSettlement = null;
+function settlementShown() {
+  if (hover) {
+    const anchor = world.occupied?.get(keyOf(hover.i, hover.j));
+    const under = anchor !== undefined ? world.objects.get(anchor).settlement : settlementCovering({ i: hover.i, j: hover.j, length: 1, depth: 1 });
+    if (under !== undefined && under !== null) shownSettlement = under;
+  }
+  if (shownSettlement === null || ![...world.objects.values()].some(object => object.settlement === shownSettlement)) {
+    shownSettlement = [...world.objects.values()].find(object => object.type === 'tent')?.settlement ?? null;
+  }
+  return shownSettlement;
+}
+
+const drawGame = (pixels, width, height) => {
+  const settlement = settlementShown();
+  drawHud(pixels, width, height, { tool, stock: stock(settlement), food: food(settlement), settlement, costs: COSTS, hint: inspected ?? hint, fast, hovered: dragging ? null : hudHover });
+};
 
 const drawMenuScreen = (pixels, width, height) =>
   drawMenu(pixels, width, height, { ...menuState(), hovered: menuHover, now: performance.now(), still: stillTitle });

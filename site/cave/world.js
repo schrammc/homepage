@@ -99,23 +99,35 @@ export const tileOf = key => [Math.floor(key / MAP), key % MAP];
 // What building costs, in stalks taken from the woodpiles. Removing gives nothing back.
 export const COSTS = { fire: 2, tent: 4, pile: 0, field: 2, larder: 0, marker: 3 };
 
-// All stalks in all woodpiles: what there is to build with
-export const stock = () => {
+// ---------- Settlements ----------
+//
+// Every object belongs to a settlement (`object.settlement`, a number). Settlements stay apart: each has its own
+// stock (its woodpiles and larders), its people work within its own range (range.js), and its tents eat from its
+// own larders. A new settlement is founded, never grown into: building takes the settlement whose range covers
+// the spot (see settlementCovering in range.js).
+export const newSettlementId = () => {
+  let highest = 0;
+  for (const object of world.objects.values()) highest = Math.max(highest, object.settlement ?? 0);
+  return highest + 1;
+};
+
+// The stalks in a settlement's woodpiles: what it has to build with
+export const stock = settlement => {
   let stalks = 0;
-  for (const object of world.objects.values()) if (object.type === 'pile') stalks += object.stalks;
+  for (const object of world.objects.values()) if (object.type === 'pile' && object.settlement === settlement) stalks += object.stalks;
   return stalks;
 };
 
-// All potatoes in all larders
-export const food = () => {
+// The potatoes in a settlement's larders
+export const food = settlement => {
   let potatoes = 0;
-  for (const object of world.objects.values()) if (object.type === 'larder') potatoes += object.potatoes;
+  for (const object of world.objects.values()) if (object.type === 'larder' && object.settlement === settlement) potatoes += object.potatoes;
   return potatoes;
 };
 
-// Take stalks for building at (i, j), from the nearest woodpile first
-export function pay(stalks, i, j) {
-  const piles = [...world.objects].filter(([, object]) => object.type === 'pile' && object.stalks > 0)
+// Take stalks for building at (i, j) from a settlement's woodpiles, the nearest first
+export function pay(stalks, i, j, settlement) {
+  const piles = [...world.objects].filter(([, object]) => object.type === 'pile' && object.settlement === settlement && object.stalks > 0)
     .map(([key, pile]) => { const [pi, pj] = tileOf(key); return { key, pile, distance: Math.hypot(pi - i, pj - j) }; })
     .sort((a, b) => a.distance - b.distance);
   for (const { key, pile } of piles) {
@@ -155,7 +167,7 @@ export function rebuildOccupancy() {
 export function fires() {
   const list = [];
   for (const [key, object] of world.objects) {
-    if (object.type === 'fire') { const [i, j] = tileOf(key); list.push({ key, i, j, phase: object.phase, fuel: object.fuel }); }
+    if (object.type === 'fire') { const [i, j] = tileOf(key); list.push({ key, i, j, phase: object.phase, fuel: object.fuel, settlement: object.settlement }); }
   }
   return list;
 }

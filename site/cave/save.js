@@ -17,13 +17,15 @@
 import { world, MAP, seededRandom, generate, rebuildOccupancy } from './world.js?v=ASSET_VERSION';
 
 export const SAVE_FORMAT = 'dark-cave';
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 // upgrades[n] turns a save of version n into one of version n + 1
 const upgrades = {
   // Version 2 remembers what the player has seen (explored.js). A save from before has none: what is lit now is
   // seen again as soon as the game is drawn, what was seen before and is dark now is unknown again.
   1: data => ({ ...data, version: 2, seen: null }),
+  // Version 3 has settlements: every object names its own. Before, there was only one.
+  2: data => ({ ...data, version: 3, objects: data.objects.map(([key, object]) => [key, { ...object, settlement: object.settlement ?? 1 }]) }),
 };
 
 // Typed arrays go in as base64 of their bytes: exact, and far shorter than a list of numbers

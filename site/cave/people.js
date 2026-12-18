@@ -88,22 +88,26 @@ const nearTent = (person, i, j) => inWorkRange(person.tent, i, j);
 // Whole stalks that still fit into a fire
 const roomInFire = fire => Math.floor((1 - fire.fuel) / FUEL_PER_STALK + 1e-9);
 
-// The fires this person looks after that have room for a stalk, hungriest first
+const settlementOfPerson = person => world.objects.get(person.tent)?.settlement;
+
+// The fires of this person's settlement within its range that have room for a stalk, hungriest first
 function firesToFeed(person) {
-  return fires().filter(fire => roomInFire(fire) > 0 && nearTent(person, fire.i, fire.j)).sort((a, b) => a.fuel - b.fuel);
+  const settlement = settlementOfPerson(person);
+  return fires().filter(fire => fire.settlement === settlement && roomInFire(fire) > 0 && nearTent(person, fire.i, fire.j)).sort((a, b) => a.fuel - b.fuel);
 }
 
-// Whether every fire near the tent burns at full reach with fuel to spare: then stalks go to a woodpile
+// Whether every fire of the settlement in range burns at full reach with fuel to spare: then stalks go to a woodpile
 function allFiresWellFed(person) {
-  return fires().every(fire => !nearTent(person, fire.i, fire.j) || fire.fuel >= WELL_FED);
+  const settlement = settlementOfPerson(person);
+  return fires().every(fire => fire.settlement !== settlement || !nearTent(person, fire.i, fire.j) || fire.fuel >= WELL_FED);
 }
 
-// The objects of a type (woodpiles, larders, fields) that the tent's range reaches, any tile of them, and for
-// which wanted(object, i, j) holds: { key, i, j, length, depth, object }
+// The objects of a type (woodpiles, larders, fields) of the person's settlement that its range reaches, any tile
+// of them, and for which wanted(object, i, j) holds: { key, i, j, length, depth, object }
 function placesNear(person, type, wanted = () => true) {
-  const found = [];
+  const found = [], settlement = settlementOfPerson(person);
   for (const [key, object] of world.objects) {
-    if (object.type !== type) continue;
+    if (object.type !== type || object.settlement !== settlement) continue;
     const [i, j] = tileOf(key), [length, depth] = footprint(object);
     if (wanted(object, i, j) && footprintInRange(person.tent, i, j, length, depth)) found.push({ key, i, j, length, depth, object });
   }

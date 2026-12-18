@@ -26,7 +26,8 @@ export function buildColony({ world, MAP, keyOf, roomFor, newFire, newField, reb
       const light = fieldLight(i, j);
       if (light > bestLight) { bestLight = light; best = target; }
     }
-    if (best) { world.objects.set(keyOf(best.i, best.j), newField()); rebuildOccupancy(); }
+    // The tent's settlement's: each starting base is a settlement of its own
+    if (best) { world.objects.set(keyOf(best.i, best.j), { ...newField(), settlement: world.objects.get(tentKey).settlement }); rebuildOccupancy(); }
   }
   const counts = {};
   for (const object of world.objects.values()) counts[object.type] = (counts[object.type] ?? 0) + 1;
