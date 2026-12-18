@@ -8,6 +8,10 @@
 //                                                       fast-forward the starting base, left alone
 //                                                       (or with one field added), and report where
 //                                                       the stalks and the potatoes went
+//   node site/cave/tools/check.js stress [size]         a large cave (168 x 168 by default) with a colony of
+//                                                       27 tents, about 80 people and 40 stand-ins for
+//                                                       hostiles: simulation step times in Node, then
+//                                                       frame times and static rebuilds in the browser
 //
 // This folder is excluded from the deploy (see .github/workflows/deploy.yml).
 //
@@ -22,24 +26,35 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const os = require('os');
+const { pathToFileURL } = require('url');
 
 const SITE = path.join(__dirname, '..', '..');
 const SEED = 424242;
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.png': 'image/png' };
 
-function serve() {
+// The cave's size is a constant in world.js. The stress check wants a larger one without a test hook in the
+// game, so it rewrites that one line on the way out: in the files it serves, or in copies it imports in Node.
+const MAP_LINE = /export const MAP = \d+;/;
+function withMapSize(source, mapSize) {
+  if (!MAP_LINE.test(source)) throw new Error('world.js no longer declares MAP as the check expects');
+  return source.replace(MAP_LINE, `export const MAP = ${mapSize};`);
+}
+
+function serve({ mapSize } = {}) {
   const server = http.createServer((request, response) => {
     let file = path.join(SITE, decodeURIComponent(new URL(request.url, 'http://localhost').pathname));
     if (!file.startsWith(SITE)) { response.writeHead(403).end(); return; }
     if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
     if (!fs.existsSync(file)) { response.writeHead(404).end(); return; }
     response.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream' });
+    if (mapSize && file === path.join(SITE, 'cave', 'world.js')) { response.end(withMapSize(fs.readFileSync(file, 'utf8'), mapSize)); return; }
     fs.createReadStream(file).pipe(response);
   });
   return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server)));
 }
 
-async function openCave(browser, base, { fakeClock }) {
+async function openCave(browser, base, { fakeClock, seed = SEED }) {
   const page = await browser.newPage({ viewport: { width: 1400, height: 850 } });
   const errors = [];
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
@@ -65,7 +80,7 @@ async function openCave(browser, base, { fakeClock }) {
     window.pretendHidden = false;
     Object.defineProperty(Document.prototype, 'hidden', { get: () => window.pretendHidden });
   });
-  await page.goto(`${base}/cave/?seed=${SEED}`);
+  await page.goto(`${base}/cave/?seed=${seed}`);
   const box = await page.locator('canvas.cave').boundingBox();
   return { page, errors, box };
 }
@@ -216,10 +231,9 @@ async function measurePerformance() {
 // Every cave starts with its base (fire, tent, half-full woodpile) and nobody builds anything.
 const BALANCE_SEEDS = [424242, 99, 7, 1, 2, 3, 4, 5, 6, 8];
 async function balance(withField, minutes, seeds) {
-  const { pathToFileURL } = require('url');
   // With the same ?v suffix as the modules use among themselves, so each is loaded once
   const load = name => import(`${pathToFileURL(path.join(SITE, 'cave', name)).href}?v=ASSET_VERSION`);
-  const { world, generate, fires, stock, food, keyOf, roomFor, rebuildOccupancy, newField, FIELD_SIZE } = await load('world.js');
+  const { world, MAP, generate, fires, stock, food, keyOf, roomFor, rebuildOccupancy, newField, FIELD_SIZE } = await load('world.js');
   const { step, buildStartingBase, bedYield, inWorkRange, fieldLight, FUEL_PER_STALK } = await load('simulation.js');
   // How many lit, walkable tiles can be reached from (i, j): a field that lowers it by more than its own
   // tiles has closed a passage
@@ -231,7 +245,7 @@ async function balance(withField, minutes, seeds) {
       for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const ni = i + a, nj = j + b, key = keyOf(ni, nj);
         if (seen.has(key)) continue;
-        if (ni < 0 || nj < 0 || ni > 55 || nj > 55) continue;
+        if (ni < 0 || nj < 0 || ni >= MAP || nj >= MAP) continue;
         if (!(world.tiles[ni][nj] === 0 && !world.spires.has(key) && !world.occupied.has(key) && lightAt(ni, nj) >= 0.2)) continue;
         seen.add(key); stack.push([ni, nj]);
       }
@@ -243,7 +257,7 @@ async function balance(withField, minutes, seeds) {
   const addField = tentKey => {
     // Counted from a tile beside the tent, where its people come out (not from the fire, which isn't walkable
     // and would join both sides of a passage it stands in)
-    const [ti, tj] = [Math.floor(tentKey / 56), tentKey % 56];
+    const [ti, tj] = [Math.floor(tentKey / MAP), tentKey % MAP];
     let startI, startJ;
     for (let i = ti - 1; i <= ti + 3 && startI === undefined; i++) for (let j = tj - 1; j <= tj + 2; j++) {
       const key = keyOf(i, j);
@@ -251,7 +265,7 @@ async function balance(withField, minutes, seeds) {
     }
     const before = reachable(startI, startJ);
     let best = null, bestLight = 0.35;
-    for (let i = 1; i < 55; i++) for (let j = 1; j < 55; j++) {
+    for (let i = 1; i < MAP - 1; i++) for (let j = 1; j < MAP - 1; j++) {
       const target = { i, j, length: FIELD_SIZE, depth: FIELD_SIZE };
       if (!roomFor(target) || !inWorkRange(tentKey, i + 0.5, j + 0.5)) continue;
       const light = fieldLight(i, j);
@@ -309,12 +323,137 @@ async function balance(withField, minutes, seeds) {
   console.log(`\n${seeds.length} caves in ${((Date.now() - started) / 1000).toFixed(1)} s`);
 }
 
+// ---------- Stress: a large cave and a grown colony ----------
+
+const STRESS_SEED = 424242, STRESS_TENTS = 27, HOSTILES = 40;
+// A grown colony keeps its fires going. Topped up only once low, so each still shrinks below half and its light
+// changes step by step, as fires do in play.
+function keepFiresBurning(world) {
+  for (const object of world.objects.values()) if (object.type === 'fire' && object.fuel < 0.25) { object.fuel = 1; world.changes++; }
+}
+const percentile = (sorted, share) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))];
+const timings = times => {
+  const sorted = [...times].sort((a, b) => a - b);
+  return `median ${percentile(sorted, 0.5).toFixed(2)} ms, 95th ${percentile(sorted, 0.95).toFixed(2)}, 99th ${percentile(sorted, 0.99).toFixed(2)}, max ${sorted[sorted.length - 1].toFixed(2)}`;
+};
+
+// The simulation in Node, on copies of the modules with the cave's size rewritten
+async function stressSimulation(mapSize, minutes) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cave-stress-'));
+  for (const name of fs.readdirSync(path.join(SITE, 'cave')).filter(name => name.endsWith('.js'))) {
+    const source = fs.readFileSync(path.join(SITE, 'cave', name), 'utf8');
+    fs.writeFileSync(path.join(directory, name), name === 'world.js' ? withMapSize(source, mapSize) : source);
+  }
+  const load = name => import(`${pathToFileURL(path.join(directory, name)).href}?v=ASSET_VERSION`);
+  const worldModule = await load('world.js'), simulation = await load('simulation.js'), { findPath } = await load('paths.js');
+  const { lightAt } = await load('light.js');
+  const { buildColony } = await import(pathToFileURL(path.join(__dirname, 'colony.js')).href);
+  const { world, MAP, generate, walkable } = worldModule;
+
+  const [fireI, fireJ] = generate(STRESS_SEED);
+  const counts = buildColony({ ...worldModule, ...simulation }, STRESS_TENTS);
+  const floor = [];
+  for (let i = 0; i < MAP; i++) for (let j = 0; j < MAP; j++) if (walkable(i, j)) floor.push([i, j]);
+  console.log(`Cave ${MAP} x ${MAP}, ${floor.length} open tiles; colony: ${Object.entries(counts).map(([type, count]) => `${count} ${type}s`).join(', ')}`);
+
+  // Stand-ins for hostiles, which don't exist yet: each looks for a way every 3 s, half of them toward a random
+  // open tile (A*, as a creature heading somewhere), half to the nearest lit tile (searching in all directions,
+  // as a creature drawn to the light, which is the expensive kind). Nothing moves; this is only their searching.
+  const random = (() => { let state = 1234567; return () => ((state = (state * 1103515245 + 12345) >>> 0) / 4294967296); })();
+  const hostiles = Array.from({ length: HOSTILES }, (_, k) => ({ at: floor[Math.floor(random() * floor.length)], next: k * 75, toward: k % 2 === 0 }));
+  const lit = (i, j) => lightAt(i, j) >= 0.2;
+
+  const stepTimes = [], hostileTimes = [];
+  let people = 0, mostPeople = 0;
+  const steps = minutes * 600;
+  for (let k = 0; k < steps; k++) {
+    keepFiresBurning(world);
+    let started = performance.now();
+    simulation.step();
+    stepTimes.push(performance.now() - started);
+    started = performance.now();
+    for (const hostile of hostiles) {
+      if (world.time < hostile.next) continue;
+      hostile.next = world.time + 3000;
+      const [i, j] = hostile.at;
+      if (hostile.toward) {
+        const [ti, tj] = floor[Math.floor(random() * floor.length)];
+        findPath(i, j, (a, b) => a === ti && b === tj, ti, tj);
+      } else findPath(i, j, lit);
+    }
+    hostileTimes.push(performance.now() - started);
+    people = world.people.length; mostPeople = Math.max(mostPeople, people);
+  }
+  console.log(`${minutes} minutes of game time: ${mostPeople} people at most, ${people} at the end, ${world.tally.abandoned} tents abandoned`);
+  console.log(`  simulation step   ${timings(stepTimes)}   (a step every 100 ms)`);
+  console.log(`  hostile searches  ${timings(hostileTimes)}   per step, ${HOSTILES} hostiles`);
+  fs.rmSync(directory, { recursive: true });
+  return { fireI, fireJ };
+}
+
+// Frames in the browser: the same colony, fast-forwarded a minute, then measured as the performance check does.
+// Also how long the static layer takes to build, and how often the simulation asks for it.
+async function stressFrames(mapSize) {
+  const server = await serve({ mapSize });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch();
+  const { page, errors } = await openCave(browser, base, { fakeClock: false, seed: STRESS_SEED });
+  await page.evaluate(() => {
+    window.renderTimes = [];
+    const request = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = callback => request(time => { window.frameStart = performance.now(); callback(time); });
+    const put = CanvasRenderingContext2D.prototype.putImageData;
+    CanvasRenderingContext2D.prototype.putImageData = function (...args) {
+      window.renderTimes.push(performance.now() - window.frameStart);
+      return put.apply(this, args);
+    };
+  });
+  const report = await page.evaluate(async ([tents, keepFires]) => {
+    const worldModule = await import('/cave/world.js?v=ASSET_VERSION');
+    const simulation = await import('/cave/simulation.js?v=ASSET_VERSION');
+    const render = await import('/cave/render.js?v=ASSET_VERSION');
+    const { buildColony } = await import('/cave/tools/colony.js');
+    const { world } = worldModule;
+    world.people = [];
+    buildColony({ ...worldModule, ...simulation }, tents);
+    const keepFiresBurning = new Function('world', `(${keepFires})(world)`);
+    window.keepFiresBurning = () => keepFiresBurning(world);
+    setInterval(window.keepFiresBurning, 100);
+    // Every static rebuild the simulation asks for during its third minute, once the colony is busy
+    let rebuilds = 0;
+    for (let k = 0; k < 1800; k++) {
+      keepFiresBurning(world);
+      simulation.step();
+      if (world.staticChanged) { if (k >= 1200) rebuilds++; world.staticChanged = false; }
+    }
+    const started = performance.now();
+    render.buildStatic();
+    return { rebuilds, build: performance.now() - started, people: world.people.length };
+  }, [STRESS_TENTS, keepFiresBurning.toString()]);
+  console.log(`Browser: ${report.people} people after three minutes; the static layer takes ${report.build.toFixed(1)} ms to build, asked for ${report.rebuilds} times in the third minute`);
+  // Centred on the colony, where the fires and people are
+  await page.mouse.move(0, 0);
+  await page.evaluate(() => { window.renderTimes = []; });
+  await page.waitForTimeout(3000);
+  const times = await page.evaluate(() => window.renderTimes);
+  console.log(`  frames            ${timings(times)}   (${(times.length / 3).toFixed(0)} frames/s, step and static rebuilds included)`);
+  await browser.close();
+  server.close();
+  if (errors.length) { console.error('Errors on the page:\n' + errors.join('\n')); process.exitCode = 1; }
+}
+
+async function stress(mapSize) {
+  await stressSimulation(mapSize, 10);
+  await stressFrames(mapSize);
+}
+
 const [command, ...rest] = process.argv.slice(2);
 if (command === 'snapshots' && rest[0]) snapshots(rest[0]);
 else if (command === 'compare' && rest.length === 2) compare(rest[0], rest[1]);
 else if (command === 'performance') measurePerformance();
+else if (command === 'stress') stress(Number(rest[0]) || 168);
 else if (command === 'balance') {
   const withField = rest[0] === 'field', numbers = rest.slice(withField ? 1 : 0).map(Number);
   balance(withField, numbers[0] || 30, numbers.length > 1 ? numbers.slice(1) : BALANCE_SEEDS);
 }
-else { console.error('Usage: node site/cave/tools/check.js snapshots <dir> | compare <dirA> <dirB> | performance | balance [field] [minutes] [seed ...]'); process.exitCode = 2; }
+else { console.error('Usage: node site/cave/tools/check.js snapshots <dir> | compare <dirA> <dirB> | performance | balance [field] [minutes] [seed ...] | stress [size]'); process.exitCode = 2; }
