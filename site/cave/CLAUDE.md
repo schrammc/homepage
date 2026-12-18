@@ -137,6 +137,16 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   put its woodpile and larder on its only patch). Drawn like the shore: soil blended between tile centres plus
   noise fixed to the world, dithered into the floor, in two shades with crumbs and clods; in the dark it shows as a
   darker blob.
+- **Magma vents** (`world.vents`, `generateVents` in `world.js`, December 2026): one to three cracks in the floor
+  where the cave runs hot, at least 20 tiles from the start and 30 apart, in open floor (a 5 × 5 of floor, no soil,
+  stalagmite or mushroom bed within a tile). They follow from the seed (their own random numbers, so adding them
+  changed nothing else), and saves don't store them. A vent glows for ever, a light of 0.8 of a fire's radius
+  without flicker or fuel (`VENT_LIGHT`, in `lightSources`), so the lurkers keep out of it and grass and mushrooms
+  near it grow; nothing can be built on the vent itself, nor walked over. Its glow doesn't reveal the fog: the
+  player finds a vent by lighting it with a fire or a party's lantern (`litByThePlayer` in `light.js`, used by
+  `explored.js`). Drawn as a crack 19 × 9 pixels with a dark rim in the static layer (`ventPixels`), and per frame
+  molten pixels that seethe, a wide red glow, embers and smoke (`drawVent` in `render.js`). For now only to look at
+  and to find; the smithy, which can only stand at a vent, comes later.
 - **Ponds** (`drawShore` in `static.js`): water is a tile rule, but the tiles at a pond are drawn pixel by pixel
   from how wet each point looks: the tiles' water blended smoothly between their centres (rounding the corners)
   plus a little noise fixed to the world, so the shore is round and wanders instead of a staircase of diamonds.
@@ -154,7 +164,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - **Simulation:** fixed steps of 100 ms (ten a second), independent of the display's frame rate; grass every
   tenth step. Its random numbers are seeded from the cave. People are drawn interpolated between their last
   two positions, so they walk smoothly at 30 fps.
-- **Light:** every fire lights the area around it (and every exploration party's lantern, a smaller light) with an inverse-fourth falloff over about 4.5 tiles, with a
+- **Light:** every fire lights the area around it (and every exploration party's lantern, a smaller light, and every magma vent) with an inverse-fourth falloff over about 4.5 tiles, with a
   slight flicker. One field in world coordinates: the rules read a steady value per tile (`lightAt`, recomputed
   when the light changes, `world.lightChanges`), the renderer a grid of four samples per tile with flicker, recomputed each frame for
   the part of the cave on screen (`visibleSamples`) and interpolated per pixel. Render cost per pixel doesn't depend on the number of fires (about 7 ms a frame with

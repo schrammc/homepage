@@ -81,6 +81,8 @@ function dot(x, y, color) {
 const background = rgb('#0c0b10');
 const stoneTop = rgb('#5b5662'), stoneLeft = rgb('#3d3943'), stoneRight = rgb('#4a4651');
 const floorColor = rgb('#4d4741'), floorAlt = rgb('#454039'), pebble = rgb('#6a645c');
+// A magma vent's crust: a dark rim, lighter where it is raised, around a crack whose molten glow is drawn each frame
+const ventRim = rgb('#2b211d'), ventRimLight = rgb('#55463e'), ventCrack = rgb('#3a1208');
 // The barren ground, everywhere but on soil: grit and sand, and now and then a stone
 const grit = rgb('#5a534b'), sand = rgb('#7a6c56'), stoneLit = rgb('#7c766d'), stoneBody = rgb('#5f5951'), stoneShade = rgb('#2c2824');
 const waterDeep = rgb('#142a37'), waterShallow = rgb('#2a4a57'), waterGlint = rgb('#365a69');
@@ -238,7 +240,31 @@ function drawFloor(i, j) {
   if (nearWater(i, j)) drawShore(i, j, floor);
   else if (nearSoil(i, j)) drawSoil(i, j, floor);
   else polygon([iso(i, j), iso(i + 1, j), iso(i + 1, j + 1), iso(i, j + 1)], floor);
-  if (world.tiles[i][j] !== WATER && !isSoil(i, j)) drawBarren(i, j);
+  if (world.vents.has(keyOf(i, j))) drawVent(i, j);
+  else if (world.tiles[i][j] !== WATER && !isSoil(i, j)) drawBarren(i, j);
+}
+
+// A vent: an irregular crack about 19 x 9 pixels in the middle of its tile, its shape from noise fixed to the tile.
+// `ventPixels` gives its pixels, each { dx, dy, inner } from the tile's middle on screen; the inner ones are the
+// crack itself, which render.js fills with molten rock each frame.
+const ventShapes = new Map();
+export function ventPixels(i, j) {
+  const cacheKey = `${world.seed} ${keyOf(i, j)}`;
+  let pixels = ventShapes.get(cacheKey);
+  if (pixels) return pixels;
+  pixels = [];
+  for (let dy = -4; dy <= 4; dy++) for (let dx = -9; dx <= 9; dx++) {
+    const reach = (dx / 9.2) ** 2 + (dy / 4.2) ** 2, noise = hash(i * 31 + dx, j * 17 + dy, 77);
+    // A crack that runs along the length, ragged, inside a crust
+    if (reach < 0.45 + noise * 0.3 && Math.abs(dy) <= 2 + noise * 1.5) pixels.push({ dx, dy, inner: true });
+    else if (reach < 0.9 + noise * 0.3) pixels.push({ dx, dy, inner: false });
+  }
+  ventShapes.set(cacheKey, pixels);
+  return pixels;
+}
+function drawVent(i, j) {
+  const [x, y] = iso(i + 0.5, j + 0.5);
+  for (const { dx, dy, inner } of ventPixels(i, j)) dot(x + dx, y + dy, inner ? ventCrack : dy < 0 ? ventRimLight : ventRim);
 }
 
 // Grit, sand and pebbles over the barren ground, so it looks it beside the dark soil, where things grow. Sand

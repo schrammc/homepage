@@ -29,6 +29,8 @@ export const fireStrength = fuel => fuel <= 0 ? 0 : Math.min(1, 0.2 + 1.6 * fuel
 // the lurkers about four tiles off, and grows nothing much.
 export const PARTY_LIGHT = 0.6;
 export const partyStrength = party => PARTY_LIGHT * fireStrength(party.light);
+// A magma vent glows steadily, a little less far than a fire, and never goes out
+export const VENT_LIGHT = 0.8;
 
 // How much a fire lights a point at squared distance `distance2`, in units of its radius squared
 const contribution = distance2 => distance2 < CUTOFF ? 1 / (1 + distance2 * distance2) : 0;
@@ -101,7 +103,22 @@ function lightSources() {
     const radius = LIGHT_RADIUS_TILES * partyStrength(party);
     if (radius > 0) sources.push({ i: Math.floor(party.i), j: Math.floor(party.j), radius, phase: party.phase, centreI: party.i - FLAME_LIFT, centreJ: party.j - FLAME_LIFT });
   }
+  for (const key of world.vents ?? []) {
+    const i = Math.floor(key / MAP), j = key % MAP;
+    sources.push({ i, j, radius: LIGHT_RADIUS_TILES * VENT_LIGHT, phase: (i * 7 + j * 13) % 100, centreI: i + 0.5, centreJ: j + 0.5, vent: true });
+  }
   return sources;
+}
+
+// A test for whether tile (i, j) is lit 0.2 or more by the player's own light, not a vent's: what the player has seen
+// (explored.js). Without shadows, which only matters at the edge of a fire's light behind rock. The sources are
+// gathered once, for all the tiles one update asks about.
+export function litByThePlayer() {
+  const all = lightSources(), vents = all.filter(source => source.vent), sources = all.filter(source => !source.vent && source.radius > 0);
+  // Away from every vent all light is the player's, which is nearly everywhere: no need to look further
+  const ventReach2 = (LIGHT_RADIUS_TILES * VENT_LIGHT) ** 2 * 2;
+  const nearVent = (i, j) => vents.some(vent => (i - vent.i) ** 2 + (j - vent.j) ** 2 <= ventReach2);
+  return (i, j) => !nearVent(i, j) || sources.some(source => contribution(((i - source.i) ** 2 + (j - source.j) ** 2) / (source.radius * source.radius)) >= LIGHT_TO_WORK_IN);
 }
 
 // ---------- For the rules: one steady value per tile ----------

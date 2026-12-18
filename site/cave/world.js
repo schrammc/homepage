@@ -59,6 +59,9 @@ export const world = {
   grassStage: null,
   // 1 for every floor tile of soil, where fields grow (from the seed, like the rock)
   soil: null,
+  // Keys of the floor tiles with a magma vent: a crack of molten rock that glows for ever, lighting the ground
+  // around it like a fire that needs no fuel. Nobody walks or builds on one. From the seed.
+  vents: null,
   // How much of each tile the player has seen, 0 to 255 (explored.js)
   seen: null,
   // Counters that derived things check to know when to update: objectChanges counts changes to which objects
@@ -173,7 +176,7 @@ export function rebuildOccupancy() {
   for (let i = 0; i < MAP; i++) for (let j = 0; j < MAP; j++) {
     const key = keyOf(i, j), anchor = world.occupied.get(key);
     const builtOn = anchor !== undefined && world.objects.get(anchor).type !== 'field';
-    if (world.tiles[i][j] !== FLOOR || world.spires.has(key) || builtOn) world.blocked[key] = 1;
+    if (world.tiles[i][j] !== FLOOR || world.spires.has(key) || world.vents.has(key) || builtOn) world.blocked[key] = 1;
   }
 }
 
@@ -193,7 +196,7 @@ export function roomFor(target) {
     const i = target.i + a, j = target.j + b;
     if (i < 0 || j < 0 || i >= MAP || j >= MAP) return false;
     const key = keyOf(i, j);
-    if (world.tiles[i][j] !== FLOOR || world.spires.has(key) || world.occupied.has(key)) return false;
+    if (world.tiles[i][j] !== FLOOR || world.spires.has(key) || world.vents?.has(key) || world.occupied.has(key)) return false;
   }
   return true;
 }
@@ -300,6 +303,9 @@ export function generate(seed) {
     if (score < bestScore) { bestScore = score; start = [i, j]; }
   }
   soilNearStart(start[0], start[1]);
+  // From random numbers of their own, so the rock, soil and start of every cave stay what they were before vents
+  const features = seededRandom(seed ^ 0xF17E);
+  generateVents(features, start);
   world.objects.set(keyOf(start[0], start[1]), newFire());
   rebuildOccupancy();
   return start;
@@ -374,4 +380,33 @@ function soilNearStart(fireI, fireJ) {
   for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (soilAllowed(best[0] + a, best[1] + b)) world.soil[keyOf(best[0] + a, best[1] + b)] = 1;
   // Never under the fire or right beside it, where the starting base needs to walk
   for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) world.soil[keyOf(fireI + a, fireJ + b)] = 0;
+}
+
+// ---------- Magma vents ----------
+//
+// One to three per cave of 168 x 168: cracks in open ground where molten rock glows through. A vent lights the
+// ground around it for ever, like a fire that needs no fuel (light.js), so the lurkers never come near it. It is a
+// strong place for a settlement, but grows nothing by itself. Later the only place for a smithy. Never on soil, a
+// mushroom bed or a stalagmite; at least VENT_AWAY_FROM_START from the first fire and VENTS_APART from each other.
+const VENTS = [1, 3], VENT_AWAY_FROM_START = 20, VENTS_APART = 30;
+function generateVents(random, start) {
+  world.vents = new Set();
+  const count = Math.max(1, Math.round((VENTS[0] + Math.floor(random() * (VENTS[1] - VENTS[0] + 1))) * MAP * MAP / (168 * 168)));
+  const placed = [];
+  for (let vent = 0; vent < count; vent++) {
+    for (let tries = 0; tries < 500; tries++) {
+      const i = 4 + Math.floor(random() * (MAP - 8)), j = 4 + Math.floor(random() * (MAP - 8));
+      if (Math.hypot(i - start[0], j - start[1]) < VENT_AWAY_FROM_START) continue;
+      if (placed.some(([pi, pj]) => Math.hypot(i - pi, j - pj) < VENTS_APART)) continue;
+      let open = true;
+      for (let a = -2; a <= 2 && open; a++) for (let b = -2; b <= 2; b++) {
+        const key = keyOf(i + a, j + b);
+        if (world.tiles[i + a][j + b] !== FLOOR || (Math.abs(a) <= 1 && Math.abs(b) <= 1 && (world.soil[key] || world.spires.has(key) || world.mushroomTiles.has(key)))) { open = false; break; }
+      }
+      if (!open) continue;
+      world.vents.add(keyOf(i, j));
+      placed.push([i, j]);
+      break;
+    }
+  }
 }

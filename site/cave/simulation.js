@@ -50,7 +50,7 @@ function growGrass(seconds) {
   for (let i = 1; i < MAP - 1; i++) for (let j = 1; j < MAP - 1; j++) {
     const key = keyOf(i, j);
     // Mushroom beds stay clear of grass, so their stalks stand out
-    if (tiles[i][j] !== FLOOR || spires.has(key) || mushroomTiles.has(key)) continue;
+    if (tiles[i][j] !== FLOOR || spires.has(key) || mushroomTiles.has(key) || world.vents.has(key)) continue;
     const light = lightAt(i, j);
     let amount = grass[key];
     // Barren ground: grass grows five times slower, only on some tiles, and no further than a few tufts (the first

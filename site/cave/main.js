@@ -214,7 +214,15 @@ function overlay() {
   }
   if (hoveredParty) return { party: { party: hoveredParty, chosen: false }, text: `${describeParty(hoveredParty)} Click it to choose it.` };
   const anchor = world.occupied?.get(keyOf(hover.i, hover.j));
-  if (anchor === undefined) return null;
+  if (anchor === undefined) {
+    // A vent is the cave's, not the player's, but worth a word once it has been seen
+    const key = keyOf(hover.i, hover.j);
+    if (world.vents?.has(key) && world.seen[key]) {
+      return { footprint: { i: hover.i, j: hover.j, length: 1, depth: 1, valid: true },
+        text: 'A magma vent: a crack where the cave runs hot. It glows on its own, never goes out, and the lurkers keep out of its light.' };
+    }
+    return null;
+  }
   const object = world.objects.get(anchor), [i, j] = tileOf(anchor), [length, depth] = footprint(object);
   const shown = { footprint: { i, j, length, depth, valid: true } };
   if (object.type === 'fire') shown.fuel = { i, j, fuel: object.fuel };

@@ -10,7 +10,7 @@
 // Only for the picture: no rule reads it. It is saved with the game, as it can't be worked out from the state.
 
 import { world, MAP, WALL } from './world.js?v=ASSET_VERSION';
-import { lightAt, LIGHT_TO_WORK_IN } from './light.js?v=ASSET_VERSION';
+import { lightAt, litByThePlayer, LIGHT_TO_WORK_IN } from './light.js?v=ASSET_VERSION';
 import { walkingDistances } from './paths.js?v=ASSET_VERSION';
 
 export const SEES_INTO_DARK = 10, FADES_OVER = 3;
@@ -26,10 +26,12 @@ export function updateExplored() {
   if (world.seen !== forSeen) { everLit = new Uint8Array(MAP * MAP); forSeen = world.seen; forLight = -1; }
   if (forLight === world.lightChanges) return;
   forLight = world.lightChanges;
-  const newlyLit = [];
+  const newlyLit = [], playersLight = world.vents?.size ? litByThePlayer() : () => true;
   for (let i = 0; i < MAP; i++) for (let j = 0; j < MAP; j++) {
     const key = i * MAP + j;
     if (everLit[key] || world.tiles[i][j] === WALL || lightAt(i, j) < LIGHT_TO_WORK_IN) continue;
+    // A vent's glow isn't the player's: the cave around it stays unknown until the player's own light gets there
+    if (!playersLight(i, j)) continue;
     everLit[key] = 1;
     newlyLit.push(key);
   }

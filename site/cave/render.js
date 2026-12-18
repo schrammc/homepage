@@ -8,7 +8,7 @@ import { tentsServedBy } from './range.js?v=ASSET_VERSION';
 import { standing } from './lurkers.js?v=ASSET_VERSION';
 import { updateExplored } from './explored.js?v=ASSET_VERSION';
 import { lightAt, updateFrameLight, frameLight, fireStrength, SAMPLES, MARGIN, GRID } from './light.js?v=ASSET_VERSION';
-import { HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, MARKER_HEIGHT } from './static.js?v=ASSET_VERSION';
+import { ventPixels, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, MARKER_HEIGHT } from './static.js?v=ASSET_VERSION';
 
 // The picture's size in game pixels: as much as fills the window at PIXEL_SIZE (set in fitToWindow)
 export let VIEW_W = 480, VIEW_H = 270;
@@ -322,6 +322,7 @@ export function render(now, overlay, between, drawOver) {
   // the other way round
   const moving = [
     ...fires().map(fire => ({ depth: depthOf(fire.i, fire.j), draw: () => drawFlames(fire, now) })),
+    ...[...world.vents].map(key => { const [i, j] = tileOf(key); return { depth: depthOf(i, j), draw: () => drawVent(i, j, now) }; }),
     ...[...world.objects].filter(([, object]) => object.type === 'marker')
       .map(([key]) => { const [i, j] = tileOf(key); return { depth: depthOf(i, j), draw: () => drawLantern(key, now) }; }),
     ...world.people.map(person => {
@@ -650,4 +651,36 @@ function drawPartyMarks({ party, chosen }, between) {
   outline(Math.floor(i), Math.floor(j), 0.6);
   const goal = party.path[party.path.length - 1];
   if (goal) outline(Math.floor(goal.i), Math.floor(goal.j), 0.5);
+}
+
+// ---------- Magma vents ----------
+
+// The molten rock in a vent's crack, in three heats that shift slowly, a red glow over it, and sparks and wisps of
+// smoke rising. Drawn over the light pass, like flames: it glows whatever the light around it.
+const magmaColors = [rgb('#8a1e08'), rgb('#d2471a'), rgb('#ff8a2a'), rgb('#ffd27a')], magmaGlow = rgb('#ff5a1e'), smoke = rgb('#6a625e');
+function drawVent(i, j, now) {
+  const [x, y] = iso(i + 0.5, j + 0.5);
+  const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y);
+  if (sx < -30 || sy < -40 || sx > VIEW_W + 30 || sy > VIEW_H + 20) return;
+  const depth = depthOf(i, j), time = reducedMotion ? 0 : now;
+  const pulse = 0.08 * Math.sin(time * 0.0017 + i);
+  // A wide, faint red over the firelight the rules see, and a hot core: a vent reads as red from afar
+  glow(sx, sy - 2, magmaGlow, 34, 0.22 + pulse, depth);
+  glow(sx, sy - 1, magmaColors[2], 12, 0.4 + pulse, depth);
+  for (const { dx, dy, inner } of ventPixels(i, j)) {
+    if (!inner) continue;
+    // Hotter towards the middle, and slowly churning
+    const heat = 2.6 - Math.hypot(dx / 3.2, dy) * 0.6 + 0.9 * Math.sin(time * 0.002 + dx * 0.9 + dy * 1.7 + hash(i, j, dx * 7 + dy));
+    put(sx + dx, sy + dy, magmaColors[Math.max(0, Math.min(3, Math.round(heat)))], 1, depth);
+  }
+  if (reducedMotion) return;
+  for (let k = 0; k < 6; k++) {
+    const life = (now * 0.0005 + hash(i, j, 400 + k) * 10) % 1;
+    put(sx - 7 + hash(i, k, 401) * 14 + Math.sin(life * 5 + k) * 2, sy - 2 - life * 22, k % 2 ? ember : emberBright, 1 - life, depth);
+  }
+  for (let k = 0; k < 3; k++) {
+    const life = (now * 0.00018 + hash(i, j, 410 + k) * 10) % 1;
+    const wx = sx - 2 + hash(i, k, 411) * 4 + Math.sin(life * 4 + k) * 3, wy = sy - 6 - life * 34;
+    put(wx, wy, smoke, 0.22 * (1 - life), depth); put(wx + 1, wy, smoke, 0.16 * (1 - life), depth);
+  }
 }
