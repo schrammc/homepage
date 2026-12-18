@@ -1,5 +1,7 @@
-// The start screen, drawn over a cave of its own (main.js keeps its fire burning): the title, Dark Cave, and three
-// buttons, New game, Load game and Save game, the last two grayed out until saving is part of the game.
+// The menu: the start screen, drawn over a cave of its own (main.js keeps its fire burning), and the same screen
+// over a game, which Escape opens and pauses. The title, Dark Cave, and a column of buttons: Resume (over a game),
+// New game, Load game and Save game (grayed out until saving is part of the game) and Settings, which has the
+// sound and Back.
 //
 // The lettering is a blackletter of our own, drawn as pixel rows like everything else, so no font is loaded:
 // heavy two-pixel stems with pointed tops and diamond feet, angular bowls, thin hairlines. Capitals only, and
@@ -22,6 +24,12 @@ const LETTERS = {
   M: ['.##.##.#..', '##.#.##.#.', '...#.##.#.', '...#.##.#.', '...#.##.#.', '...#.##.#.', '...#.##.#.', '...#.##.#.', '...#.##.#.', '..##.##.##', '.#.#.#..#.'],
   L: ['.##.......', '##.#......', '...##.....', '...##.....', '...##.....', '...##.....', '...##.....', '...##.....', '...##...#.', '..#######.', '.#........'],
   O: ['...####...', '..##..##..', '.##....##.', '##.....##.', '##.....##.', '##.....##.', '##.....##.', '##.....##.', '.##....##.', '..##..##..', '...####...'],
+  U: ['.#.....#..', '##....##..', '.##....#..', '.##....#..', '.##....#..', '.##....#..', '.##....#..', '.##....#..', '.##...##..', '..##.#.#..', '...##..##.'],
+  T: ['.#######..', '#...##..#.', '....##....', '....##....', '....##....', '....##....', '....##....', '....##....', '....##....', '...###....', '..#.##....'],
+  I: ['.##.......', '##.#......', '...##.....', '...##.....', '...##.....', '...##.....', '...##.....', '...##.....', '...##.....', '..###.....', '.#.##.....'],
+  B: ['.#####....', '##.##.#...', '...##..#..', '...##..#..', '...##.#...', '...####...', '...##..#..', '...##..##.', '...##..##.', '..###.##..', '.#.####...'],
+  F: ['...#####..', '..##...#..', '.##.......', '##........', '##........', '######....', '##........', '##........', '##........', '##........', '.#........'],
+  ':': ['...', '...', '...', '.#.', '###', '.#.', '...', '...', '.#.', '###', '.#.'],
   S: ['...####...', '..##...#..', '..##......', '...##.....', '....##....', '.....##...', '......##..', '......##..', '#.....##..', '.#...##...', '..####....'],
 };
 const LETTER_HEIGHT = 11, SPACE = 5, SPACING = 1;
@@ -112,20 +120,34 @@ function vignette() {
 
 // ---------- Layout, shared by drawing and clicking ----------
 
-export const BUTTONS = [
-  { action: 'new-game', label: 'New game', enabled: true },
-  { action: 'load-game', label: 'Load game', enabled: false },
-  { action: 'save-game', label: 'Save game', enabled: false },
-];
+// The buttons of a page. `state`: { page ('main' or 'settings'), inGame (a game is paused behind), sound (on or off) }.
+// The first enabled button is what Enter chooses.
+export function menuButtons({ page, inGame, sound }) {
+  if (page === 'settings') return [
+    { action: 'sound', label: sound ? 'Sound: on' : 'Sound: off', enabled: true },
+    { action: 'back', label: 'Back', enabled: true },
+  ];
+  return [
+    ...(inGame ? [{ action: 'resume', label: 'Resume', enabled: true }] : []),
+    { action: 'new-game', label: 'New game', enabled: true },
+    { action: 'load-game', label: 'Load game', enabled: false },
+    { action: 'save-game', label: 'Save game', enabled: false },
+    { action: 'settings', label: 'Settings', enabled: true },
+  ];
+}
+// All buttons are as wide as the widest label any page has, so they don't change size from page to page
+const WIDEST = Math.max(...['Resume', 'New game', 'Load game', 'Save game', 'Settings', 'Sound: off', 'Back'].map(textWidth));
 
-function layout(viewWidth, viewHeight) {
+function layout(viewWidth, viewHeight, state) {
   const titleScale = Math.max(2, Math.min(6, Math.floor(viewWidth * 0.55 / textWidth('Dark Cave'))));
   const title = { scale: titleScale, x: Math.round((viewWidth - textWidth('Dark Cave') * titleScale) / 2), y: Math.round(viewHeight * 0.1) };
   const scale = viewWidth >= 560 ? 2 : 1;
-  const widest = Math.max(...BUTTONS.map(button => textWidth(button.label)));
-  const w = (widest + 16) * scale, h = (LETTER_HEIGHT + 9) * scale, gap = 4 * scale;
-  const top = Math.round(viewHeight * 0.62);
-  const buttons = BUTTONS.map((button, k) => ({ ...button, scale, x: Math.round((viewWidth - w) / 2), y: top + k * (h + gap), w, h }));
+  const w = (WIDEST + 16) * scale, h = (LETTER_HEIGHT + 7) * scale, gap = 3 * scale;
+  const list = menuButtons(state), stack = list.length * (h + gap) - gap;
+  // Below the fire on the start screen where there is room; higher where a longer column would run off the bottom,
+  // but never into the title
+  const top = Math.max(title.y + (LETTER_HEIGHT + 4) * titleScale, Math.min(Math.round(viewHeight * 0.62), viewHeight - stack - Math.round(viewHeight * 0.06)));
+  const buttons = list.map((button, k) => ({ ...button, scale, x: Math.round((viewWidth - w) / 2), y: top + k * (h + gap), w, h }));
   return { title, buttons };
 }
 
@@ -133,8 +155,8 @@ const inside = (box, x, y) => x >= box.x && x < box.x + box.w && y >= box.y && y
 
 // The button at (x, y) in the frame, or null. Grayed-out buttons count too, so a click on one does nothing
 // rather than reaching what lies behind.
-export function titleAt(x, y, viewWidth, viewHeight) {
-  return layout(viewWidth, viewHeight).buttons.find(button => inside(button, x, y)) ?? null;
+export function menuAt(x, y, viewWidth, viewHeight, state) {
+  return layout(viewWidth, viewHeight, state).buttons.find(button => inside(button, x, y)) ?? null;
 }
 
 // A slab of dark stone with a bronze edge and cut corners
@@ -153,10 +175,13 @@ function slab(button, hovered) {
   }
 }
 
-// Draws the start screen into the frame. `state`: { hovered (what titleAt gave, or null), now, still (no glint) }
-export function drawTitle(frame, viewWidth, viewHeight, state) {
+// Draws the menu into the frame. `state`: what menuButtons takes, and hovered (what menuAt gave, or null), now,
+// still (no glint)
+export function drawMenu(frame, viewWidth, viewHeight, state) {
   out = frame; width = viewWidth; height = viewHeight;
-  const { title, buttons } = layout(width, height);
+  const { title, buttons } = layout(width, height, state);
+  // Over a game the whole cave is dimmed a little as well: it is paused
+  if (state.inGame) for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) put(x, y, colors.shadow, 0.4);
   vignette();
   // The glint crosses the title in two seconds, then rests for six
   const cycle = (state.now % 8000) / 2000;

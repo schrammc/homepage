@@ -5,7 +5,7 @@
 // This file holds the tools, the input and the main loop. The cave and its state are in
 // world.js, the light in light.js, what grows and burns in simulation.js, the people in
 // people.js and their range in range.js; the static layer is drawn in static.js and each
-// frame in render.js, the sound made in sound.js. It opens on the start screen (title.js).
+// frame in render.js, the sound made in sound.js. It opens on the menu (title.js), which Escape brings back.
 
 import { world, PILE_HOLDS, LARDER_HOLDS, COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newLarder, newMarker, newTent, stock, food, pay } from './world.js?v=ASSET_VERSION';
 import { lit, litToBuild, fieldLight, GRASS_GROWS_ABOVE } from './light.js?v=ASSET_VERSION';
@@ -13,7 +13,7 @@ import { STEP, step, buildStartingBase, STARVES_AFTER } from './simulation.js?v=
 import { MARKER_RANGE, tentsServedBy, rangeTiles, markerReach } from './range.js?v=ASSET_VERSION';
 import { useStickCursor, drawHud, hudAt, TOOLS } from './hud.js?v=ASSET_VERSION';
 import { buildStatic, redrawAreas, repaintTiles } from './static.js?v=ASSET_VERSION';
-import { drawTitle, titleAt } from './title.js?v=ASSET_VERSION';
+import { drawMenu, menuAt, menuButtons } from './title.js?v=ASSET_VERSION';
 import { startSound, toggleSound, soundOn, updateSound, playBuild, playRemove } from './sound.js?v=ASSET_VERSION';
 import { camera, attach, render, clampCamera, centerOn, fitToWindow, tileAt, viewAt, VIEW_W, VIEW_H } from './render.js?v=ASSET_VERSION';
 
@@ -26,7 +26,8 @@ useStickCursor();
 let tool = 'inspect', hover = null, dragging = false;
 // What the pointer is over on the HUD (as hudAt gives it), and the line of hints above it
 let hudHover = null;
-let hint = 'Hover anything built to inspect it. Pick something to build below, Q to inspect again. Drag or use the arrow keys to look around.';
+const START_HINT = 'Hover anything built to inspect it. Pick something to build below, Q to inspect again. Drag or use the arrow keys to look around. Escape for the menu.';
+let hint = START_HINT;
 
 
 // What each tool builds
@@ -155,6 +156,7 @@ const seedInAddress = Number.parseInt(new URLSearchParams(location.search).get('
 
 // The seed goes into the address, so a cave worth keeping can be reloaded or shared
 function newCave(caveSeed) {
+  tool = 'inspect'; hint = START_HINT; hover = null; hudHover = null;
   const [i, j] = generate(caveSeed);
   buildStartingBase(i, j);
   buildStatic();
@@ -164,22 +166,23 @@ function newCave(caveSeed) {
   history.replaceState(null, '', address);
 }
 
-// ---------- The start screen ----------
+// ---------- The menu ----------
 
 // Behind the title: a cave of its own with its first fire, kept burning, and nothing built. A cave chosen for a
 // fire in an alcove of tall rock, with mushroom beds in its light and open ground in front.
 const TITLE_SEED = 1042;
 // Simulated before the screen shows, so grass has grown in the firelight and the lurkers have found its edge
 const TITLE_HEAD_START = 1200;
-let screen = 'title', titleHover = null;
+// `screen` is 'game' or 'menu'; `page` the menu's page, 'main' or 'settings'. `inGame` once a game has started:
+// the menu then lies over it, and the game is paused while it is open. Before, it lies over the start screen's cave.
+let screen = 'menu', page = 'main', inGame = false, menuHover = null;
 const stillTitle = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const gameLabel = canvas.getAttribute('aria-label');
+const menuState = () => ({ page, inGame, sound: soundOn() });
 
 const keepFiresBurning = () => { for (const object of world.objects.values()) if (object.type === 'fire') object.fuel = 1; };
 
 function showTitle() {
-  screen = 'title';
-  canvas.setAttribute('aria-label', 'Dark Cave: a campfire in a dark cave, with eyes watching from the dark. Press Enter or click New game to start. Load game and Save game are not available yet.');
   const [i, j] = generate(TITLE_SEED);
   for (let k = 0; k < TITLE_HEAD_START; k++) { keepFiresBurning(); step(); }
   world.redraw = [];
@@ -190,16 +193,41 @@ function showTitle() {
   clampCamera();
 }
 
-function startGame() {
-  screen = 'game';
-  titleHover = null;
-  canvas.setAttribute('aria-label', gameLabel);
-  newCave(Number.isFinite(seedInAddress) ? seedInAddress : randomSeed());
+// The canvas's label says what the menu offers, as nothing of it is in the page's text
+function openMenu(onPage = 'main') {
+  screen = 'menu'; page = onPage; menuHover = null; keys.clear();
+  hover = null; hudHover = null; press = null; dragging = false; canvas.classList.remove('dragging');
+  const offers = menuButtons(menuState()).filter(button => button.enabled).map(button => button.label).join(', ');
+  canvas.setAttribute('aria-label', `Dark Cave${inGame ? ', paused' : ': a campfire in a dark cave, with eyes watching from the dark'}. Menu: ${offers}. Enter chooses the first${inGame ? ', Escape resumes' : ''}. Load game and Save game are not available yet.`);
 }
 
-function titleUnder(event) {
+function resume() {
+  screen = 'game'; menuHover = null;
+  canvas.setAttribute('aria-label', gameLabel);
+}
+
+// The first game takes the seed in the address, if there is one; every new game after it a cave of its own
+let addressSeedUsed = false;
+function startGame() {
+  const caveSeed = !addressSeedUsed && Number.isFinite(seedInAddress) ? seedInAddress : randomSeed();
+  addressSeedUsed = true;
+  inGame = true;
+  newCave(caveSeed);
+  resume();
+}
+
+function choose(button) {
+  if (!button?.enabled) return;
+  if (button.action === 'resume') resume();
+  if (button.action === 'new-game') startGame();
+  if (button.action === 'settings') openMenu('settings');
+  if (button.action === 'back') openMenu('main');
+  if (button.action === 'sound') { toggleSound(); openMenu('settings'); }
+}
+
+function menuUnder(event) {
   const { x, y } = viewAt(event.clientX, event.clientY);
-  return titleAt(x, y, VIEW_W, VIEW_H);
+  return menuAt(x, y, VIEW_W, VIEW_H, menuState());
 }
 
 // Choosing the tool that is already chosen puts it away again: back to inspecting
@@ -221,34 +249,28 @@ function hudUnder(event) {
 // While inspecting, the hint line tells about the hovered object
 let inspected = null;
 const drawGame = (pixels, width, height) =>
-  drawHud(pixels, width, height, { tool, stock: stock(), food: food(), costs: COSTS, hint: inspected ?? hint, sound: soundOn(), hovered: dragging ? null : hudHover });
+  drawHud(pixels, width, height, { tool, stock: stock(), food: food(), costs: COSTS, hint: inspected ?? hint, hovered: dragging ? null : hudHover });
 
-const drawStartScreen = (pixels, width, height) =>
-  drawTitle(pixels, width, height, { hovered: titleHover, now: performance.now(), still: stillTitle });
-const drawOver = (pixels, width, height) => (screen === 'title' ? drawStartScreen : drawGame)(pixels, width, height);
+const drawMenuScreen = (pixels, width, height) =>
+  drawMenu(pixels, width, height, { ...menuState(), hovered: menuHover, now: performance.now(), still: stillTitle });
+const drawOver = (pixels, width, height) => (screen === 'menu' ? drawMenuScreen : drawGame)(pixels, width, height);
 
 // ---------- Input: click to build, drag or arrow keys to look around ----------
 
 let press = null;
 canvas.addEventListener('pointerdown', event => {
   startSound();
-  if (screen === 'title') {
-    const button = titleUnder(event);
-    if (button?.enabled && button.action === 'new-game') startGame();
-    return;
-  }
+  if (screen === 'menu') { choose(menuUnder(event)); return; }
   const onHud = hudUnder(event);
   if (onHud) {
     if (onHud.tool) selectTool(onHud.tool);
-    if (onHud.action === 'new-cave') newCave(randomSeed());
-    if (onHud.action === 'sound') toggleSound();
     return;
   }
   press = { x: event.clientX, y: event.clientY, cameraX: camera.x, cameraY: camera.y };
   canvas.setPointerCapture(event.pointerId);
 });
 canvas.addEventListener('pointermove', event => {
-  if (screen === 'title') { titleHover = titleUnder(event); return; }
+  if (screen === 'menu') { menuHover = menuUnder(event); return; }
   hudHover = press ? null : hudUnder(event);
   hover = hudHover ? null : tileAt(event.clientX, event.clientY);
   if (!press) return;
@@ -261,7 +283,7 @@ canvas.addEventListener('pointermove', event => {
   }
 });
 canvas.addEventListener('pointerup', event => {
-  if (screen === 'title') return;
+  if (screen === 'menu') return;
   if (press && !dragging) useTool(tileAt(event.clientX, event.clientY));
   press = null; dragging = false; canvas.classList.remove('dragging');
 });
@@ -271,13 +293,17 @@ canvas.addEventListener('pointerleave', () => { if (!press) { hover = null; hudH
 const TOOL_KEYS = new Map(TOOLS.map(({ tool: name, key }) => [key, name]));
 const keys = new Set();
 addEventListener('keydown', event => {
-  if (event.key === 'm' || event.key === 'M') toggleSound();
+  // M stays a shortcut for the sound, wherever one is
+  if (event.key === 'm' || event.key === 'M') { toggleSound(); if (screen === 'menu') openMenu(page); }
   else startSound();
-  if (screen === 'title') {
-    if (event.key === 'Enter' || event.key === 'n' || event.key === 'N') startGame();
+  if (screen === 'menu') {
+    if (event.key === 'Enter') choose(menuButtons(menuState()).find(button => button.enabled));
+    if (event.key === 'n' || event.key === 'N') startGame();
+    if (event.key === 'Escape') { if (page === 'settings') openMenu('main'); else if (inGame) resume(); }
     return;
   }
-  if (event.key === 'q' || event.key === 'Q' || event.key === 'Escape') selectTool('inspect');
+  if (event.key === 'Escape') { openMenu('main'); return; }
+  if (event.key === 'q' || event.key === 'Q') selectTool('inspect');
   if (TOOL_KEYS.has(event.key)) selectTool(TOOL_KEYS.get(event.key));
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's'].includes(event.key)) {
     keys.add(event.key); event.preventDefault();
@@ -303,7 +329,9 @@ function tick(now) {
   unsimulated += delta;
   while (unsimulated >= STEP) {
     unsimulated -= STEP;
-    if (screen === 'title') keepFiresBurning();
+    // The start screen's cave plays on behind the menu; a game is paused while the menu is open
+    if (screen === 'menu' && inGame) { unsimulated = 0; break; }
+    if (!inGame) keepFiresBurning();
     repaintTiles(step());
   }
   if (world.redraw.length) redrawAreas(world.redraw.splice(0));
@@ -329,5 +357,6 @@ addEventListener('resize', fitToWindow);
 document.addEventListener('visibilitychange', start);
 fitToWindow();
 showTitle();
+openMenu('main');
 render(performance.now(), null, 0, drawOver);
 start();

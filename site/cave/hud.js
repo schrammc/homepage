@@ -1,5 +1,5 @@
-// Everything drawn over the cave that isn't part of it: the HUD (what to build, the stock, a line of hints,
-// New cave, sound on or off), its pixel font and icons, and the mouse cursor. All pixel art from rows of letters, like the
+// Everything drawn over the cave that isn't part of it: the HUD (what to build, the stock, a line of hints), its
+// pixel font and icons, and the mouse cursor. All pixel art from rows of letters, like the
 // people in render.js, so there are no image files to keep in step with the code.
 //
 // The HUD is drawn straight into the frame, after the cave, in HUD pixels of UI × UI game pixels: the cave's
@@ -282,39 +282,23 @@ function layout(viewWidth, viewHeight) {
     return button;
   });
   buttons.push({ tool: 'inspect', label: 'Inspect', key: 'Q', x, y: panel.y + PAD, w: INSPECT_W, h: BUTTON.h });
-  const newCave = { action: 'new-cave', x: 6 * UI, y: 6 * UI, w: (textWidth('New cave') + 10) * UI, h: 13 * UI };
-  const sound = { action: 'sound', x: newCave.x + newCave.w + GAP, y: newCave.y, w: (textWidth('M') + textWidth('Sound off') + 14) * UI, h: newCave.h };
-  return { panel, buttons, newCave, sound };
+  return { panel, buttons };
 }
 
 const inside = (box, x, y) => x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h;
 
-// What is at (x, y) in the frame: { tool }, { action: 'new-cave' or 'sound' }, { panel: true } for the panel's
-// background, or null for the cave
+// What is at (x, y) in the frame: { tool }, { panel: true } for the panel's background, or null for the cave
 export function hudAt(x, y, viewWidth, viewHeight) {
-  const { panel, buttons, newCave, sound } = layout(viewWidth, viewHeight);
-  if (inside(newCave, x, y)) return newCave;
-  if (inside(sound, x, y)) return sound;
+  const { panel, buttons } = layout(viewWidth, viewHeight);
   for (const button of buttons) if (inside(button, x, y)) return button;
   return inside(panel, x, y) ? { panel: true } : null;
 }
 
-// Draws the HUD into the frame. `state`: { tool, stock, food, costs, hint, sound (on or off), hovered (what hudAt gave, or null) }
+// Draws the HUD into the frame. `state`: { tool, stock, food, costs, hint, hovered (what hudAt gave, or null) }
 export function drawHud(frame, viewWidth, viewHeight, state) {
   out = frame; width = viewWidth; height = viewHeight;
-  const { panel, buttons, newCave, sound } = layout(width, height);
+  const { panel, buttons } = layout(width, height);
   const isHovered = box => state.hovered && state.hovered.x === box.x && state.hovered.y === box.y;
-
-  // New cave, top left
-  block(newCave.x, newCave.y, newCave.w, newCave.h, colors.panel, 0.85);
-  frameAround(newCave.x, newCave.y, newCave.w, newCave.h, isHovered(newCave) ? colors.hovered : colors.edge);
-  text('New cave', newCave.x + 5 * UI, newCave.y + 4 * UI, colors.text);
-
-  // Sound on or off, beside it, with its key
-  block(sound.x, sound.y, sound.w, sound.h, colors.panel, 0.85);
-  frameAround(sound.x, sound.y, sound.w, sound.h, isHovered(sound) ? colors.hovered : colors.edge);
-  text('M', sound.x + 5 * UI, sound.y + 4 * UI, colors.dim);
-  text(state.sound ? 'Sound on' : 'Sound off', sound.x + (5 + textWidth('M') + 4) * UI, sound.y + 4 * UI, state.sound ? colors.text : colors.dim);
 
   // The hint, above the panel, wrapped to the panel's width or the window's
   const lines = wrap(state.hint, Math.min(width, panel.w) / UI - 16);

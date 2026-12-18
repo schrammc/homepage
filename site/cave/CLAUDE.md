@@ -19,7 +19,7 @@ This file and `tools/` are excluded from the deploy.
 - `static.js` – the static layer: terrain and objects drawn into a large buffer, full builds and redraws.
 - `render.js` – each frame: the light pass over the static layer, sprites, overlays; the camera.
 - `main.js` – the entry point: the start screen's cave, tools, input, the main loop.
-- `title.js` – the start screen drawn over its cave: the title and buttons in a gold blackletter of its own.
+- `title.js` – the menu, over the start screen's cave or a paused game: the title and buttons in a gold blackletter of its own.
 - `sound.js` – the sound, made in code: fires, lurkers, building.
 - `save.js` – saving and loading: the game as plain JSON and back.
 - `hud.js` – everything over the cave: the HUD drawn into the frame (pixel font, icons, layout and hit testing)
@@ -167,20 +167,24 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   first build the start screen shows after about 0.8 s), so grass
   has grown in the firelight and the lurkers' eyes wait at its edge. Then it plays on like the game: flicker,
   grass, lurkers coming and going, the fire's crackle once sound has started. Over it the title, Dark Cave, and
-  three buttons, New game, Load game and Save game, the last two grayed out until saving can be reached. The
+  the menu: New game, Load game and Save game (grayed out until saving can be reached) and Settings. The
   lettering is a blackletter drawn as pixel rows (only the capitals the screen needs): two-pixel stems with
   pointed tops and diamond feet, angular bowls, hairlines; in gold, a gradient from pale to bronze, a light top
   rim, a dark outline and a drop shadow. The title scales with the window (about half its width) and a band of
   light crosses it every eight seconds (not with reduced motion). The buttons are dark stone slabs with a
   bronze edge and cut corners; hovering New game lights the edge gold. Edges darkened with a dithered vignette.
-  Enter or N starts a game too; M still turns the sound off. A new game takes the seed in the address if there
-  is one, else a random one. There is no way back to the start screen yet.
+  The menu is the one place for what isn't building: Escape in a game opens it over the game, paused (dimmed, the
+  simulation stopped; flicker and sound go on) with Resume first; Escape or Resume goes back. Settings holds the
+  sound (Sound: on / off) and Back. Enter chooses the first enabled button (New game on the start screen, Resume
+  over a game), N starts a new game, M still turns the sound on or off. The first game takes the seed in the
+  address, if there is one; New game after that a random cave. Until December 2026 New cave and the sound sat as
+  two buttons at the top left of the HUD, and Escape went back to inspecting (now Q alone).
 - **HUD:** drawn into the canvas, in pixels twice the cave's (`UI`), so the whole tab is the game. Along the
   bottom the stalk and food stock and a button for each thing to build, Fire (1), Tent (2), Woodpile (3, labelled
   Wood to fit), Field (4), Larder (5), Marker (6), Remove (7), with
   icon, key and cost (green, red when the stock is short), then Inspect (Q). Inspect is the default and comes back
-  with Q or Esc, or by choosing the active tool again (click or key). Above the panel a line of hints, wrapped to
-  its width; New cave sits top left. Text is in a 3 × 5 pixel font of capitals (`GLYPHS`, lowercase is shown
+  with Q, or by choosing the active tool again (click or key). Above the panel a line of hints, wrapped to
+  its width. Nothing else: the rest is in the menu (Escape). Text is in a 3 × 5 pixel font of capitals (`GLYPHS`, lowercase is shown
   as capitals). One `layout` serves drawing and clicking (`hudAt`), so they can't drift apart; a click on the
   HUD never reaches the cave, and hovering it shows no footprint. About 0.7 ms a frame. There are no HTML
   controls, so the keys are listed in the canvas's `aria-label`.
@@ -309,7 +313,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   whose fire goes out, the lurkers have eaten the larder and brought down fire, tent, woodpile and larder about
   two minutes later; while the fire still glows, they already raid whatever its shrinking light has left.
 - **Sound** (`sound.js`): the cave is the one place on the site with sound, on by default (browsers start it
-  only with the first click or key); M or the button beside New cave turns it off, remembered in
+  only with the first click or key); M or Settings in the menu turns it off, remembered in
   `localStorage`, and it stops in a hidden tab. All made in code with the Web Audio API from two seconds of
   noise and a few oscillators, no files. Placed by where things are on screen: louder near the middle of the
   view, fading out just past its edge, panned left or right. Fires: a soft hiss, a low roar and random pops,
