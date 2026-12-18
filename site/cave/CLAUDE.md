@@ -15,7 +15,8 @@ This file and `tools/` are excluded from the deploy.
 - `explored.js` – what the player has seen of the cave: the fog over the unknown.
 - `parties.js` – exploration parties: a donkey, three people and a lantern, walked through the dark to found a
   settlement.
-- `caravans.js` – trading posts' caravans: two people, a donkey and a lantern, fetching food from other settlements.
+- `caravans.js` – trading posts' caravans: two people, a donkey and a lantern, carrying goods on routes the player
+  sets; and the names offered for new posts.
 - `lurkers.js` – the creatures of the dark: lurking at the edge of the light, raiding what is left in the dark.
 - `paths.js` – finding the way: A* on the tile grid, straightened into waypoints; walking distances and flow fields.
 - `tools/colony.js` – a grown colony for the stress check.
@@ -219,7 +220,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - **HUD:** drawn into the canvas, in pixels twice the cave's (`UI`), so the whole tab is the game. Along the
   bottom the stalk and food stock (two rows, a small icon and the number each) and a button for each thing to build, Fire (1), Tent (2), Woodpile (3, labelled
   Wood to fit), Field (4), Larder (5), Marker (6), Remove (7), Party (8, an exploration party; the buttons were
-  narrowed from 30 to 27 HUD pixels for it), Trade (9, a trading post; the stock went from side by side to two rows
+  narrowed from 30 to 27 HUD pixels for it), Trade (9, a trading post, which has a menu of its own, see Trading posts; the stock went from side by side to two rows
   for it, so nine buttons fit a window 1400 pixels wide), with
   icon, key and cost (green, red when the stock is short; the party's 20 also when the larders are short), then a column of two half-height buttons: Inspect (Q)
   over the speed (F, "Speed 1x" or "Speed 2x", lit turquoise while fast). At 2x the simulation takes twice the
@@ -277,22 +278,33 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   nothing is left. On ten caves a party founds its camp where the game starts it; the camp holds 10 minutes on its
   potatoes, so the first field is the first job (the starting base had 15).
 - **Trading posts** (`caravans.js`, December 2026): a stall of planks under an awning striped red and cream, 2 × 2,
-  6 stalks, one to a settlement ("Camp 1 has its trading post already"). Each comes with a caravan of two people, a
-  donkey and a lantern, which rests beside it (`newCaravan`, in front of the stall where there is room) and is a role
-  in the post's frame, not steered. Every 5 s at home with nothing on the donkey it looks (`whyHome`): if its
-  settlement has no field and room in its larders, it walks to the nearest other settlement that has a trading post
-  and more than 10 potatoes (`KEEPS`), takes up to 6 (`CARRIES`), never leaving that settlement fewer than 10 nor
-  more than its own larders can take (`pay` from the other's larders, nearest to its post first), and walks back,
-  at a party's pace (0.6 tiles a second), through the dark as through the light. At home the potatoes go into the
-  larders, nearest to the post first; what doesn't fit stays on the donkey, and it doesn't set out again while it
-  carries anything. Its lantern burns only while it travels (a party's full light, `lightSources`), and never runs
-  out, so the lurkers keep away from it; nothing hunts a caravan. Removing a post (or lurkers bringing it down)
-  takes its caravan with it; a caravan whose goal is taken away turns back. Drawn like an exploration party with
-  two people. Hovering a post or its caravan says what it is doing or why it stays at home (it grows its own food,
-  the larders are full, no other camp with a post has more than 10). `world.tally.traded` counts the potatoes
-  carried. On three caves with two camps 30 tiles apart, a caravan trip there and back took 90–260 s.
-  The rules are as asked, and two settlements without a field, both with a post, fetch from each other in turn
-  while either has more than 10.
+  6 stalks, one to a settlement ("Camp 1 has its trading post already"). Each is named when it is built: a box in
+  the middle of the view offers a name (`suggestName`: a thing of the cave and a word for a small place, Mossnook,
+  Emberdell, Flintcroft; never one that sounds like a town, never one taken), marked, so the first letter typed
+  replaces it; up to 14 letters, digits, spaces, ' and -. Enter keeps it, Escape the name offered, a click anywhere
+  keeps what is typed. While the box is open every key is the name's.
+  Clicking a post (or one of its caravans) opens its menu at the top left: the name with Rename and X, and for each
+  caravan what it is doing and its route, three values that change with a click (the left half of a value steps
+  back, the right half forward): the post it goes to (Nowhere, or another post by name), what it takes there and what
+  it brings back (Nothing, Stalks or Potatoes). "+ New caravan" adds one, up to two to a post (`CARAVANS_PER_POST`),
+  for nothing. Two caravans stand side by side where the view is wide enough (1400 pixels), else one above the other;
+  a caravan's part has a fixed height (three lines of status), so a status that grows never moves the buttons under
+  the pointer. Escape, X or choosing a tool closes it; the game runs on behind it.
+  A caravan (two people, a donkey and a lantern) rests beside its post and is a role in the post's frame: it is given
+  a route, not steered. Every 5 s at home it looks (`plan`): it sets out only if there is something to carry one way
+  or the other. A camp gives up to 20 of a kind (`STACK`), never so much that it keeps fewer than 10 (`KEEPS`), and
+  never more than the other end has room for (woodpiles for stalks, larders for potatoes). It loads what it takes
+  there from its own stores (nearest to its post first), walks at a party's pace (0.6 tiles a second) through the
+  dark as through the light, unloads into the other camp's stores (nearest to that post first), loads what it brings
+  back by the same rules, and unloads at home. So it carries two kinds on one tour, one each way. What doesn't fit
+  stays on the donkey, comes home with it, and goes in as soon as there is room; until then it doesn't set out. The
+  route is read when it sets out (`trip`), so a change counts from the next tour. Its lantern burns only while it
+  travels (a party's full light, `lightSources`) and never runs out, so the lurkers keep away; nothing hunts a
+  caravan. Removing a post (or lurkers bringing it down) takes its caravans with it; one whose goal goes turns back.
+  Drawn like an exploration party with two people. The menu and hovering say what a caravan is doing or why it waits
+  (no post to go to, nothing chosen to carry, nothing to carry by the rules, goods that don't fit, no way there).
+  `world.tally.traded` counts what was carried. Until the routes (December 2026) a caravan fetched potatoes on its
+  own while its camp had no field; the routes replaced that.
 - **Starting base** (now how a party lays out its camp, and what the balance, roundtrip and stress checks start
   from): one fire in open ground towards the middle and beside mushroom beds (up to three beds
   within 4 tiles weigh as much as the most open ground; without that, the cave of 168 × 168 put 6 of 10 first fires
@@ -459,7 +471,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   arrays), each mushroom bed's green and stalks, the objects in their order, the people (a person's bed as its
   index), the lurkers, the tally and what has been seen (version 2; a version 1 save loads with nothing seen,
   and what is lit is seen again at once), and each object's settlement (version 3; an older save puts everything
-  in settlement 1), and the exploration parties (version 4; none before), and the caravans (version 5; none before); about 235 KB, nearly all of it grass. Derived things (occupancy, light, ranges, the static layer)
+  in settlement 1), and the exploration parties (version 4; none before), and the caravans (version 5; none before), and the posts' names and the caravans' routes (version 6; a post
+  from before is called "Camp 1 post", a caravan keeps what it carried and waits for a route); about 235 KB, nearly all of it grass. Derived things (occupancy, light, ranges, the static layer)
   are worked out again. A save names its format (`dark-cave`) and version; a change that old saves can't be
   read into raises `SAVE_VERSION` and adds an upgrade step. A save that isn't one, is newer, or is for another
   cave size is refused before anything is touched. The lurkers work out their fields on a clock of cave time
@@ -521,7 +534,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   another cave, loads the save and plays the same 4 minutes: both must end the same, down to every number (they
   do, a lost base included; leaving out the random state is caught). Each game also sends an exploration party into
   the dark, whose lantern goes out as the game is saved, so the lurkers hunt it across the save, and founds a second camp about
-  30 tiles away with a trading post in each, so the caravans trade across it. On loading, the lurkers' fields are
+  30 tiles away with a trading post in each, with routes both ways for goods the camps have beyond their reserve, so
+  the caravans carry goods across it. On loading, the lurkers' fields are
   worked out from the loaded state at once (`refreshFields`): left to the next step, a caravan's lantern had moved on
   and one cave of five came out different. Also checks that broken, newer and
   wrong-size saves are refused and leave the world alone.

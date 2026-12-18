@@ -1,21 +1,28 @@
-// Caravans: two people, a donkey and a lantern, one to each trading post. A caravan fetches food for its own
-// settlement from another one: it is a role in the frame of the trading post, not steered by hand.
+// Caravans: two people, a donkey and a lantern, at home at a trading post. A post starts with one and can have up
+// to CARAVANS_PER_POST. The player gives each caravan a route in the post's menu: the post it goes to, the goods it
+// takes there and the goods it brings back (stalks, potatoes or nothing, each way). Beyond that it isn't steered: it
+// is a role in the frame of the post.
 //
-// Its rules, checked every LOOK_EVERY while it rests beside its post with nothing on the donkey:
-// - Its settlement has no field (one that grows its own food doesn't send out for it), and room in its larders.
-// - It goes to the nearest other settlement that has a trading post and more than KEEPS potatoes in its larders.
-// - There it takes up to CARRIES, never so much that the other settlement is left with fewer than KEEPS, and never
-//   more than its own larders have room for, and walks back.
-// - At home it puts the potatoes into its settlement's larders, the nearest to the post first. What doesn't fit
-//   stays on the donkey for the next time, and it doesn't set out again while it carries anything.
-// Its lantern burns while it travels and never runs out, so the lurkers keep away; at home it is put out. If its post
-// is taken away the caravan goes with it; if the post it is going to is, it turns back.
+// Its rules, checked every LOOK_EVERY while it rests beside its post:
+// - It goes only if there is something to carry, one way or the other. A camp gives up to STACK of a kind, but
+//   never so much that it keeps fewer than KEEPS, and never more than the other end has room for (woodpiles for
+//   stalks, larders for potatoes). With nothing to carry either way it stays at home.
+// - It loads what it takes there from its own camp's stores, nearest to its post first, and walks.
+// - There it puts the goods into that camp's stores, nearest to that post first, loads what it brings back by the
+//   same rules, and walks home, where it unloads into its own stores.
+// - What doesn't fit stays on the donkey. At home it doesn't set out again until all of it has been put away.
+// The route is read when it sets out: changed on the way, it counts from the next tour. Its lantern burns while it
+// travels and never runs out, so the lurkers keep away; at home it is put out. If its post is taken away the
+// caravan goes with it; if the post it is going to is, it turns back.
 
-import { world, LARDER_HOLDS, POST_SIZE, tileOf, walkable, food, pay, redrawObject } from './world.js?v=ASSET_VERSION';
+import { world, PILE_HOLDS, LARDER_HOLDS, POST_SIZE, tileOf, walkable, pay, redrawObject } from './world.js?v=ASSET_VERSION';
 import { findPath, waypoints } from './paths.js?v=ASSET_VERSION';
 import { PARTY_SPEED } from './parties.js?v=ASSET_VERSION';
 
-export const CARRIES = 6, KEEPS = 10;
+export const STACK = 20, KEEPS = 10, CARAVANS_PER_POST = 2;
+// What a caravan can carry, and where each kind is kept
+export const GOODS = ['stalks', 'potatoes'];
+const STORES = { stalks: { type: 'pile', holds: PILE_HOLDS }, potatoes: { type: 'larder', holds: LARDER_HOLDS } };
 const LOOK_EVERY = 5000;
 
 const hairColors = ['#3b2a22', '#6b4a2a', '#2a2a2e', '#8a6a3a'];
@@ -23,7 +30,7 @@ const skinColors = ['#e8b48e', '#c48e6a', '#8a5e44'];
 const shirtColors = ['#5a4a2a', '#6a3b36', '#3b5a5c', '#7a5a3a'];
 const pick = list => list[Math.floor(Math.random() * list.length)];
 
-// A free tile beside a post, where its caravan rests and sets out from: in front first, as the stall faces the
+// A free tile beside a post, where its caravans rest and set out from: in front first, as the stall faces the
 // camera. Null if the post is walled in.
 function besidePost(postKey) {
   const [i, j] = tileOf(postKey);
@@ -36,16 +43,20 @@ function besidePost(postKey) {
   return around.find(([a, b]) => walkable(a, b)) ?? null;
 }
 
-// A new caravan for the post at `postKey`, resting beside it. Its looks don't matter to the rules, so they come from
-// Math.random, like a party's.
+// A new caravan for the post at `postKey`, resting beside it, with no route yet. A second one stands a little
+// apart from the first. Its looks don't matter to the rules, so they come from Math.random, like a party's.
 export function newCaravan(postKey) {
   const [i, j] = besidePost(postKey) ?? tileOf(postKey);
+  const apart = caravansOf(postKey).length ? 0.45 : 0;
   return {
-    post: postKey, i: i + 0.5, j: j + 0.5, fromI: i + 0.5, fromJ: j + 0.5, path: [], state: 'home', target: null,
-    carrying: 0, light: 0, facing: 1, phase: Math.random() * 100, nextLook: world.time + LOOK_EVERY,
+    post: postKey, i: i + 0.5 - apart, j: j + 0.5 + apart, fromI: i + 0.5 - apart, fromJ: j + 0.5 + apart, path: [],
+    route: { to: null, there: null, back: null }, trip: null, state: 'home', cargo: { stalks: 0, potatoes: 0 },
+    light: 0, facing: 1, phase: Math.random() * 100, nextLook: world.time + LOOK_EVERY,
     people: Array.from({ length: 2 }, () => ({ hair: pick(hairColors), skin: pick(skinColors), shirt: pick(shirtColors) })),
   };
 }
+
+export const caravansOf = postKey => world.caravans.filter(caravan => caravan.post === postKey);
 
 // The trading post of a settlement, or null: there is one to a settlement
 export const postOf = settlement => {
@@ -53,29 +64,48 @@ export const postOf = settlement => {
   return null;
 };
 
-// How many more potatoes a settlement's larders can take
-export function larderRoom(settlement) {
-  let room = 0;
-  for (const object of world.objects.values()) if (object.type === 'larder' && object.settlement === settlement) room += LARDER_HOLDS - object.potatoes;
-  return room;
+// ---------- A settlement's stores, of either kind ----------
+
+const storesOf = (settlement, kind) => [...world.objects].filter(([, object]) => object.type === STORES[kind].type && object.settlement === settlement);
+export const held = (settlement, kind) => storesOf(settlement, kind).reduce((sum, [, store]) => sum + store[kind], 0);
+export const room = (settlement, kind) => storesOf(settlement, kind).reduce((sum, [, store]) => sum + STORES[kind].holds - store[kind], 0);
+// What a camp gives of a kind: up to a stack, keeping its reserve
+const spare = (settlement, kind) => Math.max(0, held(settlement, kind) - KEEPS);
+
+// Put `amount` into a settlement's stores of the kind, nearest to (i, j) first; returns what didn't fit
+function store(settlement, kind, amount, i, j) {
+  const stores = storesOf(settlement, kind)
+    .map(([key, object]) => { const [si, sj] = tileOf(key); return { key, object, distance: Math.hypot(si - i, sj - j) }; })
+    .sort((a, b) => a.distance - b.distance);
+  for (const { key, object } of stores) {
+    if (!amount) break;
+    const put = Math.min(amount, STORES[kind].holds - object[kind]);
+    if (!put) continue;
+    object[kind] += put; amount -= put;
+    redrawObject(key);
+  }
+  return amount;
 }
 
-const hasField = settlement => [...world.objects.values()].some(object => object.type === 'field' && object.settlement === settlement);
+const unload = (caravan, settlement, postKey) => {
+  const [i, j] = tileOf(postKey);
+  for (const kind of GOODS) if (caravan.cargo[kind]) caravan.cargo[kind] = store(settlement, kind, caravan.cargo[kind], i, j);
+};
+const carrying = caravan => GOODS.some(kind => caravan.cargo[kind] > 0);
 
-// Why a caravan resting at home stays there, or null if it would set out; with the post it would go to
-export function whyHome(caravan) {
-  const home = world.objects.get(caravan.post)?.settlement;
-  if (caravan.carrying) return { why: 'full' };
-  if (hasField(home)) return { why: 'field' };
-  if (larderRoom(home) === 0) return { why: 'room' };
-  const [pi, pj] = tileOf(caravan.post);
-  let best = null, bestDistance = Infinity;
-  for (const [key, object] of world.objects) {
-    if (object.type !== 'post' || object.settlement === home || food(object.settlement) <= KEEPS) continue;
-    const [i, j] = tileOf(key), distance = Math.hypot(i - pi, j - pj);
-    if (distance < bestDistance) { best = key; bestDistance = distance; }
-  }
-  return best === null ? { why: 'nobody' } : { why: null, target: best };
+// ---------- The rules ----------
+
+// What a tour on the caravan's route would carry each way, or why it stays at home: { why, there, back }, where
+// `why` is null if it would set out. 'cargo': goods on the donkey that don't fit at home; 'route': no post to go
+// to; 'nothing': nothing to carry either way.
+export function plan(caravan) {
+  const home = world.objects.get(caravan.post)?.settlement, { to, there, back } = caravan.route;
+  if (carrying(caravan)) return { why: 'cargo' };
+  const other = to !== null ? world.objects.get(to) : null;
+  if (other?.type !== 'post' || to === caravan.post) return { why: 'route' };
+  const amountThere = there ? Math.min(STACK, spare(home, there), room(other.settlement, there)) : 0;
+  const amountBack = back ? Math.min(STACK, spare(other.settlement, back), room(home, back)) : 0;
+  return { why: amountThere || amountBack ? null : 'nothing', there: amountThere, back: amountBack };
 }
 
 // Walk to beside the post at `postKey`; false if there is no way
@@ -95,38 +125,51 @@ function setOut(caravan, postKey) {
 
 function goHome(caravan) {
   caravan.state = 'back';
-  caravan.target = null;
   if (!setOut(caravan, caravan.post)) arriveHome(caravan);
 }
 
 function arriveHome(caravan) {
-  caravan.state = 'home'; caravan.path = [];
+  caravan.state = 'home'; caravan.path = []; caravan.trip = null;
   if (caravan.light) world.lightChanges++;
   caravan.light = 0;
   caravan.nextLook = world.time + LOOK_EVERY;
-  // Into the larders, the nearest to the post first
-  const home = world.objects.get(caravan.post).settlement, [pi, pj] = tileOf(caravan.post);
-  const larders = [...world.objects].filter(([, object]) => object.type === 'larder' && object.settlement === home && object.potatoes < LARDER_HOLDS)
-    .map(([key, larder]) => { const [i, j] = tileOf(key); return { key, larder, distance: Math.hypot(i - pi, j - pj) }; })
-    .sort((a, b) => a.distance - b.distance);
-  for (const { key, larder } of larders) {
-    if (!caravan.carrying) break;
-    const put = Math.min(caravan.carrying, LARDER_HOLDS - larder.potatoes);
-    larder.potatoes += put; caravan.carrying -= put;
-    redrawObject(key);
-  }
+  unload(caravan, world.objects.get(caravan.post).settlement, caravan.post);
 }
 
+// At the other post: unload, then load what goes back, by the rules as they stand now
 function trade(caravan) {
-  const source = world.objects.get(caravan.target).settlement, home = world.objects.get(caravan.post).settlement;
-  const amount = Math.max(0, Math.min(CARRIES, food(source) - KEEPS, larderRoom(home)));
-  if (amount) {
-    const [ti, tj] = tileOf(caravan.target);
-    pay(amount, ti, tj, source, 'potatoes');
-    caravan.carrying = amount;
-    world.tally.traded += amount;
+  const other = world.objects.get(caravan.trip.to), home = world.objects.get(caravan.post).settlement;
+  const before = caravan.cargo[caravan.trip.there] ?? 0;
+  unload(caravan, other.settlement, caravan.trip.to);
+  world.tally.traded += before - (caravan.cargo[caravan.trip.there] ?? 0);
+  const back = caravan.trip.back;
+  if (back) {
+    const amount = Math.max(0, Math.min(STACK - caravan.cargo[back], spare(other.settlement, back), room(home, back)));
+    if (amount) {
+      const [i, j] = tileOf(caravan.trip.to);
+      pay(amount, i, j, other.settlement, back);
+      caravan.cargo[back] += amount;
+      world.tally.traded += amount;
+    }
   }
   goHome(caravan);
+}
+
+function look(caravan) {
+  const home = world.objects.get(caravan.post).settlement;
+  // Goods left on the donkey from the last tour go in first, as soon as there is room
+  if (carrying(caravan)) unload(caravan, home, caravan.post);
+  const { why, there } = plan(caravan);
+  if (why) return;
+  caravan.trip = { ...caravan.route };
+  caravan.state = 'out';
+  if (!setOut(caravan, caravan.trip.to)) { caravan.state = 'home'; caravan.trip = null; caravan.noWay = true; return; }
+  caravan.noWay = false;
+  if (there) {
+    const [i, j] = tileOf(caravan.post);
+    pay(there, i, j, home, caravan.trip.there);
+    caravan.cargo[caravan.trip.there] += there;
+  }
 }
 
 export function updateCaravans(delta) {
@@ -137,14 +180,10 @@ export function updateCaravans(delta) {
     if (caravan.state === 'home') {
       if (world.time < caravan.nextLook) continue;
       caravan.nextLook = world.time + LOOK_EVERY;
-      const { why, target } = whyHome(caravan);
-      if (why) continue;
-      caravan.target = target;
-      caravan.state = 'out';
-      if (!setOut(caravan, target)) { caravan.state = 'home'; caravan.target = null; }
+      look(caravan);
       continue;
     }
-    if (caravan.state === 'out' && world.objects.get(caravan.target)?.type !== 'post') { goHome(caravan); continue; }
+    if (caravan.state === 'out' && world.objects.get(caravan.trip.to)?.type !== 'post') { goHome(caravan); continue; }
     const tileI = Math.floor(caravan.i), tileJ = Math.floor(caravan.j);
     let distance = PARTY_SPEED * delta;
     while (caravan.path.length) {
@@ -172,4 +211,21 @@ export function caravanAt(i, j) {
   return best;
 }
 
-export const caravanOf = postKey => world.caravans.find(caravan => caravan.post === postKey) ?? null;
+// ---------- Names ----------
+
+// A name for a new trading post, offered when it is built: two parts, a thing of the cave and a word for a small
+// place (a nook, a dell, a croft), never one that sounds like a town. Not one already taken.
+const NAME_STARTS = ['Moss', 'Ember', 'Glim', 'Fern', 'Ash', 'Bramble', 'Thistle', 'Wick', 'Cinder', 'Dusk', 'Lichen',
+  'Root', 'Mole', 'Glow', 'Pebble', 'Tallow', 'Flint', 'Murk', 'Drip', 'Hob', 'Nettle', 'Toad', 'Candle', 'Spore',
+  'Soot', 'Rush', 'Gloam', 'Burr', 'Mire', 'Lantern'];
+const NAME_ENDS = ['nook', 'dell', 'cot', 'hollow', 'hearth', 'stead', 'end', 'bottom', 'combe', 'dingle', 'holt',
+  'croft', 'hole', 'knap', 'fold', 'den'];
+export const NAME_LONGEST = 14;
+export function suggestName() {
+  const taken = new Set([...world.objects.values()].filter(object => object.type === 'post').map(object => object.name?.toLowerCase()));
+  for (let tries = 0; tries < 100; tries++) {
+    const name = pick(NAME_STARTS) + pick(NAME_ENDS);
+    if (name.length <= NAME_LONGEST && !taken.has(name.toLowerCase())) return name;
+  }
+  return 'Trading post';
+}

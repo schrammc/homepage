@@ -522,9 +522,16 @@ async function roundtrip(seeds, minutes) {
         if (distance > 2 && roomFor(target) && litToBuild(target) && (!best || distance < best.distance)) best = { ...target, distance };
       }
       if (!best) continue;
-      world.objects.set(keyOf(best.i, best.j), { ...newPost(), settlement: object.settlement });
+      world.objects.set(keyOf(best.i, best.j), { ...newPost(), name: `Post ${object.settlement}`, settlement: object.settlement });
       rebuildOccupancy();
       world.caravans.push(newCaravan(keyOf(best.i, best.j)));
+    }
+    // Routes both ways, for goods the camps have beyond their reserve at the start: the first camp (a full larder)
+    // sends potatoes and fetches stalks, the second (14 stalks) sends stalks
+    const [first, second] = world.caravans;
+    if (first && second) {
+      first.route = { to: second.post, there: 'potatoes', back: 'stalks' };
+      second.route = { to: first.post, there: 'stalks', back: null };
     }
     // An exploration party sent off into the dark: its lantern goes out as the game is saved, so the lurkers hunt it
     // in the minutes played after
@@ -535,7 +542,7 @@ async function roundtrip(seeds, minutes) {
     const saved = snapshot();
     run(steps);
     const played = snapshot();
-    const summary = `${world.people.length} people, ${world.lurkers.length} lurkers, ${world.objects.size} objects, ${world.tally.destroyed} lost, ${world.tally.partiesLost} parties lost, ${world.caravans.length} caravans (${world.caravans.map(caravan => caravan.state).join(', ')}), ${world.tally.traded} potatoes traded`;
+    const summary = `${world.people.length} people, ${world.lurkers.length} lurkers, ${world.objects.size} objects, ${world.tally.destroyed} lost, ${world.tally.partiesLost} parties lost, ${world.caravans.length} caravans (${world.caravans.map(caravan => caravan.state).join(', ')}), ${world.tally.traded} goods traded`;
     generate(seed + 1); run(300);
     const extra = loadGame(JSON.parse(saved));
     run(steps);

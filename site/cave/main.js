@@ -11,9 +11,9 @@ import { world, TENT_LENGTH, TENT_DEPTH, PILE_HOLDS, LARDER_HOLDS, COSTS, FOOD_C
 import { lit, litToBuild, nearLight, fieldLight, GRASS_GROWS_ABOVE, FIRE_BEYOND_LIGHT } from './light.js?v=ASSET_VERSION';
 import { STEP, step, foundCamp, STARVES_AFTER } from './simulation.js?v=ASSET_VERSION';
 import { newParty, sendParty, partyAt, PARTY_LIGHT_SECONDS } from './parties.js?v=ASSET_VERSION';
-import { newCaravan, caravanAt, caravanOf, postOf, whyHome, CARRIES, KEEPS } from './caravans.js?v=ASSET_VERSION';
+import { newCaravan, caravanAt, caravansOf, postOf, plan, suggestName, CARAVANS_PER_POST, GOODS, STACK, KEEPS, NAME_LONGEST } from './caravans.js?v=ASSET_VERSION';
 import { MARKER_RANGE, tentsServedBy, tentsAMarkerWouldServe, rangeTiles, markerReach, settlementCovering, settlementRangeTiles } from './range.js?v=ASSET_VERSION';
-import { useStickCursor, drawHud, hudAt, TOOLS } from './hud.js?v=ASSET_VERSION';
+import { useStickCursor, drawHud, hudAt, TOOLS, drawPostMenu, postMenuAt, drawNameBox } from './hud.js?v=ASSET_VERSION';
 import { buildStatic, redrawAreas, repaintTiles } from './static.js?v=ASSET_VERSION';
 import { drawMenu, menuAt, menuButtons } from './title.js?v=ASSET_VERSION';
 import { startSound, toggleSound, soundOn, updateSound, playBuild, playRemove } from './sound.js?v=ASSET_VERSION';
@@ -105,7 +105,7 @@ const BUILT = {
   fire: 'A new fire. It burns four minutes unless workers feed it, and pushes the light outward.',
   field: 'Workers plant a field near their tent once it is lit well enough to grow, and bring the potatoes to a larder.',
   larder: 'Every tent eats a potato a minute from a larder within its range.',
-  post: `A trading post, with its caravan. While the camp has no field, the caravan fetches up to ${CARRIES} potatoes at a time from the nearest other camp with a trading post and more than ${KEEPS} in its larders.`,
+  post: 'A trading post, with a caravan. Click the post to give the caravan a route.',
   marker: `A marker within a tent's range stretches it by ${MARKER_RANGE} steps of walking from the marker, and a second marker within that by ${MARKER_RANGE} more, as long as both are lit.`,
 };
 
@@ -140,8 +140,12 @@ function useTool(tile) {
     hint = BUILT[tool] ?? 'You can only build in the light.';
   }
   rebuildOccupancy();
-  // A trading post comes with its caravan, resting beside it once the post blocks its tiles
-  if (tool === 'post') world.caravans.push(newCaravan(keyOf(target.i, target.j)));
+  // A trading post comes with a caravan, resting beside it once the post blocks its tiles, and is named at once
+  if (tool === 'post') {
+    const key = keyOf(target.i, target.j);
+    world.caravans.push(newCaravan(key));
+    startNaming(key, true);
+  }
   world.redraw.push(target);
 }
 
@@ -154,7 +158,13 @@ function clickWhileInspecting(tile) {
     hint = chosenParty ? CHOSEN_HINT : 'Hover anything built to inspect it.';
     return;
   }
-  if (!chosenParty) return;
+  if (!chosenParty) {
+    // A trading post, or one of its caravans, opens the post's menu
+    const anchor = world.occupied.get(keyOf(tile.i, tile.j)), caravan = caravanAt(tile.i, tile.j);
+    const post = caravan ? caravan.post : anchor !== undefined && world.objects.get(anchor).type === 'post' ? anchor : null;
+    if (post !== null) { postMenu = post; hint = 'Click a value to change it. Escape or X closes the menu.'; }
+    return;
+  }
   if (chosenParty.light <= 0) hint = 'The party\'s lantern is out. It goes nowhere in the dark.';
   else if (!sendParty(chosenParty, tile.i, tile.j)) hint = 'The party can\'t get there: it needs open floor and a way to it.';
   else hint = CHOSEN_HINT;
@@ -177,19 +187,94 @@ function found() {
   }[failed.why];
 }
 
+// ---------- Trading posts: names, the menu, what caravans do ----------
+
+const GOOD_NAMES = { stalks: 'stalks', potatoes: 'potatoes' };
+const capital = word => word[0].toUpperCase() + word.slice(1);
+const postName = key => (key !== null && world.objects.get(key)?.type === 'post' ? world.objects.get(key).name : null);
+const cargoText = caravan => GOODS.filter(kind => caravan.cargo[kind]).map(kind => `${caravan.cargo[kind]} ${GOOD_NAMES[kind]}`).join(' and ');
+
 // What a caravan is doing, or why it stays at home
-function describeCaravan(caravan) {
-  const home = world.objects.get(caravan.post)?.settlement, cargo = caravan.carrying ? ` with ${caravan.carrying} potatoes` : '';
-  const name = `The caravan of Camp ${home}`;
-  if (caravan.state === 'out') return `${name} is on the way to Camp ${world.objects.get(caravan.target)?.settlement} for food.`;
-  if (caravan.state === 'back') return `${name} is on the way home${cargo}.`;
-  const reason = {
-    full: `It has ${caravan.carrying} potatoes that didn't fit into the larders, and waits for room.`,
-    field: 'The camp grows its own food.',
-    room: 'The larders are full, or there are none.',
-    nobody: `No other camp with a trading post has more than ${KEEPS} potatoes.`,
-  }[whyHome(caravan).why] ?? 'It is about to set out for food.';
-  return `${name} rests at home. ${reason}`;
+function caravanStatus(caravan) {
+  const cargo = cargoText(caravan), withCargo = cargo ? ` with ${cargo}` : '';
+  if (caravan.state === 'out') return `On the way to ${postName(caravan.trip.to) ?? 'a trading post'}${withCargo}.`;
+  if (caravan.state === 'back') return `On the way home${withCargo}.`;
+  const why = plan(caravan).why;
+  if (why === 'cargo') return `Waits at home with ${cargo} that don't fit into the stores.`;
+  if (why === 'route') return 'Rests at home. Choose a trading post for it to go to.';
+  if (why === 'nothing') {
+    const { there, back } = caravan.route;
+    if (!there && !back) return 'Rests at home. Choose what it takes there or brings back.';
+    return `Rests at home: nothing to carry. A camp gives what it has beyond ${KEEPS}, up to ${STACK}, as far as the other end has room.`;
+  }
+  if (caravan.noWay) return `Can't find a way to ${postName(caravan.route.to)}.`;
+  return 'About to set out.';
+}
+
+const describeCaravan = caravan => `The caravan of ${postName(caravan.post)}: ${caravanStatus(caravan).replace(/^./, letter => letter.toLowerCase())}`;
+
+// The menu of the post the player clicked, or null; and the name being typed for a post, or null
+let postMenu = null, naming = null;
+
+function startNaming(key, isNew) {
+  const name = world.objects.get(key).name ?? suggestName();
+  world.objects.get(key).name = name;
+  naming = { post: key, text: name, selected: true, before: name, isNew };
+  hint = isNew ? 'Name the new trading post: type, Enter to keep the name.' : 'Type a new name, Enter to keep it.';
+}
+
+function finishNaming(keep) {
+  const post = world.objects.get(naming.post);
+  if (post) post.name = keep && naming.text.trim() ? naming.text.trim() : naming.before;
+  if (naming.isNew && post) hint = `${post.name}, with a caravan. Click the post to give the caravan a route.`;
+  naming = null;
+}
+
+function typeName(event) {
+  const key = event.key;
+  if (key === 'Enter') finishNaming(true);
+  else if (key === 'Escape') finishNaming(false);
+  else if (key === 'Backspace') { naming.text = naming.selected ? '' : naming.text.slice(0, -1); naming.selected = false; }
+  else if (key.length === 1 && /[A-Za-z0-9 '-]/.test(key)) {
+    if (naming.selected) { naming.text = ''; naming.selected = false; }
+    if (naming.text.length < NAME_LONGEST) naming.text += key;
+  }
+  event.preventDefault();
+}
+
+const settlementName = key => `Camp ${world.objects.get(key).settlement}`;
+function menuModel(key) {
+  const post = world.objects.get(key);
+  return {
+    name: post.name, subtitle: `Trading post of ${settlementName(key)}`,
+    caravans: caravansOf(key).map((caravan, index) => ({
+      title: `Caravan ${index + 1}`, status: caravanStatus(caravan),
+      to: postName(caravan.route.to) ?? 'Nowhere',
+      there: caravan.route.there ? capital(GOOD_NAMES[caravan.route.there]) : 'Nothing',
+      back: caravan.route.back ? capital(GOOD_NAMES[caravan.route.back]) : 'Nothing',
+    })),
+    canAdd: caravansOf(key).length < CARAVANS_PER_POST,
+  };
+}
+
+// The choice after `current` in `choices`, or before it, round and round
+const next = (choices, current, step) => choices[(choices.indexOf(current) + step + choices.length) % choices.length];
+
+// A click on a value's left half steps back through the choices, on its right half forward, as its arrows say
+function useMenu(item, x) {
+  const step = x < item.x + item.w / 2 ? -1 : 1;
+  const key = postMenu, caravan = caravansOf(key)[item.index];
+  if (item.action === 'close') postMenu = null;
+  if (item.action === 'rename') startNaming(key, false);
+  if (item.action === 'add') { world.caravans.push(newCaravan(key)); hint = 'A new caravan. Give it a route.'; }
+  if (item.action === 'to') {
+    const others = [...world.objects].filter(([other, object]) => object.type === 'post' && other !== key)
+      .sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([other]) => other);
+    caravan.route.to = next([null, ...others], caravan.route.to, step);
+    if (!others.length) hint = 'There is no other trading post yet. Build one in another camp.';
+  }
+  if (item.action === 'there' || item.action === 'back') caravan.route[item.action] = next([null, ...GOODS], caravan.route[item.action], step);
+  if (caravan) caravan.noWay = false;
 }
 
 const minutesLeft = party => minutes(party.light * PARTY_LIGHT_SECONDS * 1000);
@@ -235,7 +320,7 @@ function overlay() {
   }
   if (hoveredParty) return { party: { party: hoveredParty, chosen: false }, text: `${describeParty(hoveredParty)} Click it to choose it.` };
   const hoveredCaravan = caravanAt(hover.i, hover.j);
-  if (hoveredCaravan) return { text: describeCaravan(hoveredCaravan) };
+  if (hoveredCaravan) return { text: `${describeCaravan(hoveredCaravan)} Click its post for its route.` };
   const anchor = world.occupied?.get(keyOf(hover.i, hover.j));
   if (anchor === undefined) {
     // A vent is the cave's, not the player's, but worth a word once it has been seen
@@ -287,8 +372,8 @@ function describe(object, i, j) {
     return fieldLight(i, j) >= GRASS_GROWS_ABOVE ? 'A bare field, waiting for a worker to plant it.' : 'A bare field, too dark for anything to grow.';
   }
   if (object.type === 'post') {
-    const caravan = caravanOf(keyOf(i, j));
-    return `A trading post.${caravan ? ` ${describeCaravan(caravan)}` : ''}`;
+    const count = caravansOf(keyOf(i, j)).length;
+    return `${object.name}, the trading post of Camp ${object.settlement}, with ${count === 1 ? 'one caravan' : `${count} caravans`}. Click it for its menu.`;
   }
   if (object.abandoned) return 'An abandoned tent. Its people went hungry for too long and left.';
   if (object.hungrySince !== null) return `A hungry tent: no potatoes in a larder within its range. Its people leave in ${minutes(STARVES_AFTER - (world.time - object.hungrySince))}.`;
@@ -303,6 +388,7 @@ const seedInAddress = Number.parseInt(new URLSearchParams(location.search).get('
 // mushroom beds with soil near, to found the first camp there or wherever the player finds better
 function newCave(caveSeed) {
   tool = 'inspect'; hint = START_HINT; hover = null; hudHover = null; shownSettlement = null;
+  postMenu = null; naming = null;
   const [i, j] = generate(caveSeed);
   world.objects.delete(keyOf(i, j));
   rebuildOccupancy();
@@ -385,19 +471,20 @@ function selectTool(name) {
   if (name === tool && name !== 'inspect') name = 'inspect';
   tool = name;
   chosenParty = null;
+  postMenu = null;
   if (name === 'inspect') hint = 'Hover anything built to inspect it.';
   if (name === 'remove') hint = 'Click anything built to take it away. Nothing comes back, and a woodpile or a larder loses what it holds.';
   if (COSTS[name] !== undefined) hint = `${costOf(name)}, taken from the woodpiles. You can only build in the light.`;
   if (name === 'fire') hint = `${costOf(name)}, taken from the woodpiles. A fire can stand up to ${FIRE_BEYOND_LIGHT} tiles beyond the light, within a settlement's range.`;
   if (name === 'party') hint = `${costOf(name)}, taken from the woodpiles and larders. It sets out from the light within a settlement's range, to found a new camp away from the others.`;
-  if (name === 'post') hint = `${costOf(name)}, one to a settlement. Its caravan fetches food from other camps with a trading post while this one has no field.`;
+  if (name === 'post') hint = `${costOf(name)}, one to a settlement. Its caravans carry goods to other trading posts and back, on routes you give them.`;
   if (name === 'marker') hint = `${costOf(name)}. Lit within a tent's range, it stretches the range by ${MARKER_RANGE} steps of walking from itself; a second marker within that, ${MARKER_RANGE} more.`;
 }
 
 // The HUD lies over the cave: what is under the pointer there is the HUD's, not the cave's
 function hudUnder(event) {
   const { x, y } = viewAt(event.clientX, event.clientY);
-  return hudAt(x, y, VIEW_W, VIEW_H);
+  return (postMenu !== null && postMenuAt(x, y, menuModel(postMenu), VIEW_W)) || hudAt(x, y, VIEW_W, VIEW_H);
 }
 
 // While inspecting, the hint line tells about the hovered object
@@ -434,6 +521,9 @@ const drawGame = (pixels, width, height) => {
   followParties();
   const settlement = settlementShown();
   drawHud(pixels, width, height, { tool, stock: stock(settlement), food: food(settlement), settlement, costs: COSTS, foodCosts: FOOD_COSTS, hint: inspected ?? hint, fast, hovered: dragging ? null : hudHover });
+  if (postMenu !== null && world.objects.get(postMenu)?.type !== 'post') postMenu = null;
+  if (postMenu !== null) drawPostMenu(pixels, width, height, menuModel(postMenu), hudHover);
+  if (naming) drawNameBox(pixels, width, height, { ...naming, now: performance.now() });
 };
 
 const drawMenuScreen = (pixels, width, height) =>
@@ -446,8 +536,11 @@ let press = null;
 canvas.addEventListener('pointerdown', event => {
   startSound();
   if (screen === 'menu') { choose(menuUnder(event)); return; }
+  // A click anywhere while naming keeps the name typed so far
+  if (naming) { finishNaming(true); return; }
   const onHud = hudUnder(event);
   if (onHud) {
+    if (onHud.menu && onHud.action) useMenu(onHud, viewAt(event.clientX, event.clientY).x);
     if (onHud.tool) selectTool(onHud.tool);
     if (onHud.action === 'speed') toggleSpeed();
     return;
@@ -482,6 +575,8 @@ canvas.addEventListener('pointerleave', () => { if (!press) { hover = null; hudH
 const TOOL_KEYS = new Map(TOOLS.map(({ tool: name, key }) => [key, name]));
 const keys = new Set();
 addEventListener('keydown', event => {
+  // While a name is typed, every key is the name's (M and the tool keys included)
+  if (naming && screen === 'game') { typeName(event); return; }
   // M stays a shortcut for the sound, wherever one is
   if (event.key === 'm' || event.key === 'M') { toggleSound(); if (screen === 'menu') openMenu(page); }
   else startSound();
@@ -491,7 +586,7 @@ addEventListener('keydown', event => {
     if (event.key === 'Escape') { if (page === 'settings') openMenu('main'); else if (inGame) resume(); }
     return;
   }
-  if (event.key === 'Escape') { openMenu('main'); return; }
+  if (event.key === 'Escape') { if (postMenu !== null) postMenu = null; else openMenu('main'); return; }
   if (event.key === 'Enter') found();
   if (event.key === 'q' || event.key === 'Q') selectTool('inspect');
   if (event.key === 'f' || event.key === 'F') toggleSpeed();

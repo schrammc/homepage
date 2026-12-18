@@ -219,7 +219,7 @@ const GLYPHS = {
   6: ['.##', '#..', '###', '#.#', '###'], 7: ['###', '..#', '.#.', '.#.', '.#.'], 8: ['###', '#.#', '###', '#.#', '###'],
   9: ['###', '#.#', '###', '..#', '##.'],
   '.': ['.', '.', '.', '.', '#'], ',': ['.', '.', '.', '#', '#'], ';': ['.', '#', '.', '#', '#'], ':': ['.', '#', '.', '#', '.'],
-  "'": ['#', '#', '.', '.', '.'], '-': ['...', '...', '###', '...', '...'], '×': ['...', '#.#', '.#.', '#.#', '...'],
+  "'": ['#', '#', '.', '.', '.'], '-': ['...', '...', '###', '...', '...'], '<': ['..#', '.#.', '#..', '.#.', '..#'], '>': ['#..', '.#.', '..#', '.#.', '#..'], '+': ['...', '.#.', '###', '.#.', '...'], '×': ['...', '#.#', '.#.', '#.#', '...'],
   '!': ['#', '#', '#', '.', '#'], '?': ['##.', '..#', '.#.', '...', '.#.'], '/': ['..#', '..#', '.#.', '#..', '#..'],
   '%': ['#.#', '..#', '.#.', '#..', '#.#'], '(': ['.#', '#.', '#.', '#.', '.#'], ')': ['#.', '.#', '.#', '.#', '#.'], ' ': ['..', '..', '..', '..', '..'],
 };
@@ -396,4 +396,95 @@ export function drawHud(frame, viewWidth, viewHeight, state) {
     icon(button.tool, button.x + (button.w - 12 * UI) / 2, button.y + 4 * UI);
     text(button.label, button.x + Math.round((button.w - textWidth(button.label) * UI) / 2 / UI) * UI, button.y + 19 * UI, labelColor);
   }
+}
+
+// ---------- A trading post's menu ----------
+//
+// Opened by clicking a post: its name (Rename), and for each caravan what it is doing and its route, as three values
+// that change with a click (the post it goes to, what it takes there, what it brings back), and a button for another
+// caravan. `model`, from main.js: { name, subtitle, caravans: [{ title, status, to, there, back }], canAdd }.
+// One layout for drawing and clicking, like the HUD's.
+
+const MENU = { x: 6, y: 24, pad: 5, column: 150, gap: 8, row: 11, button: 9, labelW: 52, statusLines: 3 };
+// A caravan's part of the menu has a fixed height, so a status that grows a line never moves the buttons under the
+// pointer
+const CARAVAN_H = 8 + 7 * MENU.statusLines + 2 + 3 * MENU.row + 4;
+
+// Two caravans side by side where the view is wide enough, else one above the other
+function menuLayout(model, viewWidth) {
+  const u = UI, x = MENU.x * u, left = x + MENU.pad * u;
+  const twoWide = 2 * MENU.column + MENU.gap + 2 * MENU.pad + 2 * MENU.x;
+  const columns = viewWidth / u >= twoWide ? 2 : 1;
+  const innerW = (columns * MENU.column + (columns - 1) * MENU.gap) * u, columnW = MENU.column * u;
+  const items = [], texts = [];
+  const top = MENU.y * u + MENU.pad * u;
+  texts.push({ line: model.name, x: left, y: top, color: colors.text, size: 2 });
+  const closeW = (textWidth('X') + 6) * u, renameW = (textWidth('Rename') + 6) * u;
+  items.push({ menu: true, action: 'close', label: 'X', x: left + innerW - closeW, y: top, w: closeW, h: MENU.button * u });
+  items.push({ menu: true, action: 'rename', label: 'Rename', x: left + innerW - closeW - 2 * u - renameW, y: top, w: renameW, h: MENU.button * u });
+  texts.push({ line: model.subtitle, x: left, y: top + 13 * u, color: colors.dim });
+  const blocksTop = top + 23 * u;
+  const slot = index => ({ x: left + (index % columns) * (columnW + MENU.gap * u), y: blocksTop + Math.floor(index / columns) * CARAVAN_H * u });
+  model.caravans.forEach((caravan, index) => {
+    const { x: cx, y: cy } = slot(index);
+    let y = cy;
+    texts.push({ line: caravan.title, x: cx, y, color: colors.chosen });
+    y += 8 * u;
+    wrap(caravan.status, MENU.column).slice(0, MENU.statusLines).forEach((line, k) => texts.push({ line, x: cx, y: y + k * 7 * u, color: colors.dim }));
+    y += (7 * MENU.statusLines + 2) * u;
+    for (const [action, label] of [['to', 'Goes to'], ['there', 'Takes there'], ['back', 'Brings back']]) {
+      texts.push({ line: label, x: cx, y: y + 2 * u, color: colors.text });
+      items.push({ menu: true, action, index, label: `< ${caravan[action]} >`, x: cx + MENU.labelW * u, y, w: columnW - MENU.labelW * u, h: MENU.button * u });
+      y += MENU.row * u;
+    }
+  });
+  let bottom = blocksTop + Math.ceil(model.caravans.length / columns) * CARAVAN_H * u;
+  if (model.canAdd) {
+    const { x: ax, y: ay } = slot(model.caravans.length);
+    items.push({ menu: true, action: 'add', label: '+ New caravan', x: ax, y: ay, w: columnW, h: MENU.button * u });
+    bottom = Math.max(bottom, ay + MENU.row * u);
+  }
+  const panel = { x, y: MENU.y * u, w: innerW + 2 * MENU.pad * u, h: bottom - MENU.y * u + (MENU.pad - 4) * u };
+  return { panel, items, texts };
+}
+
+// What the menu has at (x, y): one of its buttons, { menu: true, panel: true } for the rest of it, or null
+export function postMenuAt(x, y, model, viewWidth) {
+  const { panel, items } = menuLayout(model, viewWidth);
+  for (const item of items) if (inside(item, x, y)) return item;
+  return inside(panel, x, y) ? { menu: true, panel: true } : null;
+}
+
+export function drawPostMenu(frame, viewWidth, viewHeight, model, hovered) {
+  out = frame; width = viewWidth; height = viewHeight;
+  const { panel, items, texts } = menuLayout(model, viewWidth);
+  block(panel.x, panel.y, panel.w, panel.h, colors.panel, 0.92);
+  frameAround(panel.x, panel.y, panel.w, panel.h, colors.edge);
+  for (const { line, x, y, color, size } of texts) text(line, x, y, color, size);
+  for (const item of items) {
+    const isHovered = hovered?.menu && hovered.x === item.x && hovered.y === item.y;
+    block(item.x, item.y, item.w, item.h, colors.button);
+    frameAround(item.x, item.y, item.w, item.h, isHovered ? colors.hovered : colors.buttonEdge);
+    text(item.label, item.x + Math.round((item.w - textWidth(item.label) * UI) / 2 / UI) * UI, item.y + 2 * UI, isHovered ? colors.chosen : colors.text);
+  }
+}
+
+// ---------- Naming a trading post ----------
+//
+// A box in the middle of the view with the name being typed. `entry`: { text, selected (the whole name is marked:
+// the first letter typed replaces it), now (for the blinking cursor) }.
+export function drawNameBox(frame, viewWidth, viewHeight, entry) {
+  out = frame; width = viewWidth; height = viewHeight;
+  const u = UI, w = 190 * u, h = 40 * u, x = Math.round((width - w) / 2 / u) * u, y = Math.round((height - h) / 3 / u) * u;
+  block(x, y, w, h, colors.panel, 0.94);
+  frameAround(x, y, w, h, colors.edge);
+  text('Name this trading post', x + 6 * u, y + 6 * u, colors.dim);
+  const fieldY = y + 15 * u, fieldW = w - 12 * u;
+  block(x + 6 * u, fieldY, fieldW, 14 * u, colors.button);
+  frameAround(x + 6 * u, fieldY, fieldW, 14 * u, colors.chosen);
+  const textW = textWidth(entry.text) * 2 * u;
+  if (entry.selected && entry.text) block(x + 8 * u, fieldY + 1 * u, textW + 2 * u, 12 * u, colors.hovered);
+  text(entry.text, x + 9 * u, fieldY + 2 * u, colors.text, 2);
+  if (!entry.selected && Math.floor(entry.now / 500) % 2 === 0) block(x + 9 * u + textW + 2 * u, fieldY + 2 * u, 2 * u, 10 * u, colors.chosen);
+  text('Enter to keep it, Escape to cancel', x + 6 * u, y + 32 * u, colors.dim);
 }

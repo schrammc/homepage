@@ -18,7 +18,7 @@ import { world, MAP, seededRandom, generate, rebuildOccupancy } from './world.js
 import { refreshFields } from './lurkers.js?v=ASSET_VERSION';
 
 export const SAVE_FORMAT = 'dark-cave';
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 // upgrades[n] turns a save of version n into one of version n + 1
 const upgrades = {
@@ -31,6 +31,16 @@ const upgrades = {
   3: data => ({ ...data, version: 4, parties: [] }),
   // Version 5 has trading posts and their caravans (caravans.js). There were none before.
   4: data => ({ ...data, version: 5, caravans: [] }),
+  // Version 6 names trading posts and gives caravans routes set by hand, with two kinds of goods on the donkey.
+  // A caravan from before fetched potatoes on its own; it keeps what it carried, and waits for a route.
+  5: data => ({
+    ...data, version: 6,
+    objects: data.objects.map(([key, object]) => [key, object.type === 'post' ? { ...object, name: object.name ?? `Camp ${object.settlement} post` } : object]),
+    caravans: data.caravans.map(({ carrying, target, ...caravan }) => ({
+      ...caravan, route: { to: null, there: null, back: null }, trip: caravan.state === 'out' ? { to: target, there: null, back: 'potatoes' } : null,
+      cargo: { stalks: 0, potatoes: carrying ?? 0 },
+    })),
+  }),
 };
 
 // Typed arrays go in as base64 of their bytes: exact, and far shorter than a list of numbers
