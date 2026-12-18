@@ -130,8 +130,11 @@ export const frameLight = new Float32Array(GRID * GRID);
 // The flames burn a little above the ground, so their light centres slightly behind the fire's tile
 const FLAME_LIFT = 1 / 3;
 
-export function updateFrameLight(now, steady) {
-  frameLight.fill(0);
+// Only the samples within `region` ({ u0, u1, v0, v1 }, inclusive) are worked out: the part of the cave on
+// screen, so the cost follows the window, not the size of the cave
+export function updateFrameLight(now, steady, region) {
+  const { u0: top, u1: bottom, v0: left, v1: right } = region;
+  for (let u = top; u <= bottom; u++) frameLight.fill(0, u * GRID + left, u * GRID + right + 1);
   for (const fire of fires()) {
     const flicker = steady ? 1 : 1 + 0.035 * Math.sin(now * 0.011 + fire.phase) + 0.025 * Math.sin(now * 0.027 + fire.phase * 2);
     const radius = LIGHT_RADIUS_TILES * fireStrength(fire.fuel) * flicker, inverse = 1 / (radius * radius);
@@ -139,8 +142,9 @@ export function updateFrameLight(now, steady) {
     const ci = fire.i + 0.5 - FLAME_LIFT, cj = fire.j + 0.5 - FLAME_LIFT;
     const reach = Math.sqrt(CUTOFF) * radius;
     const sight = sightFrom(fire);
-    const u0 = Math.max(0, sight.u0, Math.ceil((ci - reach + MARGIN) * SAMPLES)), u1 = Math.min(GRID - 1, sight.u0 + sight.sampleSize - 1, Math.floor((ci + reach + MARGIN) * SAMPLES));
-    const v0 = Math.max(0, sight.v0, Math.ceil((cj - reach + MARGIN) * SAMPLES)), v1 = Math.min(GRID - 1, sight.v0 + sight.sampleSize - 1, Math.floor((cj + reach + MARGIN) * SAMPLES));
+    const u0 = Math.max(top, sight.u0, Math.ceil((ci - reach + MARGIN) * SAMPLES)), u1 = Math.min(bottom, sight.u0 + sight.sampleSize - 1, Math.floor((ci + reach + MARGIN) * SAMPLES));
+    const v0 = Math.max(left, sight.v0, Math.ceil((cj - reach + MARGIN) * SAMPLES)), v1 = Math.min(right, sight.v0 + sight.sampleSize - 1, Math.floor((cj + reach + MARGIN) * SAMPLES));
+    if (u0 > u1 || v0 > v1) continue;  // off screen
     for (let u = u0; u <= u1; u++) {
       const di2 = (u / SAMPLES - MARGIN - ci) ** 2;
       const row = u * GRID, sightRow = (u - sight.u0) * sight.sampleSize - sight.v0;

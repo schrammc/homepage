@@ -120,8 +120,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   two positions, so they walk smoothly at 30 fps.
 - **Light:** every fire lights the area around it with an inverse-fourth falloff over about 4.5 tiles, with a
   slight flicker. One field in world coordinates: the rules read a steady value per tile (`lightAt`, recomputed
-  when the light changes, `world.lightChanges`), the renderer a grid of four samples per tile with flicker, recomputed each frame and
-  interpolated per pixel. Render cost per pixel doesn't depend on the number of fires (about 7 ms a frame with
+  when the light changes, `world.lightChanges`), the renderer a grid of four samples per tile with flicker, recomputed each frame for
+  the part of the cave on screen (`visibleSamples`) and interpolated per pixel. Render cost per pixel doesn't depend on the number of fires (about 7 ms a frame with
   about ninety fires in the check; it was about 60 ms with fifty before the light grid).
 - **Shadows:** a fire lights a point only if the straight line to it crosses no tall rock (20 px and more; the
   rubble cut down in front of the floor is lower than the flames and casts none). The side of a rock facing the

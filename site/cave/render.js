@@ -539,13 +539,30 @@ function blend(at, color, alpha) {
   out[index + 2] += (color[2] - out[index + 2]) * alpha;
 }
 
+// The samples of the light grid the frame can read: those under the view's corners and everything between, with
+// room below for tall walls, whose light is read at their own tile further down, and one sample more each way
+// for the interpolation
+const WALL_BELOW = 64;
+function visibleSamples() {
+  let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+  for (const [x, y] of [[0, 0], [VIEW_W, 0], [0, VIEW_H + WALL_BELOW], [VIEW_W, VIEW_H + WALL_BELOW]]) {
+    const across = (x + camera.x - OX) / HALF_W, down = (y + camera.y - OY) / HALF_H;
+    const u = ((across + down) / 2 + MARGIN) * SAMPLES, v = ((down - across) / 2 + MARGIN) * SAMPLES;
+    u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
+  }
+  return {
+    u0: Math.max(0, Math.floor(u0) - 2), u1: Math.min(GRID - 1, Math.ceil(u1) + 2),
+    v0: Math.max(0, Math.floor(v0) - 2), v1: Math.min(GRID - 1, Math.ceil(v1) + 2),
+  };
+}
+
 // `overlay` is what the cursor shows, or null: `footprint` is where the next click goes or what is inspected
 // ({ i, j, length, depth, valid }), `range` a set of tile keys to draw a line around, `fuel` a fire's { i, j, fuel }.
 // `between` is how far the clock is between the last simulation step and the next, from 0 to 1.
 // `drawOver(pixels, width, height)`, if given, draws on top of the finished frame: the HUD.
 export function render(now, overlay, between, drawOver) {
   const camX = camera.x, camY = camera.y;
-  updateFrameLight(now, reducedMotion);
+  updateFrameLight(now, reducedMotion, visibleSamples());
 
   // Terrain times light, quantised into a few dithered steps. Each pixel reads the light of the
   // ground point it shows (as if everything lay flat), between the four nearest samples.
@@ -583,6 +600,8 @@ export function render(now, overlay, between, drawOver) {
   // Mushrooms: they glow in the dark and need no fire. In the light they stop glowing, turn green,
   // take the fire's light like everything else, and grow stalks.
   for (const patch of world.fungus) {
+    const [px, py] = iso(patch.i + 0.5, patch.j + 0.5);
+    if (px - camX < -HALF_W - 8 || px - camX > VIEW_W + HALF_W + 8 || py - camY < -HALF_H - 8 || py - camY > VIEW_H + 24) continue;
     if (world.occupied.has(keyOf(patch.i, patch.j))) continue;  // trampled under a tent
     // In three whole steps rather than a smooth blend, as befits pixel art
     const green = Math.round(patch.green * 3) / 3;
