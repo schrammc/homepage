@@ -147,7 +147,8 @@ const FLAME_LIFT = 1 / 3;
 // screen, so the cost follows the window, not the size of the cave
 export function updateFrameLight(now, steady, region) {
   const { u0: top, u1: bottom, v0: left, v1: right } = region;
-  for (let u = top; u <= bottom; u++) frameLight.fill(0, u * GRID + left, u * GRID + right + 1);
+  // Whole rows in one go: a fill per row costs more than the few samples it would leave alone
+  frameLight.fill(0, top * GRID, (bottom + 1) * GRID);
   for (const fire of fires()) {
     const flicker = steady ? 1 : 1 + 0.035 * Math.sin(now * 0.011 + fire.phase) + 0.025 * Math.sin(now * 0.027 + fire.phase * 2);
     const radius = LIGHT_RADIUS_TILES * fireStrength(fire.fuel) * flicker, inverse = 1 / (radius * radius);
