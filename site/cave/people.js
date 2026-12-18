@@ -258,7 +258,8 @@ function chooseTask(person) {
   const [ti, tj] = tileOf(person.tent);
   for (let tries = 0; tries < 8; tries++) {
     const i = Math.floor(ti + 1 - 4 + world.random() * 9), j = Math.floor(tj + 0.5 - 4 + world.random() * 9);
-    if (!walkable(i, j) || lightAt(i, j) < 0.3) continue;
+    // Not to stand about on a field: people walk across one, they don't loiter in the crop
+    if (!walkable(i, j) || world.occupied.has(keyOf(i, j)) || lightAt(i, j) < 0.3) continue;
     const end = { i: i + 0.2 + world.random() * 0.6, j: j + 0.2 + world.random() * 0.6 };
     if (walkTo(person, (a, b) => a === i && b === j, i, j, end) && pathLength(person) <= 8) { person.task = 'wander'; return; }
     person.path = [];

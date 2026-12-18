@@ -304,6 +304,10 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   and withers back over 30 s in the dark; once gone the field is bare again. Drawn per frame on top of the soil,
   in four sizes: sprouts, small and full bushes, and the full bush in flower when ripe. A ripe field is dug up
   (2.5 s) into a sack of 4 potatoes, carried over the shoulder to a larder.
+  Anyone walks across a field (people, lurkers, parties), and a tent's range reaches over it; only building on it is
+  refused. Until December 2026 a field blocked like anything built, and on the small soil patches a few fields side
+  by side cut off the range behind them (on five bases, one field alone took 2–6 tiles off the range). People still
+  don't pick a field as a spot to wander to.
 - **Larders:** 2 × 2, hold 15 potatoes (`LARDER_HOLDS`), heaped 3 × 3, 2 × 2 and 2 so the fill shows. Workers
   bring potatoes there; tents eat from them.
 - **Eating:** each tent eats one potato every minute (`EAT_EVERY`) from the nearest larder whose centre is within
@@ -330,7 +334,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   passage. Decided over
   roads (cheaper walking on painted tiles): one click instead of painting, and the area reads at a glance.
 - **Range:** what a tent's people reach on foot: every tile within 8 steps of walking from the tent's own tiles
-  (`WORK_RANGE`; one per step, √2 diagonally, around walls and objects, never squeezing diagonally between two
+  (`WORK_RANGE`; one per step, √2 diagonally, around walls and objects but across fields, never squeezing diagonally between two
   blocked tiles), plus what stands right beside those tiles (fires, woodpiles, fields are worked from beside),
   plus what markers add. It ignores light; the work itself needs light (lit paths, lit tiles beside the target).
   A 2 × 2 object counts if any of its tiles is in range (`footprintInRange`). Worked out per tent (about 0.4 ms)
@@ -484,7 +488,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - People still vanish when they go inside, and stalks they carry go with them (plan step 3).
 - People carrying potatoes with no larder in range that has room keep carrying them and wander.
 - Tents eat without anyone carrying food to them, and a dark, empty tent eats as much as a busy one.
-- A woodpile (or a field, or a larder) in a one-tile passage blocks it: workers can't get past, and beds behind it can't be harvested.
+- A woodpile (or a larder) in a one-tile passage blocks it: workers can't get past, and beds behind it can't be harvested.
   Nothing warns about that yet.
 - Walls are only cut down when they stand directly in front of floor; taller ones further forward still hide
   floor, which the ghosts work around. Mushrooms, flames and lurkers behind walls stay hidden (a hidden fire

@@ -7,7 +7,8 @@ import { lightAt, LIGHT_TO_WORK_IN } from './light.js?v=ASSET_VERSION';
 import { walkingDistances } from './paths.js?v=ASSET_VERSION';
 
 // The range is what a tent's people reach on foot: every tile within WORK_RANGE of walking from the tent
-// (one per step, √2 diagonally, around walls, never squeezing diagonally between two blocked tiles), plus what
+// (one per step, √2 diagonally, around walls and objects but across fields, never squeezing diagonally between
+// two blocked tiles), plus what
 // stands right beside those tiles (fires, woodpiles, fields: you work them from beside). Rock cuts the range off
 // where a circle would reach through it.
 //

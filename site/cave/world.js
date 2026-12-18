@@ -49,7 +49,8 @@ export const world = {
   // Objects are stored by their anchor tile (the one farthest back); occupied maps every tile they cover to that anchor
   objects: null,
   occupied: null,
-  // 1 for every tile nobody can step on (rock, water, a stalagmite, an object), 0 for open floor: rebuilt with
+  // 1 for every tile nobody can step on (rock, water, a stalagmite, an object other than a field), 0 for open floor
+  // and fields: rebuilt with
   // the occupancy, as the paths ask about tiles hundreds of thousands of times
   blocked: null,
   // Grass on every floor tile: an amount from 0 to 1 that grows in the light and dies in the dark,
@@ -165,10 +166,14 @@ export function rebuildOccupancy() {
     const [i, j] = tileOf(key);
     for (let a = 0; a < length; a++) for (let b = 0; b < depth; b++) world.occupied.set(keyOf(i + a, j + b), key);
   }
+  // A field is dug soil, not a wall: anyone may walk across it (people, lurkers, parties) and a tent's range reaches
+  // over it. Nothing can be built on it (roomFor reads the occupancy). Until December 2026 fields blocked like
+  // anything built, and on the small soil patches a few fields side by side cut the range behind them off.
   world.blocked = new Uint8Array(MAP * MAP);
   for (let i = 0; i < MAP; i++) for (let j = 0; j < MAP; j++) {
-    const key = keyOf(i, j);
-    if (world.tiles[i][j] !== FLOOR || world.spires.has(key) || world.occupied.has(key)) world.blocked[key] = 1;
+    const key = keyOf(i, j), anchor = world.occupied.get(key);
+    const builtOn = anchor !== undefined && world.objects.get(anchor).type !== 'field';
+    if (world.tiles[i][j] !== FLOOR || world.spires.has(key) || builtOn) world.blocked[key] = 1;
   }
 }
 
