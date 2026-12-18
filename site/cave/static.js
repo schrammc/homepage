@@ -571,15 +571,6 @@ function drawPost(i, j) {
   fringe(u1, v0, u1, v1);
 }
 
-// A marker: a pole with an arm at the top, on which the lantern hangs (drawn each frame, see drawLantern)
-export const MARKER_HEIGHT = 18;
-function drawMarker(i, j) {
-  const [x, y] = iso(i + 0.5, j + 0.5);
-  for (let h = 0; h < MARKER_HEIGHT; h++) { dot(x, y - h, logDark); dot(x + 1, y - h, h % 5 === 2 ? logDark : log); }
-  dot(x - 1, y, logDark); dot(x + 2, y, logDark);  // a few stones at the foot
-  for (let k = 2; k <= 4; k++) dot(x + k, y - MARKER_HEIGHT + 1, logDark);
-}
-
 function drawFirePit(i, j) {
   const [x, y] = iso(i + 0.5, j + 0.5);
   for (let k = 0; k < 8; k++) {
@@ -625,7 +616,6 @@ function drawTile(i, j, drawAt) {
   if (object.type === 'tent') drawTent(ai, aj, object.variant, object.abandoned);
   if (object.type === 'fire') drawFirePit(ai, aj);
   if (object.type === 'pile') drawStockpile(ai, aj, object);
-  if (object.type === 'marker') drawMarker(ai, aj);
   if (object.type === 'post') drawPost(ai, aj);
   if (object.type === 'mine') drawMine(ai, aj, object);
   if (object.type === 'forge') drawForge(ai, aj);

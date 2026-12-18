@@ -11,7 +11,7 @@ This file and `tools/` are excluded from the deploy.
   growth) and for the picture.
 - `simulation.js` – what happens on its own: fires burning, grass, mushrooms, crops, eating; the starting base.
 - `people.js` – the people: coming out of tents and going home, and the worker's priority list.
-- `range.js` – how far a tent's people go: the walk from the tent and what markers add.
+- `range.js` – a settlement's range: the lit ground its people can walk to from its fires.
 - `explored.js` – what the player has seen of the cave: the fog over the unknown.
 - `parties.js` – exploration parties: a donkey, three people and a lantern, walked through the dark to found a
   settlement.
@@ -56,12 +56,12 @@ Exceptions are made on purpose and named here; there will probably be others. **
 settlement. Settlements are meant to stay small and apart, and something has to carry a new one out into the dark.
 
 - **Infrastructure** is everything built or taken away: fires (light is what you build), tents, stockpiles, fields,
-  markers, trading posts, later guard posts. Building costs stalks and is only possible in the light. Removing a fire is a decision too.
+  trading posts, mines, forges, later guard posts. Building costs stalks and is only possible in the light. Removing a fire is a decision too.
 - **Roles:** people start as workers and harvest (stalks now, food later). The player can give them other roles
   (soldier, trader, …). Soldiers and traders don't get commands either: you assign them and build the frame they
   act in, such as a guard post at the dark edge or a trading post.
-- **People stay close to their tent** and do what is needed there. They follow a short priority list per role,
-  for example for a worker: dark around me → go home; carrying stalks → feed the hungriest fire near my tent;
+- **People stay in their camp's light** and do what is needed there. They follow a short priority list per role,
+  for example for a worker: dark around me → go home; carrying stalks → feed the hungriest fire of my camp;
   a ripe patch in the light → harvest it; otherwise wander.
 - **Watching is the third, unspoken activity**, so it has to be readable: flame size shows fuel, people visibly
   carry what they harvested, roles show on the sprite, hovering a tent or fire tells its state.
@@ -78,7 +78,7 @@ settlement. Settlements are meant to stay small and apart, and something has to 
   fed again from within a neighbouring fire's light, so a network of fires holds itself up and a lone outpost
   can die.
 - **Food:** every tent eats a potato a minute from a stockpile of potatoes within its
-  range; potatoes grow on fields in the light.
+  camp's range; potatoes grow on fields in the light.
   A field gives 4 potatoes every two minutes or so (about 1.6 a minute with the walking), so one lit field feeds
   one tent with some to spare. A tent without food for three minutes is abandoned for good. Light feeds the crops
   as well as the people, so a fire that goes out now also starves the tents around it.
@@ -221,10 +221,11 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   two buttons at the top left of the HUD, and Escape went back to inspecting (now Q alone).
 - **HUD:** drawn into the canvas, in pixels twice the cave's (`UI`), so the whole tab is the game. Along the
   bottom the stalk and food stock (two rows, a small icon and the number each) and a button for each thing to build, Fire (1), Tent (2), Pile (3, a stockpile,
-  which has a menu of its own), Field (4), Marker (5), Remove (6), Party (7, an exploration party; the buttons were
-  narrowed from 30 to 27 HUD pixels for it), Trade (8, a trading post, which has a menu of its own, see Trading posts; the stock went from side by side to two rows
-  for it, so nine buttons fit a window 1400 pixels wide), Iron (9: a mine beside ore, or a forge over a vent, one
-  button for both, as a tenth wouldn't fit 1400 pixels; the panel is 348 of the 350 HUD pixels there), with
+  which has a menu of its own), Field (4), Remove (5), Party (6, an exploration party; the buttons were
+  narrowed from 30 to 27 HUD pixels for it), Trade (7, a trading post, which has a menu of its own, see Trading posts; the stock went from side by side to two rows
+  for it, so nine buttons fit a window 1400 pixels wide), Iron (8: a mine beside ore, or a forge over a vent, one
+  button for both, as a tenth wouldn't fit 1400 pixels then; since the markers went there are eight, and room for one
+  more), with
   icon, key and cost (green, red when the stock is short; the party's 20 also when the potatoes are short), then a column of two half-height buttons: Inspect (Q)
   over the speed (F, "Speed 1x" or "Speed 2x", lit turquoise while fast). At 2x the simulation takes twice the
   steps per frame (at most five in one, as a gap of more than 250 ms isn't made up for); the camera keeps its
@@ -238,22 +239,24 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   least 0.2 (`BUILD_NEEDS_LIGHT`, as much as people need to work). A fire's light reaches that far about 6.4 tiles
   out. A fire is the exception: it may stand up to half a fire's radius beyond that, 2.25 tiles from ground lit 0.2
   (`FIRE_BEYOND_LIGHT`, `nearLight`), so a new fire can stand about 8.5 tiles from the last one instead of 6.3 and
-  pushes the light out further (on five starting bases, 40–50 more spots for a fire). It still has to be within a
-  settlement's range. A tent covers 3 × 2 tiles and needs more light at its centre (0.45,
+  pushes the light out further (on five starting bases, 40–50 more spots for a fire). That lit ground has to be a
+  settlement's range: a fire stands within 2.25 tiles of it. A tent covers 3 × 2 tiles and needs more light at its centre (0.45,
   about 4.7 tiles from a fire). A stockpile covers 2 × 2; removing it loses what it holds.
 - **Settlements** (December 2026): every object belongs to one (`object.settlement`, a number), and settlements
-  stay apart, so the player runs several small bases rather than one sprawl. Each has its own stock (its stockpiles), one range shared by all its tents (`range.js`: the walks of its living tents together, stretched
-  by its own lit markers), and its tents eat only from its own stockpiles; its people feed only its own fires and use
+  stay apart, so the player runs several small bases rather than one sprawl. Each has its own stock (its stockpiles), one range shared by all its tents (`range.js`: its light, see Range),
+  and its tents eat only from its own stockpiles; its people feed only its own fires and use
   only its own stockpiles and fields. Building takes the settlement whose range covers the spot
   (`settlementCovering`; where two reach, the one with a tent nearest), which pays and owns it; outside every
-  range nothing can be built ("Out of reach"), so a settlement grows by its range (markers), not by a chain of
-  fires. While a build tool is chosen, that settlement's range is outlined. A settlement whose tents are all
+  range nothing can be built ("Out of reach"), so a settlement grows by its light: by fires, which cost fuel for as
+  long as they burn. They keep apart: a fire may not stand within 9 tiles of another settlement's lit ground
+  (`APART`, `tooCloseToAnother`; a fire lights ground enough to work in about 6.4 tiles out, and the edges of two
+  add up), and neither may a party found a camp there. While a build tool is chosen, that settlement's range is outlined. A settlement whose tents are all
   abandoned has no range. The HUD shows the stock of the settlement under the pointer, else the last one, and a
   plaque top left names it ("Camp 1"). New settlements are founded (the starting base is settlement 1, numbered
-  by `newSettlementId`) by exploration parties; they never grow together, even where their ranges touch. Abandoning a tent counts as an
-  object change, as it shrinks the range. On the stress colony each starting base is its own settlement; the step
+  by `newSettlementId`) by exploration parties; they never grow together, even where their ranges would touch.
+  Abandoning a tent counts as an object change, as the last one's going ends the range. On the stress colony each starting base is its own settlement; the step
   time stayed the same (median 0.20 ms, 99th percentile 1.8 ms).
-- **Costs:** a fire costs 2 stalks, a tent 4, a field 2, a marker 3, a trading post 6, a mine 8, a forge 12, a stockpile nothing,
+- **Costs:** a fire costs 2 stalks, a tent 4, a field 2, a trading post 6, a mine 8, a forge 12, a stockpile nothing,
   an exploration party 20 stalks and 10 potatoes (`COSTS`, `FOOD_COSTS`, potatoes from the settlement's stockpiles, nearest first). They are taken at once from the
   settlement's stockpiles, nearest to the build first (a pile being cleared of that kind before all others); its piles together are its stock, shown in the HUD. Removing
   gives nothing back. A new fire still starts full.
@@ -268,7 +271,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   as that allows, off soil), then a tent, a stockpile with the party's 14 stalks and another with its 10 potatoes,
   placed as the starting base (`buildStartingBase` with `supplies`); the other 6 stalks are the tent and the fire.
   The party is gone into the camp. It is refused, and nothing changes, where the camp doesn't fit, where it would
-  stand in another settlement's range (`coveredByAnother`: settlements stay apart), or in the dark.
+  stand within 9 tiles of another settlement's light (`tooCloseToAnother`: settlements stay apart), or in the dark.
   Its lantern burns 4 minutes in the dark (`PARTY_LIGHT_SECONDS`), a light of 0.6 of a fire's radius (`PARTY_LIGHT`) that dims as
   a fire does. Standing in the light of a fire or a vent (0.2, the light to work in, from those alone: `inPlaceLight`
   in `light.js` leaves every lantern out, or two parties side by side would never run out) it burns nothing and fills
@@ -317,7 +320,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   from): one fire in open ground towards the middle and beside mushroom beds (up to three beds
   within 4 tiles weigh as much as the most open ground; without that, the cave of 168 × 168 put 6 of 10 first fires
   in the middle of a hall with no bed in reach), a tent in its light, a stockpile with 7 stalks
-  (half full) and a full stockpile of potatoes (15, a quarter of an hour of food; no field) within the tent's range, each placed where the most tiles around it stay open and about three tiles
+  (half full) and a full stockpile of potatoes (15, a quarter of an hour of food; no field) within the camp's range, each placed where the most tiles around it stay open and about three tiles
   from the fire, never right next to a mushroom bed (a bed at a wall may have only one open side), and never so
   that the tent's door opens into a pocket closed off from the fire: from the door there must be a lit way to the
   fire within 14 steps (one cave shut its people in with tent, a stockpile, a pond and rock). On ten test caves every
@@ -326,7 +329,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   pixel in a checkerboard fixed to the cave, so it doesn't shimmer as it moves. Remove only outlines.
 - **Inspect:** hovering a fire shows a fuel bar above it, turquoise while the fire has full reach, amber while its
   light shrinks, red when little is left (the same thresholds as the three flame sizes). Hovering a tent outlines
-  it and draws a line around the tiles within its working range (`rangeTiles`, the rule the workers use).
+  it and draws a line around its settlement's range (`rangeTiles`, the rule the workers use).
   Hovering a stockpile shows a bar for how full it is (in the colour of what lies in it), a field how far its crop has grown, a hungry tent
   a red bar for the time left before its people leave. The hint line describes whatever is hovered, in words.
 - **Fuel:** a fire burns from full to out in 4 minutes (`FIRE_BURNS_SECONDS`). Its light keeps full reach while it
@@ -348,7 +351,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - **People:** each lit tent sends out a person every 8–16 seconds, up to three. They wander to open, lit spots
   near their tent (at most 8 tiles' walk), pause, move on, and walk home and go inside when it gets dark.
 - **Work:** everyone is a worker for now, with this priority list (the stockpile adds to it, see below):
-  dark around me → go home; carrying stalks → take them to the hungriest fire within the tent's range that has
+  dark around me → go home; carrying stalks → take them to the hungriest fire within the camp's range that has
   room for a stalk, even one that is out, as long as the tile beside it is lit, and put in only what fits (the
   rest goes on to another fire or a stockpile); a fire near the tent below 90 % → walk to the nearest ripe, lit bed nobody else is on the way to and
   harvest it (1.5 s), which sets its stalks back to 0; otherwise wander. A stalk is 10 % of a full fire
@@ -378,7 +381,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   Stalks are a buffer: when every fire near a worker's tent has at least 75 % (`WELL_FED`), stalks go
   to a pile instead of a fire, and harvesting goes on while a pile in range has room. When a fire drops below
   75 % and no ripe bed is in reach, a worker fetches what the hungriest fire can take, up to 4 stalks
-  (`FETCH_AT_ONCE`), from a pile. Workers use a pile whose centre is within the tent's range and that has a lit
+  (`FETCH_AT_ONCE`), from a pile. Workers use a pile within their camp's range that has a lit
   tile beside it.
 - **Mines and forges** (December 2026): the first goods beyond fuel and food. One HUD button, Iron (9), builds
   both: over a magma vent (the pointer within a tile of one) it places a forge snapped over the vent (`ironTarget` in
@@ -414,7 +417,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   and withers back over 30 s in the dark; once gone the field is bare again. Drawn per frame on top of the soil,
   in four sizes: sprouts, small and full bushes, and the full bush in flower when ripe. A ripe field is dug up
   (2.5 s) into a sack of 4 potatoes, carried over the shoulder to a stockpile for potatoes.
-  Anyone walks across a field (people, lurkers, parties), and a tent's range reaches over it; only building on it is
+  Anyone walks across a field (people, lurkers, parties), and a camp's range reaches over it; only building on it is
   refused. Until December 2026 a field blocked like anything built, and on the small soil patches a few fields side
   by side cut off the range behind them (on five bases, one field alone took 2–6 tiles off the range). People still
   don't pick a field as a spot to wander to.
@@ -430,32 +433,28 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   another kind; haul what a mine or forge made; supply a forge with iron from a stockpile; join a mine's or forge's
   crew; harvest stalks for a stockpile with room; wander.
   Light first, then food, then the stock of stalks. A field, like a stockpile, is only worked by people whose
-  tent's range covers its centre and who can stand on a lit tile beside it.
-- **Markers:** a pole with a small lantern on top, 1 tile, 3 stalks, built in the light like everything else.
-  A lit marker (0.2, the light to work in) within a tent's range adds what lies within 5 steps of walking from it
-  (`MARKER_RANGE`); a lit marker within that adds 5 more. Two hops, no more (`MARKER_HOPS`), so people still
-  belong to a place. A marker counts for every tent that reaches it. The lantern glows while
-  the marker stretches some tent's range and is dark while it doesn't; its glow is only for the eye, it adds no
-  light to the rules and no room to build. Hovering a tent draws the stretched range; hovering a marker or
-  placing one draws what it adds in lantern yellow, and the hint says how many tents it serves. While placing,
-  the tents a marker on the hovered spot would serve are shaded and outlined in the same yellow, and the hint
-  counts them or says that no tent reaches the spot (`tentsAMarkerWouldServe`: a tent whose own walk reaches the
-  spot, or with a marker in its own walk whose reach covers it, from the cached walks, without placing anything).
-  Checked against placing a marker for real: the same tents on every lit spot of three starting bases and on 293
-  spots of the stress colony (27 tents, 12 markers); it could differ only where the marker would block a one-tile
-  passage. Decided over
-  roads (cheaper walking on painted tiles): one click instead of painting, and the area reads at a glance.
-- **Range:** what a tent's people reach on foot: every tile within 8 steps of walking from the tent's own tiles
-  (`WORK_RANGE`; one per step, √2 diagonally, around walls and objects but across fields, never squeezing diagonally between two
-  blocked tiles), plus what stands right beside those tiles (fires, stockpiles, fields are worked from beside),
-  plus what markers add. It ignores light; the work itself needs light (lit paths, lit tiles beside the target).
-  A 2 × 2 object counts if any of its tiles is in range (`footprintInRange`). Worked out per tent (about 0.4 ms)
-  and cached (`rangeOf`): the walks until objects change (`world.objectChanges`), the ranges until then or until a
-  marker turns lit or dark, not every time a fire's light shrinks; everything uses it: work, stockpiles, fields,
-  eating, and the inspect outline, which is exactly the rule. It replaced a circle of 9 tiles around the tent's
-  middle, which reached through rock: on three caves, 4–24 tiles of the old circle lie behind rock, and in open
-  ground the walk reaches slightly further. The balance check came out the same (the beds that dropped out were
-  unlit anyway).
+  camp's range covers it and who can stand on a lit tile beside it.
+- **Range** (`range.js`; by light since December 2026): a settlement's range is its light. From its fires (a fire
+  that is out too: it is fed from beside, in another's light) a flood over the walkable tiles lit 0.2 by fires and
+  vents (`placeLitAt` in `light.js`: lanterns don't count, or a caravan leaving a camp would carry the camp's reach
+  with it), in eight directions but never squeezing diagonally between two blocked tiles, plus what stands right
+  beside those tiles (fires, stockpiles, tents, fields are worked from beside). A vent's glow that joins a camp's
+  light is the camp's, so a forge at a vent belongs to the camp whose light reaches it. Everyone in a camp reaches
+  everything in it; a settlement with no living tent has no range. A 2 × 2 object counts if any of its tiles is in
+  range (`footprintInRange`). Everything uses it: work, stockpiles, fields, eating, building, and the outlines,
+  which are exactly the rule.
+  It is worked out again when objects change or the edge of the lit ground moves anywhere (`placeLitVersion`: the
+  light changes every step while a fire below half shrinks, its edge less often); a flood costs a few hundredths of
+  a millisecond. On the stress colony (27 camps) the step's median went from 0.25 to 0.54 ms, the 99th percentile
+  from 2.3 to 3.3 ms; frames stayed the same. Keeping each camp's range until the edge moved near it saved nothing,
+  as a camp's own shrinking fire moves its edge nearly every step.
+  Until December 2026 the range was what a tent's people reached on foot (8 steps of walking from the tent,
+  `WORK_RANGE`), stretched by markers: a pole with a lantern, 3 stalks, which added 5 steps of walking from itself,
+  two hops at most. They were taken out: they added reach without light, against the idea that light is the
+  territory, so the player had two maps to read (where it is lit, where the range reaches); they made sprawl cheap,
+  3 stalks once against a fire's fuel for as long as it burns; and their rule couldn't be guessed by looking. Saves
+  from before lose their markers. Before the walk, the range was a circle of 9 tiles around the tent, which reached
+  through rock. The balance check came out the same each time.
 - **Ghosts:** whatever part of a person, tent, fire pit or stockpile is covered by a wall or by another object in
   front is drawn as a gray fill with a white outline, so nothing built or working disappears behind rock. Objects
   record their depth per pixel when the static layer is built (`objectDepth`); a pixel is hidden where the depth
@@ -464,14 +463,14 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - **Paths:** A* over walkable tiles in eight directions, never diagonally between two walls; the tile path is
   then straightened wherever the straight line is clear. People follow it as a list of waypoints. Work and
   wandering keep to tiles lit at least 0.2, the light below which people turn back and go home (checked on the
-  tile they stand on), and to the tent's range, where everything they work on is anyway, so a search that finds
+  tile they stand on), and to the camp's range, where everything they work on is anyway, so a search that finds
   nothing gives up after a few hundred tiles; only the way home may cross the dark and leave the range.
   Walkability is a flat grid rebuilt with the occupancy (`world.blocked`), the heap keeps priorities and keys in
   two arrays, and A* reuses scratch arrays stamped with a search number: on a cave of 168 × 168 a search across
   it takes 0.5 ms (4 ms at worst), five times less than before.
 - **Flow fields** (`walkingDistances` from many goals at once, followed with `downhill`): one field, about 4 ms on
   a cave of 168 × 168, leads any number of walkers to the nearest goal. The lurkers walk by two, so that each
-  doesn't search the whole cave on its own; the stress check's stand-ins for hostiles use one too. `withinWalk` (ranges) is the same search with a budget.
+  doesn't search the whole cave on its own; the stress check's stand-ins for hostiles use one too.
 - **Lurkers** (`lurkers.js`): four-legged creatures, black with glowing red eyes, one per 300 open tiles and at
   least three, placed at the start anywhere in the dark, at least 10 steps from the light. They never step on
   ground lit 0.2 or more (the light people work in). One caught in the light (a fire built beside it) runs for
@@ -486,8 +485,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   fire at a time. A building is in the
   dark when none of its tiles is lit 0.2; any lurker within 25 steps then goes for it: it eats the potatoes in a
   stockpile (one every 4 s each), then gnaws at the building, whatever it is (fire pit, tent, stockpile,
-  field, marker, trading post, mine, forge), until it falls: 180 s for one lurker at a tent or forge, 150 at a mine, 120 at a fire pit or trading post, 90 at a stockpile,
-  60 at a field or marker; two take half as long. A fallen building is gone, with what it held and, for a tent,
+  field, trading post, mine, forge), until it falls: 180 s for one lurker at a tent or forge, 150 at a mine, 120 at a fire pit or trading post, 90 at a stockpile,
+  60 at a field; two take half as long. A fallen building is gone, with what it held and, for a tent,
   its people. The light is the only defence: nothing fights them, they can't die, and gnawing isn't repaired.
   They walk by two flow fields shared by all: to the edge of the light (within 15 steps of it) and to the
   buildings in the dark, worked out again every 2 s and whenever objects change. Drawn as an 8 × 5 silhouette
@@ -522,7 +521,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   in settlement 1), and the exploration parties (version 4; none before), and the caravans (version 5; none before), and the posts' names and the caravans' routes (version 6; a post
   from before is called "Camp 1 post", a caravan keeps what it carried and waits for a route), and one stockpile
   for both kinds of goods (version 7; a woodpile becomes a stockpile of stalks, a larder one of potatoes), and iron,
-  swords and tools in stockpiles and on caravans, with mines and forges (version 8); about 235 KB, nearly all of it grass. Derived things (occupancy, light, ranges, the static layer)
+  swords and tools in stockpiles and on caravans, with mines and forges (version 8), and no markers (version 9: a
+  save from before loses them); about 235 KB, nearly all of it grass. Derived things (occupancy, light, ranges, the static layer)
   are worked out again. A save names its format (`dark-cave`) and version; a change that old saves can't be
   read into raises `SAVE_VERSION` and adds an upgrade step. A save that isn't one, is newer, or is for another
   cave size is refused before anything is touched. The lurkers work out their fields on a clock of cave time

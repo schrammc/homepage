@@ -144,7 +144,7 @@ async function snapshots(directory) {
   await take('3-after-40s');
 
   // Remove the first fire, let the dark come back, and pan the camera with the keyboard
-  await page.keyboard.press('6');
+  await page.keyboard.press('5');
   await page.mouse.click(middle[0], middle[1]);
   await page.keyboard.down('ArrowLeft');
   await page.clock.runFor(400);

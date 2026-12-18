@@ -115,23 +115,6 @@ const icons = {
     ],
     colors: { G: '#6a9a3e', g: '#3f6a2c', r: '#4a3829', f: '#2a1f17' },
   },
-  marker: {
-    rows: [
-      '....ppppa...',
-      '....p...a...',
-      '....p..aYa..',
-      '....p..aWa..',
-      '....p..aYa..',
-      '....p...a...',
-      '....p.......',
-      '....p.......',
-      '....p.......',
-      '....p.......',
-      '...sps......',
-      '..ssss......',
-    ],
-    colors: { p: '#6b4428', a: '#2a2630', Y: '#ffd27a', W: '#fff1c4', s: '#5b5662' },
-  },
   party: {
     rows: [
       '.a..........',
@@ -299,11 +282,10 @@ function wrap(sentence, limit) {
 export const TOOLS = [
   { tool: 'fire', label: 'Fire', key: '1' }, { tool: 'tent', label: 'Tent', key: '2' },
   { tool: 'pile', label: 'Pile', key: '3' }, { tool: 'field', label: 'Field', key: '4' },
-  { tool: 'marker', label: 'Marker', key: '5' }, { tool: 'remove', label: 'Remove', key: '6' },
-  { tool: 'party', label: 'Party', key: '7' }, { tool: 'post', label: 'Trade', key: '8' },
-  { tool: 'iron', label: 'Iron', key: '9' },
+  { tool: 'remove', label: 'Remove', key: '5' }, { tool: 'party', label: 'Party', key: '6' },
+  { tool: 'post', label: 'Trade', key: '7' }, { tool: 'iron', label: 'Iron', key: '8' },
 ];
-// Narrow enough for nine buttons (Iron builds both mine and forge, as there was room for one more), the stock and the last column (Inspect over the speed) in a window 1400 pixels
+// Narrow enough for nine buttons, the stock and the last column (Inspect over the speed) in a window 1400 pixels; there are eight since the markers went
 // wide (700 game pixels): the stock stands in two rows, each a small icon and its number
 const BUTTON = { w: 27 * UI, h: 28 * UI }, GAP = 2 * UI, PAD = 3 * UI, STOCK_W = 34 * UI;
 const LAST_W = (textWidth('F') + Math.max(textWidth('Inspect'), textWidth('Speed 2x')) + 11) * UI, HALF_H = (BUTTON.h - GAP) / 2;

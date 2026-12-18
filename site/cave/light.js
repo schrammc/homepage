@@ -144,11 +144,20 @@ export function inPlaceLight(i, j) {
 // ---------- For the rules: one steady value per tile ----------
 
 const tileLight = new Float32Array(MAP * MAP);
+// The same from a place's own light alone, fires and vents, without the lanterns that pass through: what a
+// settlement's range follows (range.js), so a caravan walking out of a camp doesn't take the camp's reach with it
+const placeTileLight = new Float32Array(MAP * MAP);
 let tileLightFor = -1;
+// Which tiles that place light lights enough to work in, and a count bumped whenever one of them changes: a fire
+// shrinks a little every step, but the edge of the ground lit enough to work in moves less often, and the ranges only
+// need working out again when it does
+const placeLit = new Uint8Array(MAP * MAP);
+let placeLitChanges = 0;
 
 function updateTileLight() {
   tileLightFor = world.lightChanges;
   tileLight.fill(0);
+  placeTileLight.fill(0);
   for (const fire of lightSources()) {
     const radius = fire.radius;
     if (radius === 0) continue;
@@ -157,10 +166,18 @@ function updateTileLight() {
     for (let i = Math.max(0, fire.i - reach); i <= Math.min(MAP - 1, fire.i + reach); i++) {
       for (let j = Math.max(0, fire.j - reach); j <= Math.min(MAP - 1, fire.j + reach); j++) {
         const seen = sightFactor[tiles[(i - fire.i + MAX_REACH) * tileSize + j - fire.j + MAX_REACH]];
-        tileLight[i * MAP + j] += seen * contribution(((i - fire.i) ** 2 + (j - fire.j) ** 2) / (radius * radius));
+        const light = seen * contribution(((i - fire.i) ** 2 + (j - fire.j) ** 2) / (radius * radius));
+        tileLight[i * MAP + j] += light;
+        if (fire.place) placeTileLight[i * MAP + j] += light;
       }
     }
   }
+  let changed = false;
+  for (let k = 0; k < placeLit.length; k++) {
+    const now = placeTileLight[k] >= LIGHT_TO_WORK_IN ? 1 : 0;
+    if (now !== placeLit[k]) { placeLit[k] = now; changed = true; }
+  }
+  if (changed) placeLitChanges++;
 }
 
 const tileValue = (i, j) => i < 0 || j < 0 || i >= MAP || j >= MAP ? 0 : tileLight[i * MAP + j];
@@ -172,6 +189,18 @@ export function lightAt(i, j) {
   if (fi === 0 && fj === 0) return tileValue(i0, j0);
   return (tileValue(i0, j0) * (1 - fi) + tileValue(i0 + 1, j0) * fi) * (1 - fj)
     + (tileValue(i0, j0 + 1) * (1 - fi) + tileValue(i0 + 1, j0 + 1) * fi) * fj;
+}
+
+// Whether a tile is lit enough to work in by fires and vents alone, without lanterns (whole tiles only)
+export function placeLitAt(i, j) {
+  if (tileLightFor !== world.lightChanges) updateTileLight();
+  return i >= 0 && j >= 0 && i < MAP && j < MAP && placeLit[i * MAP + j] === 1;
+}
+
+// A count that changes whenever some tile becomes lit enough to work in by fires and vents, or stops being so
+export function placeLitVersion() {
+  if (tileLightFor !== world.lightChanges) updateTileLight();
+  return placeLitChanges;
 }
 
 // Anything is built only in the light: on tiles lit at least as much as people need to work there. A new

@@ -122,8 +122,6 @@ export const roomIn = (object, kind) => (accepts(object, kind) ? PILE_HOLDS - ob
 export const toClear = object => (object.type === 'pile' ? GOODS.find(kind => kind !== object.holds && object[kind] > 0) ?? null : null);
 // A field, bare until a worker plants it: `growth` runs from 0 (just planted) to 1 (ripe)
 export const newField = () => ({ type: 'field', crop: 'potato', planted: false, growth: 0, stage: 0 });
-// A marker: a pole with a lantern that stretches the working range of the tents that reach it
-export const newMarker = () => ({ type: 'marker', phase: Math.random() * 100 });
 // A trading post: a stall under an awning, home to one caravan (caravans.js)
 export const newPost = () => ({ type: 'post' });
 // A mine and a forge, empty. `progress` runs from 0 to 1 toward the next piece while the crew is complete.
@@ -134,7 +132,7 @@ export const newTent = (variant, nextSpawn) => ({ type: 'tent', variant, nextSpa
 export const tileOf = key => [Math.floor(key / MAP), key % MAP];
 
 // What building costs, in stalks taken from the stockpiles. Removing gives nothing back.
-export const COSTS = { fire: 2, tent: 4, pile: 0, field: 2, marker: 3, party: 20, post: 6, mine: 8, forge: 12 };
+export const COSTS = { fire: 2, tent: 4, pile: 0, field: 2, party: 20, post: 6, mine: 8, forge: 12 };
 // What costs potatoes as well, taken from the stockpiles: an exploration party's provisions
 export const FOOD_COSTS = { party: 10 };
 
@@ -199,7 +197,7 @@ export function rebuildOccupancy() {
     const [i, j] = tileOf(key);
     for (let a = 0; a < length; a++) for (let b = 0; b < depth; b++) world.occupied.set(keyOf(i + a, j + b), key);
   }
-  // A field is dug soil, not a wall: anyone may walk across it (people, lurkers, parties) and a tent's range reaches
+  // A field is dug soil, not a wall: anyone may walk across it (people, lurkers, parties) and a settlement's range reaches
   // over it. Nothing can be built on it (roomFor reads the occupancy). Until December 2026 fields blocked like
   // anything built, and on the small soil patches a few fields side by side cut the range behind them off.
   world.blocked = new Uint8Array(MAP * MAP);

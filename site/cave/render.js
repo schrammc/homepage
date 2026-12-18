@@ -4,11 +4,10 @@
 
 import { world, MAP, PILE_SIZE, hash, keyOf, tileOf, fires } from './world.js?v=ASSET_VERSION';
 import { WORKING, FORGE_CREW, canWork } from './people.js?v=ASSET_VERSION';
-import { tentsServedBy } from './range.js?v=ASSET_VERSION';
 import { standing } from './lurkers.js?v=ASSET_VERSION';
 import { updateExplored } from './explored.js?v=ASSET_VERSION';
 import { lightAt, updateFrameLight, frameLight, fireStrength, SAMPLES, MARGIN, GRID } from './light.js?v=ASSET_VERSION';
-import { ventPixels, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, MARKER_HEIGHT, FORGE_MOUTH } from './static.js?v=ASSET_VERSION';
+import { ventPixels, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, FORGE_MOUTH } from './static.js?v=ASSET_VERSION';
 
 // The picture's size in game pixels: as much as fills the window at PIXEL_SIZE (set in fitToWindow)
 export let VIEW_W = 480, VIEW_H = 270;
@@ -328,8 +327,6 @@ export function render(now, overlay, between, drawOver) {
       if (forge !== undefined && world.objects.get(forge)?.type === 'forge') { const [fi, fj] = tileOf(forge); return { depth: depthOf(fi + 1, fj + 1), draw: () => drawForgeGlow(forge, now) }; }
       return { depth: depthOf(i, j), draw: () => drawVent(i, j, now) };
     }),
-    ...[...world.objects].filter(([, object]) => object.type === 'marker')
-      .map(([key]) => { const [i, j] = tileOf(key); return { depth: depthOf(i, j), draw: () => drawLantern(key, now) }; }),
     ...world.people.map(person => {
       // People move in steps; drawing them part of the way along keeps their walk smooth
       const i = person.fromI + (person.i - person.fromI) * between, j = person.fromJ + (person.j - person.fromJ) * between;
@@ -361,13 +358,6 @@ export function render(now, overlay, between, drawOver) {
     for (let k = 0; k < 4; k++) line(corners[k], corners[(k + 1) % 4], color, 0.8);
   }
   if (overlay?.range) drawRange(overlay.range);
-  if (overlay?.markerRange) drawRange(overlay.markerRange, markerRangeColor);
-  // The tents a marker about to be placed would serve, shaded and outlined in the lantern's colour
-  for (const tent of overlay?.tents ?? []) {
-    const corners = [iso(tent.i, tent.j), iso(tent.i + tent.length, tent.j), iso(tent.i + tent.length, tent.j + tent.depth), iso(tent.i, tent.j + tent.depth)];
-    tintFootprint(corners, markerRangeColor);
-    for (let k = 0; k < 4; k++) line(corners[k], corners[(k + 1) % 4], markerRangeColor, 0.9);
-  }
   if (overlay?.party) drawPartyMarks(overlay.party, between);
   if (overlay?.fuel) drawFuelBar(overlay.fuel);
   if (overlay?.stock) drawStockBar(overlay.stock);
@@ -423,7 +413,6 @@ function tintFootprint(corners, color) {
 }
 
 // The outer edge of a set of tiles: every tile side whose neighbour isn't in the set
-const markerRangeColor = rgb('#ffd27a');
 function drawRange(tiles, color = validColor) {
   for (const key of tiles) {
     const [i, j] = tileOf(key);
@@ -461,26 +450,8 @@ function drawStockBar({ i, j, share, kind, above = 18 }) {
   drawBar(Math.round(x - camera.x), Math.round(y - camera.y) - above, share, barColors[kind]);
 }
 
-// The lantern on a marker: lit while the marker stretches some tent's range, dark while it doesn't, so a
-// marker out of reach shows at a glance. Its glow is only for the eye: it lights nothing and adds no room to build.
+// The lanterns of parties and caravans
 const lanternFrame = rgb('#2a2630'), lanternLit = rgb('#ffd27a'), lanternCore = rgb('#fff1c4'), lanternDark = rgb('#4a4650');
-function drawLantern(key, now) {
-  const [i, j] = tileOf(key);
-  const [x, y] = iso(i + 0.5, j + 0.5);
-  const sx = Math.round(x - camera.x) + 4, sy = Math.round(y - camera.y) - MARKER_HEIGHT + 2;
-  if (sx < -10 || sy < -10 || sx > VIEW_W + 10 || sy > VIEW_H + 10) return;
-  const depth = depthOf(i, j) + 1, lit = tentsServedBy(key).length > 0;
-  const flicker = reducedMotion ? 0 : Math.sin(now * 0.004 + world.objects.get(key).phase) * 0.06;
-  if (lit) glow(sx, sy + 2, lanternLit, 7, 0.4 + flicker, depth);
-  const shadeOf = shadedByLight(lightAt(i, j));
-  put(sx, sy, shadeOf(lanternFrame), 1, depth);
-  for (let dy = 1; dy <= 3; dy++) {
-    put(sx - 1, sy + dy, shadeOf(lanternFrame), 1, depth);
-    put(sx, sy + dy, lit ? (dy === 2 ? lanternCore : lanternLit) : shadeOf(lanternDark), 1, depth);
-    put(sx + 1, sy + dy, shadeOf(lanternFrame), 1, depth);
-  }
-  put(sx - 1, sy + 4, shadeOf(lanternFrame), 1, depth); put(sx, sy + 4, shadeOf(lanternFrame), 1, depth); put(sx + 1, sy + 4, shadeOf(lanternFrame), 1, depth);
-}
 
 // A fire's flame shrinks with its fuel, so the player can read how much is left at a glance.
 // Out of fuel, only coals remain: no light, but the fire can still be fed again.

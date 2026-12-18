@@ -1,126 +1,111 @@
-// A settlement's range: where its people go to work. What they reach on foot from its tents, stretched by its
-// markers, shared by all its tents. Everything that asks whether something is near a tent asks here: work,
-// stockpiles, fields, eating, building, and the inspect outline, which is exactly the rule.
+// A settlement's range: where its people go to work, which is where its light is. The ground lit enough to work in
+// that its people can walk to from its fires, and what stands right beside that ground. Everything that asks whether
+// something is within a settlement's reach asks here: work, stockpiles, fields, eating, building, and the outline
+// shown while building, which is exactly the rule.
 
-import { world, MAP, WALL, TENT_LENGTH, TENT_DEPTH, keyOf, tileOf } from './world.js?v=ASSET_VERSION';
-import { lightAt, LIGHT_TO_WORK_IN } from './light.js?v=ASSET_VERSION';
-import { walkingDistances } from './paths.js?v=ASSET_VERSION';
+import { world, MAP, WALL, keyOf, tileOf, walkable } from './world.js?v=ASSET_VERSION';
+import { placeLitAt, placeLitVersion, FIRE_BEYOND_LIGHT } from './light.js?v=ASSET_VERSION';
 
-// The range is what a tent's people reach on foot: every tile within WORK_RANGE of walking from the tent
-// (one per step, √2 diagonally, around walls and objects but across fields, never squeezing diagonally between
-// two blocked tiles), plus what
-// stands right beside those tiles (fires, stockpiles, fields: you work them from beside). Rock cuts the range off
-// where a circle would reach through it.
+// The range is a flood over the light: from the settlement's fires (which may be out: a fire is fed from beside it,
+// in another fire's light) to every walkable tile lit LIGHT_TO_WORK_IN that can be reached from them without
+// stepping into the dark, in eight directions but never squeezing diagonally between two blocked tiles, as people
+// walk; plus the tiles right beside those that aren't rock, where fires, stockpiles, tents and fields stand, worked
+// from beside. A magma vent's light counts too, as long as it joins the settlement's own: a forge at a vent belongs to
+// the camp whose light reaches the vent's glow. Lanterns don't (`placeLitAt`): a caravan or party passing through
+// doesn't carry the camp's reach out with it. No light, no range: a camp whose fires are all out has only the tiles
+// beside them.
 //
-// A marker stretches it: a lit marker of the settlement within its range adds what is within MARKER_RANGE of
-// walking from the marker, and so does a lit marker within that. Two hops and no more, so people still belong to
-// a place; light and the length of the walk set the rest of the limit.
-//
-// The tents of a settlement share one range: the walks of all its tents that haven't been abandoned, together,
-// stretched by its markers. So anyone in a settlement works anywhere in it, and a settlement without a living
-// tent has no range at all.
-export const WORK_RANGE = 8;      // steps from the tent's own tiles
-export const MARKER_RANGE = 5;    // steps from a marker
-export const MARKER_HOPS = 2;
+// Ranges of different settlements can't run into each other (see tooCloseToAnother); where they would touch anyway,
+// they still don't merge: each settlement keeps its own objects and people.
 
-// Tiles within `budget` steps of the start tiles (which may be blocked, like the tent itself), and the tiles
-// beside them that aren't rock
-function withinWalk(starts, budget) {
-  const { reached } = walkingDistances(starts, budget);
-  const tiles = new Set(reached);
-  for (const key of reached) {
-    const [i, j] = tileOf(key);
-    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
-      const ni = i + a, nj = j + b;
+// Scratch arrays for the flood, stamped with a flood number so they never need clearing
+const stamp = new Int32Array(MAP * MAP), queue = new Int32Array(MAP * MAP);
+let flood = 0;
+const STEP_I = [-1, 1, 0, 0, -1, -1, 1, 1], STEP_J = [0, 0, -1, 1, -1, 1, -1, 1];
+
+const workable = (i, j) => walkable(i, j) && placeLitAt(i, j);
+
+// The lit ground reached from the start tiles (which may be blocked, like a fire pit), and with it the tiles beside
+// it: { lit (the lit ground, for placing a fire), tiles (with what stands beside) }
+function floodLight(starts) {
+  flood++;
+  let head = 0, tail = 0;
+  const lit = new Set(), tiles = new Set();
+  for (const key of starts) { if (stamp[key] !== flood) { stamp[key] = flood; queue[tail++] = key; } }
+  while (head < tail) {
+    const key = queue[head++], i = Math.floor(key / MAP), j = key % MAP;
+    if (workable(i, j)) lit.add(key);
+    for (let n = 0; n < 8; n++) {
+      const a = STEP_I[n], b = STEP_J[n], ni = i + a, nj = j + b, next = key + a * MAP + b;
+      if (ni < 0 || nj < 0 || ni >= MAP || nj >= MAP || stamp[next] === flood || !workable(ni, nj)) continue;
+      if (a && b && (!workable(i + a, j) || !workable(i, j + b))) continue;
+      stamp[next] = flood; queue[tail++] = next;
+    }
+  }
+  for (const key of starts) tiles.add(key);
+  for (const key of lit) {
+    tiles.add(key);
+    const i = Math.floor(key / MAP), j = key % MAP;
+    for (let n = 0; n < 8; n++) {
+      const ni = i + STEP_I[n], nj = j + STEP_J[n];
       if (ni >= 0 && nj >= 0 && ni < MAP && nj < MAP && world.tiles[ni][nj] !== WALL) tiles.add(keyOf(ni, nj));
     }
   }
-  return tiles;
+  return { lit, tiles };
 }
 
-// A settlement's range: { tiles, markers (the markers that count for it), walk (what its people reach on foot,
-// without markers), near (the markers within that walk, the first hop), tents }. The walks depend only on where
-// things stand, so they are kept until the objects change; which markers count depends on the light as well, but only
-// on whether each is lit, so a fire burning down doesn't throw the ranges away unless a marker goes dark.
-const walks = new Map(), rangeCache = new Map();
-let walksFor = -1, litMarkers = [], litMarkersFor = -1;
-
-function forgetRangesIfStale() {
-  if (walksFor !== world.objectChanges) { walks.clear(); rangeCache.clear(); walksFor = world.objectChanges; }
-  if (litMarkersFor === world.lightChanges) return;
-  litMarkersFor = world.lightChanges;
-  const lit = [];
-  for (const [key, object] of world.objects) if (object.type === 'marker' && lightAt(...tileOf(key)) >= LIGHT_TO_WORK_IN) lit.push(key);
-  if (lit.join() !== litMarkers.join()) rangeCache.clear();
-  litMarkers = lit;
-}
-
-// withinWalk from a tent's own tiles or from a marker, kept until the objects change
-function walkFrom(key, budget, starts) {
-  const cacheKey = `${key} ${budget}`;
-  let tiles = walks.get(cacheKey);
-  if (!tiles) { tiles = withinWalk(starts, budget); walks.set(cacheKey, tiles); }
-  return tiles;
-}
-
-const tentWalk = tentKey => {
-  const [ti, tj] = tileOf(tentKey), own = [];
-  for (let a = 0; a < TENT_LENGTH; a++) for (let b = 0; b < TENT_DEPTH; b++) own.push(keyOf(ti + a, tj + b));
-  return walkFrom(tentKey, WORK_RANGE, own);
-};
+// A settlement's range, { lit, tiles, tents }, kept until the objects change or the edge of the lit ground moves
+// anywhere. The light changes every step while a fire below half its fuel shrinks; the edge of the ground lit enough
+// to work in, less often. A flood costs a few hundredths of a millisecond, so all of them are simply done again.
+// Looking only at changes near each camp saved nothing: a camp's own shrinking fire moves its edge nearly every step.
+const rangeCache = new Map();
+let rangesFor = '';
 
 export const settlementOf = key => world.objects.get(key)?.settlement;
 
-function settlementTents(settlement) {
-  const tents = [];
-  for (const [key, object] of world.objects) if (object.type === 'tent' && !object.abandoned && object.settlement === settlement) tents.push(key);
-  return tents;
-}
-
 function rangeOfSettlement(settlement) {
-  forgetRangesIfStale();
+  const now = `${placeLitVersion()} ${world.objectChanges}`;
+  if (rangesFor !== now) { rangeCache.clear(); rangesFor = now; }
   let range = rangeCache.get(settlement);
   if (range) return range;
-  const tents = settlementTents(settlement);
-  const walk = new Set();
-  for (const tent of tents) for (const key of tentWalk(tent)) walk.add(key);
-  const tiles = new Set(walk);
-  const lit = litMarkers.filter(marker => settlementOf(marker) === settlement);
-  const markers = [];
-  let reached = tiles, near = null;
-  for (let hop = 0; hop < MARKER_HOPS; hop++) {
-    const next = new Set();
-    for (const marker of lit) {
-      if (markers.includes(marker) || !reached.has(marker)) continue;
-      markers.push(marker);
-      for (const key of walkFrom(marker, MARKER_RANGE, [marker])) next.add(key);
-    }
-    for (const key of next) tiles.add(key);
-    if (hop === 0) near = [...markers];
-    reached = next;
+  const fires = [], tents = [];
+  for (const [key, object] of world.objects) {
+    if (object.settlement !== settlement) continue;
+    if (object.type === 'fire') fires.push(key);
+    if (object.type === 'tent' && !object.abandoned) tents.push(key);
   }
-  range = { tiles, markers, walk, near, tents };
+  range = tents.length ? { ...floodLight(fires), tents } : { lit: new Set(), tiles: new Set(), tents };
   rangeCache.set(settlement, range);
   return range;
 }
 
 const rangeOf = tentKey => rangeOfSettlement(settlementOf(tentKey));
 
-// The settlements that have a range: those with a tent that hasn't been abandoned
+// The settlements that have a range: those with a tent that hasn't been abandoned (nobody else would work there)
 function livingSettlements() {
   const found = new Set();
   for (const object of world.objects.values()) if (object.type === 'tent' && !object.abandoned) found.add(object.settlement);
   return [...found];
 }
 
-// The settlement whose range covers any tile of a footprint, which pays for and owns what is built there, or
-// null where none reaches. Where two reach, the one with a tent nearest the middle of the footprint.
-export function settlementCovering(target) {
+// Whether any of the tiles lies within `within` of the set's tiles
+function near(tiles, i, j, within) {
+  const reach = Math.ceil(within);
+  for (let a = -reach; a <= reach; a++) for (let b = -reach; b <= reach; b++) {
+    if (a * a + b * b <= within * within && tiles.has(keyOf(i + a, j + b))) return true;
+  }
+  return false;
+}
+
+// The settlement that a build on this footprint would belong to and be paid by, or null where none reaches: the one
+// whose range covers any tile of it, and where two reach, the one with a tent nearest the middle. A fire may stand up
+// to FIRE_BEYOND_LIGHT out from a settlement's lit ground, to push the light into the dark.
+export function settlementCovering(target, type) {
   let best = null, bestDistance = Infinity;
   const middleI = target.i + (target.length - 1) / 2, middleJ = target.j + (target.depth - 1) / 2;
   for (const settlement of livingSettlements()) {
-    const { tiles, tents } = rangeOfSettlement(settlement);
-    let covers = false;
+    const { lit, tiles, tents } = rangeOfSettlement(settlement);
+    let covers = type === 'fire' && near(lit, target.i, target.j, FIRE_BEYOND_LIGHT);
     for (let a = 0; a < target.length && !covers; a++) for (let b = 0; b < target.depth; b++) if (tiles.has(keyOf(target.i + a, target.j + b))) { covers = true; break; }
     if (!covers) continue;
     for (const tent of tents) {
@@ -131,13 +116,13 @@ export function settlementCovering(target) {
   return best;
 }
 
-// Another settlement than `settlement` whose range covers any tile of a footprint, or null: a new settlement may
-// not be founded within another's range, so settlements stay apart
-export function coveredByAnother(target, settlement) {
+// Settlements stay apart: a fire may not stand within APART tiles of another settlement's lit ground, where its own
+// light would reach into it (a full fire lights ground enough to work in about 6.4 tiles out, and two fires' edges add
+// up). Returns that other settlement, or null. For building a fire and for founding a camp.
+export const APART = 9;
+export function tooCloseToAnother(i, j, settlement) {
   for (const other of livingSettlements()) {
-    if (other === settlement) continue;
-    const { tiles } = rangeOfSettlement(other);
-    for (let a = 0; a < target.length; a++) for (let b = 0; b < target.depth; b++) if (tiles.has(keyOf(target.i + a, target.j + b))) return other;
+    if (other !== settlement && near(rangeOfSettlement(other).lit, i, j, APART)) return other;
   }
   return null;
 }
@@ -148,7 +133,7 @@ export const settlementRangeTiles = settlement => rangeOfSettlement(settlement).
 // The tiles of a tent's range (its settlement's), for the inspect tool to outline: exactly the rule
 export const rangeTiles = tentKey => rangeOf(tentKey).tiles;
 
-// Whether the tile (i, j) (any point in it) is within the working range of the tent anchored at tentKey
+// Whether the tile (i, j) (any point in it) is within the range of the settlement of the tent anchored at tentKey
 export function inWorkRange(tentKey, i, j) {
   return rangeOf(tentKey).tiles.has(keyOf(Math.floor(i), Math.floor(j)));
 }
@@ -158,26 +143,3 @@ export function footprintInRange(tentKey, i, j, length, depth) {
   for (let a = 0; a < length; a++) for (let b = 0; b < depth; b++) if (inWorkRange(tentKey, i + a, j + b)) return true;
   return false;
 }
-
-// The tents a marker stretches the range of: all of its settlement's, if it counts for the settlement
-export function tentsServedBy(markerKey) {
-  const settlement = settlementOf(markerKey);
-  if (settlement === undefined) return [];
-  const { markers, tents } = rangeOfSettlement(settlement);
-  return markers.includes(markerKey) ? [...tents] : [];
-}
-
-// The tents a marker placed at (i, j) would stretch the range of, for placing one: those of the settlement it
-// would belong to, if their walks reach it or a marker in their walks covers it (the second hop). A marker can only
-// be placed in the light, so it would count as lit. Worked out from the walks as they are, though the new marker
-// would stand on its tile: placing a marker changes nobody's walk unless it blocks a one-tile passage.
-export function tentsAMarkerWouldServe(i, j) {
-  const key = keyOf(i, j), settlement = settlementCovering({ i, j, length: 1, depth: 1 });
-  if (settlement === null) return [];
-  const { walk, near, tents } = rangeOfSettlement(settlement);
-  return walk.has(key) || near.some(marker => walkFrom(marker, MARKER_RANGE, [marker]).has(key)) ? [...tents] : [];
-}
-
-// What a single marker adds, for the inspect tool and for placing one
-export const markerReach = (i, j) => withinWalk([keyOf(i, j)], MARKER_RANGE);
-

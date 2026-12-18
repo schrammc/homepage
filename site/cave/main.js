@@ -7,13 +7,13 @@
 // people.js and their range in range.js; the static layer is drawn in static.js and each
 // frame in render.js, the sound made in sound.js. It opens on the menu (title.js), which Escape brings back.
 
-import { world, TENT_LENGTH, TENT_DEPTH, PILE_HOLDS, COSTS, FOOD_COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newMarker, newTent, newPost, newMine, newForge, besideOre, MINE_SIZE, FORGE_SIZE, MINE_HOLDS, FORGE_HOLDS_IRON, FORGE_MAKES, IRON_PER_PIECE, stock, food, pay, fieldOnSoil, walkable, toClear, redrawObject } from './world.js?v=ASSET_VERSION';
+import { world, PILE_HOLDS, COSTS, FOOD_COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newTent, newPost, newMine, newForge, besideOre, MINE_SIZE, FORGE_SIZE, MINE_HOLDS, FORGE_HOLDS_IRON, FORGE_MAKES, IRON_PER_PIECE, stock, food, pay, fieldOnSoil, walkable, toClear, redrawObject } from './world.js?v=ASSET_VERSION';
 import { lit, litToBuild, inPlaceLight, nearLight, fieldLight, GRASS_GROWS_ABOVE, FIRE_BEYOND_LIGHT } from './light.js?v=ASSET_VERSION';
 import { STEP, step, foundCamp, STARVES_AFTER } from './simulation.js?v=ASSET_VERSION';
 import { MINE_CREW, FORGE_CREW, crewOf } from './people.js?v=ASSET_VERSION';
 import { newParty, sendParty, partyAt, PARTY_LIGHT_SECONDS, PARTY_REFILLS } from './parties.js?v=ASSET_VERSION';
 import { newCaravan, caravanAt, caravansOf, postOf, plan, suggestName, CARAVANS_PER_POST, CARAVAN_COSTS, GOODS, STACK, KEEPS, NAME_LONGEST } from './caravans.js?v=ASSET_VERSION';
-import { MARKER_RANGE, tentsServedBy, tentsAMarkerWouldServe, rangeTiles, markerReach, settlementCovering, settlementRangeTiles } from './range.js?v=ASSET_VERSION';
+import { rangeTiles, settlementCovering, settlementRangeTiles, tooCloseToAnother, APART } from './range.js?v=ASSET_VERSION';
 import { useStickCursor, drawHud, hudAt, TOOLS, drawObjectMenu, objectMenuAt, drawNameBox } from './hud.js?v=ASSET_VERSION';
 import { buildStatic, redrawAreas, repaintTiles } from './static.js?v=ASSET_VERSION';
 import { drawMenu, menuAt, menuButtons } from './title.js?v=ASSET_VERSION';
@@ -44,7 +44,7 @@ const CHOSEN_HINT = 'Click where the party should go. Enter founds a camp where 
 
 // What each tool builds
 const BUILD = {
-  fire: newFire, pile: newPile, field: newField, marker: newMarker, post: newPost, mine: newMine, forge: newForge,
+  fire: newFire, pile: newPile, field: newField, post: newPost, mine: newMine, forge: newForge,
   tent: () => newTent(Math.floor(Math.random() * 4), world.time + 2500),
 };
 
@@ -76,8 +76,12 @@ function ironTarget(tile) {
   return { i: tile.i, j: tile.j, length: MINE_SIZE, depth: MINE_SIZE, type: 'mine' };
 }
 
-// Which settlement a build here would belong to, and be paid by: the one whose range covers it, or null
-const ownerOf = target => settlementCovering(target);
+// Which settlement a build here would belong to, and be paid by: the one whose range (its light) covers it, or for
+// a fire reaches close enough, or null
+const ownerOf = target => settlementCovering(target, target.type);
+
+// Settlements stay apart: a fire whose light would reach into another settlement's
+const tooClose = (target, owner) => target.type === 'fire' && tooCloseToAnother(target.i, target.j, owner) !== null;
 
 // Everything is built in the light, but a fire may stand up to half a fire's radius beyond it
 const litEnough = target => target.type === 'fire' ? nearLight(target.i, target.j) : litToBuild(target);
@@ -93,23 +97,25 @@ function canPlace(target) {
   if (type === 'field' && !fieldOnSoil(target.i, target.j)) return false;
   if (type === 'post' && postOf(owner) !== null) return false;
   if (type === 'mine' && !besideOre(target)) return false;
+  if (tooClose(target, owner)) return false;
   return type === 'tent' ? lit(target) : true;
 }
 
-const NAMES = { fire: 'A fire', tent: 'A tent', pile: 'A stockpile', field: 'A field', marker: 'A marker', party: 'An exploration party', post: 'A trading post', mine: 'A mine', forge: 'A forge' };
+const NAMES = { fire: 'A fire', tent: 'A tent', pile: 'A stockpile', field: 'A field', party: 'An exploration party', post: 'A trading post', mine: 'A mine', forge: 'A forge' };
 const costOf = name => `${NAMES[name]} costs ${COSTS[name] || 'nothing'}${COSTS[name] ? ' stalks' : ''}${FOOD_COSTS[name] ? ` and ${FOOD_COSTS[name]} potatoes` : ''}`;
 
 // Why a build can't go here, for the hint
 function whyNot(target) {
   const owner = ownerOf(target), type = target.type;
   if (type === 'mine' && !besideOre(target)) return 'A mine stands right beside a vein of iron ore, the rust-flecked rock; a forge over a magma vent.';
-  if (owner === null) return 'Out of reach. You can only build within the range of a settlement, where its people walk to work.';
+  if (owner === null) return 'Out of reach. You can only build in a settlement\'s light, the lit ground its people can walk to from its fires.';
   if (stock(owner) < COSTS[type]) return `Not enough stalks. ${costOf(type)}, and this settlement's stockpiles hold ${stock(owner)}.`;
   if (!affords(owner, type)) return `Not enough potatoes. ${costOf(type)}, and this settlement's stockpiles hold ${food(owner)}.`;
   const room = target.length * target.depth === 1 ? 'a tile' : `${target.length} × ${target.depth} tiles`;
   if (!roomFor(target, type === 'forge')) return `Not enough room here. This needs ${room} of open floor.`;
   if (type === 'field' && !fieldOnSoil(target.i, target.j)) return 'Fields need soil: all four tiles on the dark, crumbly earth.';
   if (type === 'post' && postOf(owner) !== null) return `Camp ${owner} has its trading post already. There is one to a settlement.`;
+  if (tooClose(target, owner)) return `Too close to Camp ${tooCloseToAnother(target.i, target.j, owner)}. Settlements stay apart: a fire stands at least ${APART} tiles from another camp's light.`;
   if (type === 'tent' && litToBuild(target)) return 'Too dark here. A tent needs to stand close to a fire.';
   if (type === 'fire') return `Too far into the dark. A fire can stand at most ${FIRE_BEYOND_LIGHT} tiles beyond the light.`;
   return 'Too dark here. You can only build in the light.';
@@ -118,12 +124,11 @@ function whyNot(target) {
 // What the hint line says once something is built
 const BUILT = {
   fire: 'A new fire. It burns four minutes unless workers feed it, and pushes the light outward.',
-  field: 'Workers plant a field near their tent once it is lit well enough to grow, and bring the potatoes to a stockpile for potatoes.',
+  field: 'Workers plant a field once it is lit well enough to grow, and bring the potatoes to a stockpile for potatoes.',
   pile: 'A stockpile for stalks. Choose in its menu what it stores: stalks for building and the fires, or potatoes, which the tents eat.',
   post: 'A trading post, with a caravan. Click the post to give the caravan a route.',
   mine: `A mine. It digs iron only while a crew of ${MINE_CREW} works there; others carry the iron to a stockpile for iron.`,
   forge: `A forge over the vent's heat. With a crew of ${FORGE_CREW} it turns ${IRON_PER_PIECE} iron into a sword or a set of tools; choose which in its menu.`,
-  marker: `A marker within a tent's range stretches it by ${MARKER_RANGE} steps of walking from the marker, and a second marker within that by ${MARKER_RANGE} more, as long as both are lit.`,
 };
 
 function useTool(tile) {
@@ -203,7 +208,7 @@ function found() {
   hint = {
     dark: 'The party\'s lantern is out. It can\'t found a camp in the dark.',
     room: 'No room for a camp here: a fire, a tent and two stockpiles need open ground around the party.',
-    near: `Too close to Camp ${failed.settlement}. Settlements stay apart: take the party out of its range.`,
+    near: `Too close to Camp ${failed.settlement}. Settlements stay apart: take the party at least ${APART} tiles away from its light.`,
   }[failed.why];
 }
 
@@ -395,16 +400,6 @@ function overlay() {
       const settlement = ownerOf(target) ?? settlementShown();
       if (settlement !== null) shown.range = settlementRangeTiles(settlement);
     }
-    // A marker about to be placed shows what it would add, and which tents it would add it for
-    if (tool === 'marker') {
-      shown.markerRange = markerReach(target.i, target.j);
-      const served = tentsAMarkerWouldServe(target.i, target.j);
-      shown.tents = served.map(key => { const [i, j] = tileOf(key); return { i, j, length: TENT_LENGTH, depth: TENT_DEPTH }; });
-      if (shown.footprint.valid) {
-        shown.text = served.length ? `A marker here stretches the range of ${served.length === 1 ? 'the tent shown' : `the ${served.length} tents shown`}.`
-          : 'A marker here would stretch no tent\'s range: no tent reaches this spot, on foot or by another marker.';
-      }
-    }
     return shown;
   }
   const hoveredParty = partyAt(hover.i, hover.j);
@@ -435,7 +430,6 @@ function overlay() {
   const shown = { footprint: { i, j, length, depth, valid: true } };
   if (object.type === 'fire') shown.fuel = { i, j, fuel: object.fuel };
   if (object.type === 'tent') shown.range = rangeTiles(anchor);
-  if (object.type === 'marker') shown.markerRange = markerReach(i, j);
   // The bar shows what lies in the pile, which while it is cleared is still the old kind
   if (object.type === 'pile') {
     const kind = toClear(object) ?? object.holds;
@@ -464,11 +458,6 @@ function describe(object, i, j) {
   if (object.type === 'mine') return `A mine at a vein of iron ore. ${worksStatus(keyOf(i, j), object)}`;
   if (object.type === 'forge') return `A forge over a magma vent, making ${GOOD_NAMES[object.makes]}. ${worksStatus(keyOf(i, j), object)} Click it to choose what it makes.`;
   if (object.type === 'pile') return `A stockpile for ${GOOD_NAMES[object.holds]}. ${pileStatus(object)} Click it to choose what it stores.`;
-  if (object.type === 'marker') {
-    const served = tentsServedBy(keyOf(i, j)).length;
-    return served ? `A marker, stretching the range of ${served === 1 ? 'one tent' : `${served} tents`}.`
-      : 'A marker no tent reaches: it has to stand lit within a tent\'s range, or within reach of a marker that does.';
-  }
   if (object.type === 'field') {
     if (object.planted) return `Potatoes, ${object.growth === 1 ? 'ripe, to be dug up' : `${Math.floor(object.growth * 100)} % grown`}.`;
     return fieldLight(i, j) >= GRASS_GROWS_ABOVE ? 'A bare field, waiting for a worker to plant it.' : 'A bare field, too dark for anything to grow.';
@@ -478,8 +467,8 @@ function describe(object, i, j) {
     return `${object.name}, the trading post of Camp ${object.settlement}, with ${count === 1 ? 'one caravan' : `${count} caravans`}. Click it for its menu.`;
   }
   if (object.abandoned) return 'An abandoned tent. Its people went hungry for too long and left.';
-  if (object.hungrySince !== null) return `A hungry tent: no potatoes in a stockpile within its range. Its people leave in ${minutes(STARVES_AFTER - (world.time - object.hungrySince))}.`;
-  return `A tent. Its people eat again in ${minutes(object.nextMeal - world.time)}, from a stockpile within its range.`;
+  if (object.hungrySince !== null) return `A hungry tent: no potatoes in a stockpile in its camp's light. Its people leave in ${minutes(STARVES_AFTER - (world.time - object.hungrySince))}.`;
+  return `A tent. Its people eat again in ${minutes(object.nextMeal - world.time)}, from a stockpile in its camp's light.`;
 }
 
 const randomSeed = () => Math.floor(Math.random() * 2 ** 31);
@@ -577,12 +566,11 @@ function selectTool(name) {
   if (name === 'inspect') hint = 'Hover anything built to inspect it.';
   if (name === 'remove') hint = 'Click anything built to take it away. Nothing comes back, and a stockpile loses what it holds.';
   if (COSTS[name] !== undefined) hint = `${costOf(name)}, taken from the stockpiles. You can only build in the light.`;
-  if (name === 'fire') hint = `${costOf(name)}, taken from the stockpiles. A fire can stand up to ${FIRE_BEYOND_LIGHT} tiles beyond the light, within a settlement's range.`;
+  if (name === 'fire') hint = `${costOf(name)}, taken from the stockpiles. A fire can stand up to ${FIRE_BEYOND_LIGHT} tiles beyond a settlement's light, and pushes it out: the light is the settlement's reach.`;
   if (name === 'party') hint = `${costOf(name)}, taken from the stockpiles. It sets out from the light within a settlement's range, to found a new camp away from the others.`;
   if (name === 'post') hint = `${costOf(name)}, one to a settlement. Its caravans carry goods to other trading posts and back, on routes you give them.`;
   if (name === 'iron') hint = `A mine (${COSTS.mine} stalks) stands right beside a vein of iron ore, the rust-flecked rock; a forge (${COSTS.forge} stalks) over a magma vent. A mine needs a crew of ${MINE_CREW}, a forge ${FORGE_CREW}.`;
   if (name === 'pile') hint = `Free. Holds up to ${PILE_HOLDS} of one kind of goods, stalks or potatoes; its menu opens once it stands, to choose which.`;
-  if (name === 'marker') hint = `${costOf(name)}. Lit within a tent's range, it stretches the range by ${MARKER_RANGE} steps of walking from itself; a second marker within that, ${MARKER_RANGE} more.`;
 }
 
 // The HUD lies over the cave: what is under the pointer there is the HUD's, not the cave's

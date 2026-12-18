@@ -32,7 +32,7 @@ const SCENTS_PREY_WITHIN = 25;
 const CATCHES_WITHIN = 0.8;
 const EATS_EVERY = 4000;               // milliseconds per potato, per lurker
 // Seconds one lurker takes to bring a building down; two take half as long
-const TOUGHNESS = { tent: 180, fire: 120, pile: 90, field: 60, marker: 60, post: 120, mine: 150, forge: 180 };
+const TOUGHNESS = { tent: 180, fire: 120, pile: 90, field: 60, post: 120, mine: 150, forge: 180 };
 const FIELDS_EVERY = 2000;             // milliseconds of game time between new flow fields
 
 // How far from the light a lurker senses it, in steps (the lurkers' way to it is worked out that far): one further

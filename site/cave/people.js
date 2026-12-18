@@ -2,7 +2,7 @@
 // Everyone is a worker for now, with one short priority list (chooseTask): deliver what you carry, harvest
 // stalks for the fires, fetch from a stockpile, dig up and plant the fields, carry iron and its wares, work in a
 // mine or forge crew, harvest for a stockpile, wander.
-// Where they may go is the tent's range (range.js).
+// Where they may go is their settlement's range, its light (range.js).
 
 import { world, TENT_LENGTH, TENT_DEPTH, CROPS, keyOf, tileOf, footprint, walkable, redrawObject, fires, roomIn, toClear, MINE_HOLDS, FORGE_HOLDS, FORGE_HOLDS_IRON, FORGE_MAKES, IRON_PER_PIECE } from './world.js?v=ASSET_VERSION';
 import { lightAt, lit, fieldLight, LIGHT_TO_WORK_IN, GRASS_GROWS_ABOVE } from './light.js?v=ASSET_VERSION';
@@ -28,7 +28,7 @@ function doorOf(anchor) {
 // the goal tile) or else in the middle of it. Returns false, and changes nothing, if there is no way.
 // Work and wandering keep to the light: a path through the dark would send its walker home halfway.
 // The same tiles and threshold as the turn-back rule in updatePeople, so the two never disagree.
-// They also keep to the tent's range, where everything they work on is anyway: a search that finds nothing
+// They also keep to their settlement's range, where everything they work on is anyway: a search that finds nothing
 // then gives up after the range (a few hundred tiles) instead of the whole lit cave.
 const inLight = (i, j) => walkable(i, j) && lightAt(i, j) >= LIGHT_TO_WORK_IN;
 const atWork = person => (i, j) => inLight(i, j) && inWorkRange(person.tent, i, j);

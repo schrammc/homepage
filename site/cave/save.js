@@ -18,7 +18,7 @@ import { world, MAP, seededRandom, generate, rebuildOccupancy } from './world.js
 import { refreshFields } from './lurkers.js?v=ASSET_VERSION';
 
 export const SAVE_FORMAT = 'dark-cave';
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 
 // upgrades[n] turns a save of version n into one of version n + 1
 const upgrades = {
@@ -58,6 +58,8 @@ const upgrades = {
     objects: data.objects.map(([key, object]) => [key, object.type === 'pile' ? { iron: 0, swords: 0, tools: 0, ...object } : object]),
     caravans: data.caravans.map(caravan => ({ ...caravan, cargo: { iron: 0, swords: 0, tools: 0, ...caravan.cargo } })),
   }),
+  // Version 9 has no markers: a settlement's range is its light. Markers from before are taken away.
+  8: data => ({ ...data, version: 9, objects: data.objects.filter(([, object]) => object.type !== 'marker') }),
 };
 
 // Typed arrays go in as base64 of their bytes: exact, and far shorter than a list of numbers

@@ -5,9 +5,9 @@
 // frame rate, so rules and their numbers behave the same on every machine and a game
 // can be paused, sped up or replayed. The renderer interpolates between steps.
 
-import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, CROPS, hash, keyOf, tileOf, footprint, walkable, roomFor, rebuildOccupancy, redrawObject, newFire, newPile, newTent, newSettlementId } from './world.js?v=ASSET_VERSION';
+import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, CROPS, hash, keyOf, tileOf, walkable, roomFor, rebuildOccupancy, redrawObject, newFire, newPile, newTent, newSettlementId } from './world.js?v=ASSET_VERSION';
 import { lightAt, lit, litToBuild, fireStrength, fieldLight, GRASS_GROWS_ABOVE, GRASS_DIES_BELOW, LIGHT_TO_WORK_IN } from './light.js?v=ASSET_VERSION';
-import { footprintInRange, coveredByAnother } from './range.js?v=ASSET_VERSION';
+import { footprintInRange, tooCloseToAnother } from './range.js?v=ASSET_VERSION';
 import { updatePeople, updateWorks, doorSpots } from './people.js?v=ASSET_VERSION';
 import { updateLurkers } from './lurkers.js?v=ASSET_VERSION';
 import { updateParties, PARTY_SUPPLIES } from './parties.js?v=ASSET_VERSION';
@@ -153,7 +153,7 @@ function feedTents() {
       tent.abandoned = true;
       world.tally.abandoned++;
       redrawObject(key);  // an abandoned tent is drawn faded
-      world.objectChanges++;  // and its walk no longer counts for the settlement's range
+      world.objectChanges++;  // a settlement with no living tent has no range
     }
   }
 }
@@ -278,19 +278,13 @@ export function foundCamp(party) {
   const spot = campFireSpot(Math.floor(party.i), Math.floor(party.j));
   if (!spot) return { why: 'room' };
   const [fireI, fireJ] = spot, settlement = newSettlementId();
-  const near = coveredByAnother({ i: fireI, j: fireJ, length: 1, depth: 1 }, settlement);
+  const near = tooCloseToAnother(fireI, fireJ, settlement);
   if (near !== null) return { why: 'near', settlement: near };
   world.objects.set(keyOf(fireI, fireJ), { ...newFire(), settlement });
   rebuildOccupancy();
   const built = buildStartingBase(fireI, fireJ, PARTY_SUPPLIES);
   const keys = [keyOf(fireI, fireJ), built.tent, built.pile, built.larder];
-  let why = keys.includes(null) ? { why: 'room' } : null;
-  for (const key of keys) {
-    if (why || key === null) continue;
-    const [i, j] = tileOf(key), [length, depth] = footprint(world.objects.get(key));
-    const other = coveredByAnother({ i, j, length, depth }, settlement);
-    if (other !== null) why = { why: 'near', settlement: other };
-  }
+  const why = keys.includes(null) ? { why: 'room' } : null;
   if (why) {
     for (const key of keys) if (key !== null) world.objects.delete(key);
     rebuildOccupancy();
