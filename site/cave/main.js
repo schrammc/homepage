@@ -4,14 +4,16 @@
 //
 // This file holds the tools, the input and the main loop. The cave and its state are in
 // world.js, the light in light.js, what grows and burns in simulation.js, the people in
-// people.js and their range in range.js, and all drawing in render.js.
+// people.js and their range in range.js; the static layer is drawn in static.js and each
+// frame in render.js.
 
 import { world, PILE_HOLDS, LARDER_HOLDS, COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newLarder, newMarker, newTent, stock, food, pay } from './world.js?v=ASSET_VERSION';
 import { lit, litToBuild, fieldLight, GRASS_GROWS_ABOVE } from './light.js?v=ASSET_VERSION';
 import { STEP, step, buildStartingBase, STARVES_AFTER } from './simulation.js?v=ASSET_VERSION';
 import { MARKER_RANGE, tentsServedBy, rangeTiles, markerReach } from './range.js?v=ASSET_VERSION';
 import { useStickCursor, drawHud, hudAt, TOOLS } from './hud.js?v=ASSET_VERSION';
-import { camera, attach, buildStatic, redrawAreas, repaintTiles, render, clampCamera, centerOn, fitToWindow, tileAt, viewAt, VIEW_W, VIEW_H } from './render.js?v=ASSET_VERSION';
+import { buildStatic, redrawAreas, repaintTiles } from './static.js?v=ASSET_VERSION';
+import { camera, attach, render, clampCamera, centerOn, fitToWindow, tileAt, viewAt, VIEW_W, VIEW_H } from './render.js?v=ASSET_VERSION';
 
 const canvas = document.querySelector('.cave');
 attach(canvas);

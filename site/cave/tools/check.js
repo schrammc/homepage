@@ -190,7 +190,7 @@ async function measurePerformance() {
   // Straight through the modules: the build tools only work in the light, and this wants fires everywhere
   const placed = await page.evaluate(async () => {
     const { world, MAP, keyOf, roomFor, newFire, rebuildOccupancy } = await import('/cave/world.js?v=ASSET_VERSION');
-    const { buildStatic } = await import('/cave/render.js?v=ASSET_VERSION');
+    const { buildStatic } = await import('/cave/static.js?v=ASSET_VERSION');
     let count = 0;
     for (let i = 2; i < MAP - 2; i += 4) for (let j = 2; j < MAP - 2; j += 4) {
       if (roomFor({ i, j, length: 1, depth: 1 })) { world.objects.set(keyOf(i, j), newFire()); count++; }
@@ -419,7 +419,7 @@ async function stressFrames(mapSize) {
   const report = await page.evaluate(async ([tents, keepFires]) => {
     const worldModule = await import('/cave/world.js?v=ASSET_VERSION');
     const simulation = await import('/cave/simulation.js?v=ASSET_VERSION');
-    const render = await import('/cave/render.js?v=ASSET_VERSION');
+    const layer = await import('/cave/static.js?v=ASSET_VERSION');
     const light = await import('/cave/light.js?v=ASSET_VERSION'), range = await import('/cave/range.js?v=ASSET_VERSION');
     const { buildColony } = await import('/cave/tools/colony.js');
     const { world } = worldModule;
@@ -437,12 +437,12 @@ async function stressFrames(mapSize) {
       world.redraw = [];
     }
     let started = performance.now();
-    render.buildStatic();
+    layer.buildStatic();
     const build = performance.now() - started;
     // Redrawing around every woodpile, one at a time, as the loop does when their stock changes
     const piles = [...world.objects].filter(([, object]) => object.type === 'pile').map(([key]) => key);
     started = performance.now();
-    for (const key of piles) { worldModule.redrawObject(key); render.redrawAreas(world.redraw.splice(0)); }
+    for (const key of piles) { worldModule.redrawObject(key); layer.redrawAreas(world.redraw.splice(0)); }
     return { redraws, build, redraw: (performance.now() - started) / piles.length, people: world.people.length };
   }, [STRESS_TENTS, keepFiresBurning.toString()]);
   console.log(`Browser: ${report.people} people after three minutes; the static layer takes ${report.build.toFixed(1)} ms to build in full,`

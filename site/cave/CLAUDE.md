@@ -14,13 +14,14 @@ This file and `tools/` are excluded from the deploy.
 - `range.js` – how far a tent's people go: the walk from the tent and what markers add.
 - `paths.js` – finding the way: A* on the tile grid, straightened into waypoints; walking distances and flow fields.
 - `tools/colony.js` – a grown colony for the stress check.
-- `render.js` – all drawing: the static buffer, the light pass, sprites, camera.
+- `static.js` – the static layer: terrain and objects drawn into a large buffer, full builds and redraws.
+- `render.js` – each frame: the light pass over the static layer, sprites, overlays; the camera.
 - `main.js` – the entry point: tools, input, the main loop.
 - `hud.js` – everything over the cave: the HUD drawn into the frame (pixel font, icons, layout and hit testing)
   and the stick cursor.
 - `tools/check.js` – snapshot and performance checks, see below.
 
-Only the renderer touches pixels; the simulation reports which tiles changed and the loop hands them over.
+Only static.js and render.js touch pixels (and hud.js, the HUD's); the simulation reports which tiles changed and the loop hands them over.
 
 ## The idea
 

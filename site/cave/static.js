@@ -1,0 +1,369 @@
+// The static layer: terrain and objects drawn once into a large buffer by painter's order, with a depth buffer
+// for raised things, and redrawn only where something changes (redrawAreas) or grass grows (repaintTiles).
+// The frame (render.js) copies the visible part of it each frame and lights it.
+
+import { world, MAP, WALL, WATER, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, LARDER_SIZE, hash, keyOf, tileOf, footprint } from './world.js?v=ASSET_VERSION';
+
+export const HALF_W = 12, HALF_H = 6;          // tiles are 24 x 12 pixels
+export const OX = MAP * HALF_W + 24, OY = 110;  // where tile (0, 0) sits in the static buffer
+export const SW = MAP * HALF_W * 2 + 48, SH = MAP * HALF_H * 2 + 150;  // the static buffer's size
+
+export const staticBuffer = new Uint32Array(SW * SH);
+// For every static pixel: how far forward the raised thing drawn there stands (0 for bare floor).
+// Glowing things are drawn on top later and use it to hide behind walls and tents.
+export const depthBuffer = new Uint16Array(SW * SH);
+let drawingDepth = 0;
+// For every static pixel an object (tent, fire pit, woodpile) drew: its depth, 0 for none. Where the depth buffer
+// ends up further forward than that, a wall or another object covers it, and the frame shows a ghost there.
+export const objectDepth = new Uint16Array(SW * SH);
+let drawingObject = false;
+// For every static pixel a wall or a stalagmite drew: its tile's key + 1, 0 for anything else. The light pass
+// reads such a pixel's light within its own tile: read as if everything lay flat, a wall's face would take the
+// light of the ground behind the wall, which is exactly where its shadow falls.
+export const ownerOf = new Uint16Array(SW * SH);
+let drawingOwner = 0;
+// While repainting a single tile later on, only bare floor may be touched, so nothing standing in front is erased
+let floorOnly = false;
+// Drawing into the static buffer touches only this rectangle (left and top inclusive, right and bottom not):
+// all of it for a full build, a small part when redrawing around one object
+const clip = { left: 0, top: 0, right: SW, bottom: SH };
+
+// ---------- Colours and geometry ----------
+
+export const rgb = value => [parseInt(value.slice(1, 3), 16), parseInt(value.slice(3, 5), 16), parseInt(value.slice(5, 7), 16)];
+const pack = ([r, g, b]) => ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
+const shade = (color, factor) => color.map(channel => Math.max(0, Math.min(255, Math.round(channel * factor))));
+export const iso = (i, j, z = 0) => [OX + (i - j) * HALF_W, OY + (i + j) * HALF_H - z];
+export const depthOf = (i, j) => (i + j) * 2 + 1;
+export const mix = (from, to, amount) => from.map((channel, k) => channel + (to[k] - channel) * amount);
+
+// Fill a convex polygon into the static buffer, one horizontal span per row: crisp pixels, no smoothing
+function polygon(points, color) {
+  const packed = pack(color);
+  let top = Infinity, bottom = -Infinity;
+  for (const [, y] of points) { top = Math.min(top, y); bottom = Math.max(bottom, y); }
+  for (let y = Math.floor(top); y < Math.ceil(bottom); y++) {
+    if (y < clip.top || y >= clip.bottom) continue;
+    const middle = y + 0.5;
+    let left = Infinity, right = -Infinity;
+    for (let k = 0; k < points.length; k++) {
+      const [x0, y0] = points[k], [x1, y1] = points[(k + 1) % points.length];
+      if ((y0 <= middle && middle < y1) || (y1 <= middle && middle < y0)) {
+        const x = x0 + (middle - y0) * (x1 - x0) / (y1 - y0);
+        left = Math.min(left, x); right = Math.max(right, x);
+      }
+    }
+    if (left === Infinity) continue;
+    const from = Math.max(clip.left, Math.round(left)), to = Math.min(clip.right, Math.round(right));
+    if (from >= to) continue;
+    if (floorOnly) {
+      for (let index = y * SW + from; index < y * SW + to; index++) if (depthBuffer[index] === 0) staticBuffer[index] = packed;
+      continue;
+    }
+    staticBuffer.fill(packed, y * SW + from, y * SW + to);
+    depthBuffer.fill(drawingDepth, y * SW + from, y * SW + to);
+    ownerOf.fill(drawingOwner, y * SW + from, y * SW + to);
+    if (drawingObject) objectDepth.fill(drawingDepth, y * SW + from, y * SW + to);
+  }
+}
+
+function dot(x, y, color) {
+  x = Math.round(x); y = Math.round(y);
+  if (x < clip.left || y < clip.top || x >= clip.right || y >= clip.bottom) return;
+  if (floorOnly && depthBuffer[y * SW + x] !== 0) return;
+  staticBuffer[y * SW + x] = pack(color);
+  if (!floorOnly) { depthBuffer[y * SW + x] = drawingDepth; ownerOf[y * SW + x] = drawingOwner; }
+  if (drawingObject) objectDepth[y * SW + x] = drawingDepth;
+}
+
+// ---------- Palette ----------
+
+const background = rgb('#0c0b10');
+const stoneTop = rgb('#5b5662'), stoneLeft = rgb('#3d3943'), stoneRight = rgb('#4a4651');
+const floorColor = rgb('#4d4741'), floorAlt = rgb('#454039'), pebble = rgb('#6a645c');
+const water = rgb('#1c3442'), waterLight = rgb('#2c4d5e');
+const spireLight = rgb('#57525d'), spireDark = rgb('#45414b');
+const canvasColors = ['#8c7656', '#7a6f5b', '#86604c', '#7d7a62'].map(rgb);
+const pitStone = rgb('#6b6670'), log = rgb('#5c3a22'), logDark = rgb('#4a2e1c');
+const grassStem = rgb('#5d7a37'), grassBlade = rgb('#789a44'), grassTip = rgb('#9cba58'), moss = rgb('#566b3a');
+// Mushroom stalks, from the root up to the tip, and the bud of a ripe one: in woodpiles here, growing and
+// carried in the frame. A cooler green than the grass, which the warm firelight turns olive, so they stand out.
+export const stalkColors = ['#2f6a3c', '#3f8a4c', '#5aaa5e'].map(rgb), ripeBud = rgb('#f2ecc8'), ripeBudShadow = rgb('#c8bf92');
+
+// ---------- Drawing the static layer ----------
+
+function drawBlock(i, j, height) {
+  const { tiles, heights, seed } = world;
+  const variation = 0.9 + 0.2 * hash(i, j, seed + 10);
+  const front = tiles[i][j + 1], right = tiles[i + 1]?.[j];
+  if (front !== WALL || heights[i][j + 1] < height) {
+    polygon([iso(i, j + 1, height), iso(i + 1, j + 1, height), iso(i + 1, j + 1, 0), iso(i, j + 1, 0)], shade(stoneLeft, variation));
+  }
+  if (right !== WALL || heights[i + 1][j] < height) {
+    polygon([iso(i + 1, j, height), iso(i + 1, j + 1, height), iso(i + 1, j + 1, 0), iso(i + 1, j, 0)], shade(stoneRight, variation));
+  }
+  polygon([iso(i, j, height), iso(i + 1, j, height), iso(i + 1, j + 1, height), iso(i, j + 1, height)], shade(stoneTop, variation));
+  if (height > 20 && hash(i, j, seed + 11) < 0.45) {
+    const [x0, y0] = iso(i + 0.25, j + 1, height * 0.6);
+    for (let k = 0; k < 5; k++) dot(x0 + k, y0 - k * 0.5, shade(stoneLeft, 0.75));
+  }
+}
+
+// Blades stay in the lower part of the tile, so they never poke into the tile behind
+function drawGrass(i, j, stage) {
+  if (stage >= 2) {
+    for (let k = 0; k < stage; k++) {
+      const [x, y] = iso(i + 0.25 + hash(i, j, 200 + k) * 0.6, j + 0.25 + hash(i, j, 210 + k) * 0.6);
+      dot(x, y, moss); dot(x + 1, y, moss);
+    }
+  }
+  for (let k = 0; k < stage * 3; k++) {
+    const [x, y] = iso(i + 0.28 + hash(i, j, 100 + k) * 0.6, j + 0.28 + hash(i, j, 120 + k) * 0.6);
+    const height = 1 + Math.min(2, Math.floor(hash(i, j, 140 + k) * (stage + 1) / 2));
+    for (let h = 0; h < height; h++) dot(x, y - h, h === height - 1 ? grassTip : h === 0 ? grassStem : grassBlade);
+  }
+}
+
+// Repaint floor tiles in place, for when their grass changes. Bare floor only, so nothing standing in front is erased.
+export function repaintTiles(keys) {
+  floorOnly = true;
+  for (const key of keys) {
+    const [i, j] = tileOf(key);
+    drawFloor(i, j);
+    if (world.grassStage[key]) drawGrass(i, j, world.grassStage[key]);
+  }
+  floorOnly = false;
+}
+
+function drawFloor(i, j) {
+  const corners = [iso(i, j), iso(i + 1, j), iso(i + 1, j + 1), iso(i, j + 1)];
+  if (world.tiles[i][j] === WATER) {
+    polygon(corners, water);
+    for (let k = 0; k < 2; k++) {
+      const [x, y] = iso(i + hash(i, j, k + 20), j + hash(i, j, k + 30));
+      dot(x, y, waterLight); dot(x + 1, y, waterLight);
+    }
+    return;
+  }
+  polygon(corners, hash(i, j, world.seed + 12) < 0.35 ? floorAlt : floorColor);
+  if (hash(i, j, world.seed + 13) < 0.3) {
+    const [x, y] = iso(i + hash(i, j, 14), j + hash(i, j, 15));
+    dot(x, y, pebble);
+  }
+}
+
+function drawSpire(i, j) {
+  const [x, y] = iso(i + 0.5, j + 0.5);
+  const height = 12 + hash(i, j, world.seed + 16) * 20, width = 4 + hash(i, j, world.seed + 17) * 3;
+  polygon([[x - width, y], [x + width, y], [x, y - height]], spireLight);
+  polygon([[x, y], [x + width, y], [x, y - height]], spireDark);
+}
+
+// A ridge tent over 3 x 2 tiles: the ridge runs along i, the entrance faces +i. An abandoned one is faded
+// to a dusty gray, so a tent that starved stands out among the others.
+const dust = rgb('#8a8590');
+function drawTent(i, j, variant, abandoned) {
+  const color = abandoned ? mix(canvasColors[variant % canvasColors.length], dust, 0.75) : canvasColors[variant % canvasColors.length];
+  const ti = i + 0.15, tj = j + 0.2, length = TENT_LENGTH - 0.3, depth = TENT_DEPTH - 0.4, ridge = 24;
+  const middle = tj + depth / 2;
+  polygon([iso(ti, tj), iso(ti + length, tj), iso(ti + length, middle, ridge), iso(ti, middle, ridge)], shade(color, 0.8));
+  polygon([iso(ti, middle, ridge), iso(ti + length, middle, ridge), iso(ti + length, tj + depth), iso(ti, tj + depth)], color);
+  // Seams down the front slope, where the canvas panels meet
+  for (const at of [length / 3, length * 2 / 3]) {
+    for (let t = 0.1; t < 1; t += 0.04) dot(...iso(ti + at, middle + t * depth / 2, ridge * (1 - t)), shade(color, 0.85));
+  }
+  polygon([iso(ti + length, tj), iso(ti + length, middle, ridge), iso(ti + length, tj + depth)], shade(color, 1.12));
+  polygon([iso(ti + length, tj + depth * 0.3), iso(ti + length, middle, ridge * 0.62), iso(ti + length, tj + depth * 0.7)], shade(color, 0.42));
+  // Tent poles poking out above the ridge at both ends
+  for (const at of [0, length]) {
+    const [x, y] = iso(ti + at, middle, ridge);
+    dot(x, y - 1, logDark); dot(x, y - 2, logDark);
+  }
+}
+
+// A woodpile: a dark bed with a post at each corner, and one bundle of stalks for each stalk it holds,
+// stacked like logs in a triangle of 5, 4, 3, 2 and 1, bottom first and back to front, so how full it is
+// shows at a glance
+const pileGround = rgb('#33291f'), bundleShadow = rgb('#1f3a26');
+const PILE_EDGE = 0.15, PILE_INNER = PILE_SIZE - 2 * PILE_EDGE, BUNDLE_LENGTH = 1.1, BUNDLE_SPACING = 0.27, LAYER_HEIGHT = 3;
+// Where each bundle lies: across the bed (in tiles from its back edge) and its layer
+const pileSlots = [5, 4, 3, 2, 1].flatMap((count, layer) =>
+  Array.from({ length: count }, (_, k) => [PILE_INNER / 2 + (k - (count - 1) / 2) * BUNDLE_SPACING, layer])).slice(0, PILE_HOLDS);
+
+function drawPile(i, j, stalks) {
+  const bi = i + PILE_EDGE, bj = j + PILE_EDGE;
+  polygon([iso(bi, bj), iso(bi + PILE_INNER, bj), iso(bi + PILE_INNER, bj + PILE_INNER), iso(bi, bj + PILE_INNER)], pileGround);
+  const post = (a, b) => { const [x, y] = iso(bi + a, bj + b); for (let h = 0; h < 6; h++) dot(x, y - h, h === 5 ? log : logDark); };
+  post(0, 0); post(PILE_INNER, 0); post(0, PILE_INNER);
+  const start = (PILE_INNER - BUNDLE_LENGTH) / 2;
+  for (const [across, layer] of pileSlots.slice(0, stalks)) {
+    // A bundle lies along i: a dark underside, a lighter top, and the buds at its front end
+    const z = layer * LAYER_HEIGHT + 1;
+    const [x0, y0] = iso(bi + start, bj + across, z), [x1, y1] = iso(bi + start + BUNDLE_LENGTH, bj + across, z);
+    const steps = Math.round(Math.abs(x1 - x0));
+    for (let t = 0; t <= steps; t++) {
+      const x = x0 + (x1 - x0) * t / steps, y = y0 + (y1 - y0) * t / steps;
+      dot(x, y + 1, bundleShadow); dot(x, y, stalkColors[0]);
+      dot(x, y - 1, t === steps ? ripeBud : t === steps - 1 ? ripeBudShadow : stalkColors[t % 4 === 1 ? 2 : 1]);
+    }
+  }
+  post(PILE_INNER, PILE_INNER);
+}
+
+// A field: dark, dug soil in furrows along i. The crop on it is drawn each frame (drawCrop), as it grows.
+const soil = rgb('#3a2b20'), furrow = rgb('#2a1f17'), ridgeOfSoil = rgb('#4a3829');
+const FIELD_EDGE = 0.1, FURROWS = 5;
+function drawField(i, j) {
+  const fi = i + FIELD_EDGE, fj = j + FIELD_EDGE, inner = FIELD_SIZE - 2 * FIELD_EDGE;
+  polygon([iso(fi, fj), iso(fi + inner, fj), iso(fi + inner, fj + inner), iso(fi, fj + inner)], soil);
+  for (let k = 0; k < FURROWS; k++) {
+    const b = fj + (k + 0.5) * inner / FURROWS;
+    const [x0, y0] = iso(fi + 0.05, b), [x1, y1] = iso(fi + inner - 0.05, b);
+    const steps = Math.round(Math.abs(x1 - x0));
+    for (let t = 0; t <= steps; t++) {
+      const x = x0 + (x1 - x0) * t / steps, y = y0 + (y1 - y0) * t / steps;
+      dot(x, y, ridgeOfSoil); dot(x, y + 1, furrow);
+    }
+  }
+}
+
+// Where the plants stand on a field: on every other furrow, three to a row
+export const cropSpots = [1, 3].flatMap(k => [0.25, 0.5, 0.75].map(along => [FIELD_EDGE + along * (FIELD_SIZE - 2 * FIELD_EDGE), FIELD_EDGE + (k + 0.5) * (FIELD_SIZE - 2 * FIELD_EDGE) / FURROWS]))
+  .concat([[FIELD_EDGE + 0.375 * (FIELD_SIZE - 2 * FIELD_EDGE), FIELD_EDGE + 4.5 * (FIELD_SIZE - 2 * FIELD_EDGE) / FURROWS], [FIELD_EDGE + 0.625 * (FIELD_SIZE - 2 * FIELD_EDGE), FIELD_EDGE + 4.5 * (FIELD_SIZE - 2 * FIELD_EDGE) / FURROWS]]);
+// A larder: a bed of planks with a post at each corner and the potatoes heaped on it, 3 x 3, then 2 x 2,
+// then two on top, so how full it is shows at a glance
+const larderGround = rgb('#3d2c1e'), potatoDark = rgb('#645a4a');
+export const potatoLight = rgb('#a89c88');
+const LARDER_EDGE = 0.15, LARDER_INNER = LARDER_SIZE - 2 * LARDER_EDGE, POTATO_SPACING = 0.36, POTATO_HEIGHT = 3;
+const potatoSlots = [
+  ...[-1, 0, 1].flatMap(a => [-1, 0, 1].map(b => [a, b, 0])),
+  ...[-0.5, 0.5].flatMap(a => [-0.5, 0.5].map(b => [a, b, 1])),
+  [-0.25, 0, 2], [0.25, 0, 2],
+];
+function drawLarder(i, j, potatoes) {
+  const bi = i + LARDER_EDGE, bj = j + LARDER_EDGE, middle = LARDER_INNER / 2;
+  polygon([iso(bi, bj), iso(bi + LARDER_INNER, bj), iso(bi + LARDER_INNER, bj + LARDER_INNER), iso(bi, bj + LARDER_INNER)], larderGround);
+  const post = (a, b) => { const [x, y] = iso(bi + a, bj + b); for (let h = 0; h < 5; h++) dot(x, y - h, h === 4 ? log : logDark); };
+  post(0, 0); post(LARDER_INNER, 0); post(0, LARDER_INNER);
+  // Back to front within each layer, bottom layer first
+  const shown = potatoSlots.slice(0, potatoes).sort((p, q) => p[2] - q[2] || (p[0] + p[1]) - (q[0] + q[1]));
+  for (const [a, b, layer] of shown) {
+    const [x, y] = iso(bi + middle + a * POTATO_SPACING, bj + middle + b * POTATO_SPACING, layer * POTATO_HEIGHT + 1);
+    dot(x - 1, y, potatoDark); dot(x, y, potatoDark); dot(x + 1, y, potatoDark);
+    dot(x - 1, y - 1, potatoLight); dot(x, y - 1, potatoLight); dot(x + 1, y - 1, potatoDark);
+  }
+  post(LARDER_INNER, LARDER_INNER);
+}
+
+// A marker: a pole with an arm at the top, on which the lantern hangs (drawn each frame, see drawLantern)
+export const MARKER_HEIGHT = 18;
+function drawMarker(i, j) {
+  const [x, y] = iso(i + 0.5, j + 0.5);
+  for (let h = 0; h < MARKER_HEIGHT; h++) { dot(x, y - h, logDark); dot(x + 1, y - h, h % 5 === 2 ? logDark : log); }
+  dot(x - 1, y, logDark); dot(x + 2, y, logDark);  // a few stones at the foot
+  for (let k = 2; k <= 4; k++) dot(x + k, y - MARKER_HEIGHT + 1, logDark);
+}
+
+function drawFirePit(i, j) {
+  const [x, y] = iso(i + 0.5, j + 0.5);
+  for (let k = 0; k < 8; k++) {
+    const angle = k / 8 * Math.PI * 2;
+    dot(x + Math.cos(angle) * 6, y + Math.sin(angle) * 3, pitStone);
+  }
+  for (let k = -4; k <= 4; k++) {
+    dot(x + k, y + Math.abs(k) / 3, logDark);
+    dot(x + k, y - Math.abs(k) / 3 - 1, log);
+  }
+}
+
+// A large object is drawn once its frontmost tile comes up, after the floor beneath it: the anchor of the
+// object to draw at each such tile
+function objectsByFrontTile() {
+  const drawAt = new Map();
+  for (const [key, object] of world.objects) {
+    const [length, depth] = footprint(object);
+    drawAt.set(key + (length - 1) * MAP + depth - 1, key);
+  }
+  return drawAt;
+}
+
+// Everything drawn at one tile: the wall, or the floor with its grass, a stalagmite, and the object whose
+// frontmost tile it is
+function drawTile(i, j, drawAt) {
+  const raised = depthOf(i, j), key = keyOf(i, j);
+  if (world.tiles[i][j] === WALL) {
+    drawingDepth = raised; drawingOwner = key + 1;
+    drawBlock(i, j, world.heights[i][j]);
+    drawingOwner = 0;
+    return;
+  }
+  drawingDepth = 0;
+  drawFloor(i, j);
+  if (world.grassStage[key]) drawGrass(i, j, world.grassStage[key]);
+  drawingDepth = raised;
+  if (world.spires.has(key)) { drawingOwner = key + 1; drawSpire(i, j); drawingOwner = 0; }
+  const anchor = drawAt.get(key);
+  if (anchor === undefined) return;
+  const object = world.objects.get(anchor), [ai, aj] = tileOf(anchor);
+  drawingObject = true;
+  if (object.type === 'tent') drawTent(ai, aj, object.variant, object.abandoned);
+  if (object.type === 'fire') drawFirePit(ai, aj);
+  if (object.type === 'pile') drawPile(ai, aj, object.stalks);
+  if (object.type === 'larder') drawLarder(ai, aj, object.potatoes);
+  if (object.type === 'marker') drawMarker(ai, aj);
+  drawingObject = false;
+  // A field lies flat: no ghost, nothing hides behind it. Its depth is 1 rather than 0 so that grass
+  // repainted around it (which only touches depth 0, bare floor) leaves it alone.
+  if (object.type === 'field') { drawingDepth = 1; drawField(ai, aj); }
+}
+
+// Clear the clip rectangle and draw every tile whose drawing may reach into it, back to front, so nearer things
+// cover farther ones. Tiles are visited by diagonal rows (i + j, which is how far down the screen a tile sits)
+// and within a row by i - j (how far across); only rows and columns that can reach the rectangle are visited.
+function drawClipped(drawAt) {
+  const { left, top, right, bottom } = clip, empty = pack(background);
+  if (left === 0 && right === SW) {
+    staticBuffer.fill(empty, top * SW, bottom * SW);
+    for (const buffer of [depthBuffer, objectDepth, ownerOf]) buffer.fill(0, top * SW, bottom * SW);
+  } else {
+    // A small rectangle: a plain loop, as a fill per row and buffer costs more than the clearing itself
+    for (let y = top; y < bottom; y++) {
+      for (let index = y * SW + left; index < y * SW + right; index++) {
+        staticBuffer[index] = empty; depthBuffer[index] = 0; objectDepth[index] = 0; ownerOf[index] = 0;
+      }
+    }
+  }
+  // A tile draws from TALLEST pixels above its back corner (the highest wall) down to its front corner. Across,
+  // an object drawn at its front tile reaches back over its footprint: up to three columns left of that tile
+  // and two right (a tent), with a few pixels more for what sticks out (posts, a pit's stones).
+  const TALLEST = 60, SIDEWAYS = 8;
+  const firstRow = Math.max(0, Math.floor((top - OY) / HALF_H) - 3), lastRow = Math.min(MAP * 2 - 2, Math.ceil((bottom - OY + TALLEST) / HALF_H));
+  const firstColumn = Math.floor((left - OX - SIDEWAYS) / HALF_W) - 3, lastColumn = Math.ceil((right - OX + SIDEWAYS) / HALF_W) + 4;
+  for (let sum = firstRow; sum <= lastRow; sum++) {
+    // i - j = column and i + j = sum, so i = (sum + column) / 2, in steps of one column pair
+    const fromI = Math.max(0, sum - MAP + 1, Math.ceil((sum + firstColumn) / 2));
+    const toI = Math.min(sum, MAP - 1, Math.floor((sum + lastColumn) / 2));
+    for (let i = fromI; i <= toI; i++) drawTile(i, sum - i, drawAt);
+  }
+}
+
+export function buildStatic() {
+  Object.assign(clip, { left: 0, top: 0, right: SW, bottom: SH });
+  drawClipped(objectsByFrontTile());
+}
+
+// Redraw the static layer around these footprints ({ i, j, length, depth }, in tiles), for when an object came,
+// went or changed its look: only the pixels the object could ever have drawn, but with everything else that
+// reaches into them, so the result is the same as building the whole layer again.
+const OBJECT_HEIGHT = 32;  // more than the tallest object (a tent's ridge and poles, 26 px)
+export function redrawAreas(areas) {
+  const drawAt = objectsByFrontTile();
+  for (const { i, j, length, depth } of areas) {
+    clip.left = Math.max(0, Math.floor(iso(i, j + depth)[0]) - 2);
+    clip.right = Math.min(SW, Math.ceil(iso(i + length, j)[0]) + 3);
+    clip.top = Math.max(0, Math.floor(iso(i, j)[1]) - OBJECT_HEIGHT);
+    clip.bottom = Math.min(SH, Math.ceil(iso(i + length, j + depth)[1]) + 3);
+    if (clip.left < clip.right && clip.top < clip.bottom) drawClipped(drawAt);
+  }
+  Object.assign(clip, { left: 0, top: 0, right: SW, bottom: SH });
+}
