@@ -66,8 +66,11 @@ async function openCave(browser, base, { fakeClock, seed = SEED }) {
     await page.clock.install({ time: 0 });
     await page.clock.pauseAt(1000);
     // The same sequence of "random" numbers on every run
+    // Seeded again when Enter starts the game, so the game draws the same numbers whatever the start screen's
+    // cave used (a capturing listener on window runs before the game's own)
     await page.addInitScript(() => {
       let state = 987654321;
+      addEventListener('keydown', event => { if (event.key === 'Enter') state = 987654321; }, true);
       Math.random = () => {
         state = (state + 0x6D2B79F5) >>> 0;
         let t = state;
@@ -83,6 +86,8 @@ async function openCave(browser, base, { fakeClock, seed = SEED }) {
     Object.defineProperty(Document.prototype, 'hidden', { get: () => window.pretendHidden });
   });
   await page.goto(`${base}/cave/?seed=${seed}`);
+  // Past the start screen into the game, as a player would
+  await page.keyboard.press('Enter');
   const box = await page.locator('canvas.cave').boundingBox();
   return { page, errors, box };
 }

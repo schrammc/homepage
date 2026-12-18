@@ -17,7 +17,8 @@ This file and `tools/` are excluded from the deploy.
 - `tools/colony.js` – a grown colony for the stress check.
 - `static.js` – the static layer: terrain and objects drawn into a large buffer, full builds and redraws.
 - `render.js` – each frame: the light pass over the static layer, sprites, overlays; the camera.
-- `main.js` – the entry point: tools, input, the main loop.
+- `main.js` – the entry point: the start screen's cave, tools, input, the main loop.
+- `title.js` – the start screen drawn over its cave: the title and buttons in a gold blackletter of its own.
 - `sound.js` – the sound, made in code: fires, lurkers, building.
 - `save.js` – saving and loading: the game as plain JSON and back.
 - `hud.js` – everything over the cave: the HUD drawn into the frame (pixel font, icons, layout and hit testing)
@@ -141,6 +142,20 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   picture per sample. Walls and stalagmites remember which tile drew each pixel (`ownerOf`), and their light
   is read within that tile: read as if everything lay flat, a wall's face would take the light of the ground
   behind it, which is where its shadow falls.
+- **Start screen** (`title.js`, its cave in `main.js`): the game is called Dark Cave. The page opens on the
+  title over a cave of its own: seed 75 (`TITLE_SEED`), chosen from a search for a first fire in an alcove of tall
+  rock with mushroom beds and open ground in front, in the middle of the map. Its fire is kept full and nothing
+  is built; the simulation runs ahead two minutes before it shows (`TITLE_HEAD_START`, about 0.2 s), so grass
+  has grown in the firelight and the lurkers' eyes wait at its edge. Then it plays on like the game: flicker,
+  grass, lurkers coming and going, the fire's crackle once sound has started. Over it the title, Dark Cave, and
+  three buttons, New game, Load game and Save game, the last two grayed out until saving can be reached. The
+  lettering is a blackletter drawn as pixel rows (only the capitals the screen needs): two-pixel stems with
+  pointed tops and diamond feet, angular bowls, hairlines; in gold, a gradient from pale to bronze, a light top
+  rim, a dark outline and a drop shadow. The title scales with the window (about half its width) and a band of
+  light crosses it every eight seconds (not with reduced motion). The buttons are dark stone slabs with a
+  bronze edge and cut corners; hovering New game lights the edge gold. Edges darkened with a dithered vignette.
+  Enter or N starts a game too; M still turns the sound off. A new game takes the seed in the address if there
+  is one, else a random one. There is no way back to the start screen yet.
 - **HUD:** drawn into the canvas, in pixels twice the cave's (`UI`), so the whole tab is the game. Along the
   bottom the stalk and food stock and a button for each thing to build, Fire (1), Tent (2), Woodpile (3, labelled
   Wood to fit), Field (4), Larder (5), Marker (6), Remove (7), with
@@ -295,6 +310,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 
 `tools/check.js` (Node and Playwright, run from the repository root; not deployed):
 
+- Every check that opens the page presses Enter to get past the start screen; the snapshot check seeds its fake
+  `Math.random` again at that moment, so the game draws the same numbers whatever the start screen's cave used.
 - `node site/cave/tools/check.js snapshots <dir>` plays a fixed scenario on seed 424242 (build fires and tents,
   wait 40 s, remove a fire, pan) on Playwright's fake clock with a seeded `Math.random`, and saves the canvas
   at its own size (700 × 425 in the check's 1400 × 850 window) after each step. The same code always gives the same pixels.

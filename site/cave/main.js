@@ -5,7 +5,7 @@
 // This file holds the tools, the input and the main loop. The cave and its state are in
 // world.js, the light in light.js, what grows and burns in simulation.js, the people in
 // people.js and their range in range.js; the static layer is drawn in static.js and each
-// frame in render.js, the sound made in sound.js.
+// frame in render.js, the sound made in sound.js. It opens on the start screen (title.js).
 
 import { world, PILE_HOLDS, LARDER_HOLDS, COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newLarder, newMarker, newTent, stock, food, pay } from './world.js?v=ASSET_VERSION';
 import { lit, litToBuild, fieldLight, GRASS_GROWS_ABOVE } from './light.js?v=ASSET_VERSION';
@@ -13,6 +13,7 @@ import { STEP, step, buildStartingBase, STARVES_AFTER } from './simulation.js?v=
 import { MARKER_RANGE, tentsServedBy, rangeTiles, markerReach } from './range.js?v=ASSET_VERSION';
 import { useStickCursor, drawHud, hudAt, TOOLS } from './hud.js?v=ASSET_VERSION';
 import { buildStatic, redrawAreas, repaintTiles } from './static.js?v=ASSET_VERSION';
+import { drawTitle, titleAt } from './title.js?v=ASSET_VERSION';
 import { startSound, toggleSound, soundOn, updateSound, playBuild, playRemove } from './sound.js?v=ASSET_VERSION';
 import { camera, attach, render, clampCamera, centerOn, fitToWindow, tileAt, viewAt, VIEW_W, VIEW_H } from './render.js?v=ASSET_VERSION';
 
@@ -150,6 +151,7 @@ function describe(object, i, j) {
 }
 
 const randomSeed = () => Math.floor(Math.random() * 2 ** 31);
+const seedInAddress = Number.parseInt(new URLSearchParams(location.search).get('seed'), 10);
 
 // The seed goes into the address, so a cave worth keeping can be reloaded or shared
 function newCave(caveSeed) {
@@ -160,6 +162,44 @@ function newCave(caveSeed) {
   const address = new URL(location.href);
   address.searchParams.set('seed', String(caveSeed));
   history.replaceState(null, '', address);
+}
+
+// ---------- The start screen ----------
+
+// Behind the title: a cave of its own with its first fire, kept burning, and nothing built. A cave chosen for a
+// fire in an alcove of tall rock, with mushroom beds in its light and open ground in front.
+const TITLE_SEED = 75;
+// Simulated before the screen shows, so grass has grown in the firelight and the lurkers have found its edge
+const TITLE_HEAD_START = 1200;
+let screen = 'title', titleHover = null;
+const stillTitle = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const gameLabel = canvas.getAttribute('aria-label');
+
+const keepFiresBurning = () => { for (const object of world.objects.values()) if (object.type === 'fire') object.fuel = 1; };
+
+function showTitle() {
+  screen = 'title';
+  canvas.setAttribute('aria-label', 'Dark Cave: a campfire in a dark cave, with eyes watching from the dark. Press Enter or click New game to start. Load game and Save game are not available yet.');
+  const [i, j] = generate(TITLE_SEED);
+  for (let k = 0; k < TITLE_HEAD_START; k++) { keepFiresBurning(); step(); }
+  world.redraw = [];
+  buildStatic();
+  // The fire a little above the middle, between the title and the buttons
+  centerOn(i, j);
+  camera.y += Math.round(VIEW_H * 0.06);
+  clampCamera();
+}
+
+function startGame() {
+  screen = 'game';
+  titleHover = null;
+  canvas.setAttribute('aria-label', gameLabel);
+  newCave(Number.isFinite(seedInAddress) ? seedInAddress : randomSeed());
+}
+
+function titleUnder(event) {
+  const { x, y } = viewAt(event.clientX, event.clientY);
+  return titleAt(x, y, VIEW_W, VIEW_H);
 }
 
 // Choosing the tool that is already chosen puts it away again: back to inspecting
@@ -180,14 +220,23 @@ function hudUnder(event) {
 
 // While inspecting, the hint line tells about the hovered object
 let inspected = null;
-const drawOver = (pixels, width, height) =>
+const drawGame = (pixels, width, height) =>
   drawHud(pixels, width, height, { tool, stock: stock(), food: food(), costs: COSTS, hint: inspected ?? hint, sound: soundOn(), hovered: dragging ? null : hudHover });
+
+const drawStartScreen = (pixels, width, height) =>
+  drawTitle(pixels, width, height, { hovered: titleHover, now: performance.now(), still: stillTitle });
+const drawOver = (pixels, width, height) => (screen === 'title' ? drawStartScreen : drawGame)(pixels, width, height);
 
 // ---------- Input: click to build, drag or arrow keys to look around ----------
 
 let press = null;
 canvas.addEventListener('pointerdown', event => {
   startSound();
+  if (screen === 'title') {
+    const button = titleUnder(event);
+    if (button?.enabled && button.action === 'new-game') startGame();
+    return;
+  }
   const onHud = hudUnder(event);
   if (onHud) {
     if (onHud.tool) selectTool(onHud.tool);
@@ -199,6 +248,7 @@ canvas.addEventListener('pointerdown', event => {
   canvas.setPointerCapture(event.pointerId);
 });
 canvas.addEventListener('pointermove', event => {
+  if (screen === 'title') { titleHover = titleUnder(event); return; }
   hudHover = press ? null : hudUnder(event);
   hover = hudHover ? null : tileAt(event.clientX, event.clientY);
   if (!press) return;
@@ -211,6 +261,7 @@ canvas.addEventListener('pointermove', event => {
   }
 });
 canvas.addEventListener('pointerup', event => {
+  if (screen === 'title') return;
   if (press && !dragging) useTool(tileAt(event.clientX, event.clientY));
   press = null; dragging = false; canvas.classList.remove('dragging');
 });
@@ -222,6 +273,10 @@ const keys = new Set();
 addEventListener('keydown', event => {
   if (event.key === 'm' || event.key === 'M') toggleSound();
   else startSound();
+  if (screen === 'title') {
+    if (event.key === 'Enter' || event.key === 'n' || event.key === 'N') startGame();
+    return;
+  }
   if (event.key === 'q' || event.key === 'Q' || event.key === 'Escape') selectTool('inspect');
   if (TOOL_KEYS.has(event.key)) selectTool(TOOL_KEYS.get(event.key));
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's'].includes(event.key)) {
@@ -246,13 +301,17 @@ function tick(now) {
   if (keys.has('ArrowDown') || keys.has('s')) camera.y += speed;
   if (keys.size) clampCamera();
   unsimulated += delta;
-  while (unsimulated >= STEP) { unsimulated -= STEP; repaintTiles(step()); }
+  while (unsimulated >= STEP) {
+    unsimulated -= STEP;
+    if (screen === 'title') keepFiresBurning();
+    repaintTiles(step());
+  }
   if (world.redraw.length) redrawAreas(world.redraw.splice(0));
   sinceDraw += delta;
   if (sinceDraw >= FRAME) {
     // Keep the remainder, so frames come at 30 a second on average whatever the display's rate
     sinceDraw = Math.min(sinceDraw - FRAME, FRAME);
-    const shown = overlay();
+    const shown = screen === 'game' ? overlay() : null;
     inspected = shown?.text ?? null;
     render(now, shown, unsimulated / STEP, drawOver);
     updateSound();
@@ -269,7 +328,6 @@ function start() {
 addEventListener('resize', fitToWindow);
 document.addEventListener('visibilitychange', start);
 fitToWindow();
-const seedInAddress = Number.parseInt(new URLSearchParams(location.search).get('seed'), 10);
-newCave(Number.isFinite(seedInAddress) ? seedInAddress : randomSeed());
-render(performance.now(), overlay(), 0, drawOver);
+showTitle();
+render(performance.now(), null, 0, drawOver);
 start();
