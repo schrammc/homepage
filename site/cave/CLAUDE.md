@@ -298,6 +298,15 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   harvest it (1.5 s), which sets its stalks back to 0; otherwise wander. A stalk is 10 % of a full fire
   (`FUEL_PER_STALK`), so a bed of 3–5 gives 30–50 %. People bob while they work and carry a bundle over the
   shoulder. Who is on the way to which bed isn't stored; it is read from everyone's task each time.
+- **No crowding on one job** (December 2026): a worker choosing what to do counts what others of the settlement
+  already have on its way. A fire counts as filled by the stalks someone carries to it, and by those others are
+  about to harvest or fetch (given to the hungriest fires first). A woodpile or a larder counts as filled by what is
+  carried to it, and its room has to hold what others are about to harvest or dig up before one more worker sets out
+  to fill it. A woodpile counts as emptied by those on the way to fetch from it. So once one worker is on the way
+  with enough to fill a fire, nobody else starts for it. Before, up to eight workers of a settlement with four tents
+  walked stalks to the same low fire, and most carried them on elsewhere. Now it is never more than one, with the
+  same stalks burned and less carried in and out of the woodpile. Beds and fields already took one worker each. A
+  new job should follow the same rule: count what is on its way.
 - **Woodpile:** holds up to 15 stalks (`PILE_HOLDS`), drawn as bundles stacked like logs (5, 4, 3, 2, 1), so its fill shows
   without hovering. It is a buffer: when every fire near a worker's tent has at least 75 % (`WELL_FED`), stalks go
   to the pile instead of a fire, and harvesting goes on while a pile in range has room. When a fire drops below
