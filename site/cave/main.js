@@ -8,9 +8,9 @@
 // frame in render.js, the sound made in sound.js. It opens on the menu (title.js), which Escape brings back.
 
 import { world, TENT_LENGTH, TENT_DEPTH, PILE_HOLDS, COSTS, FOOD_COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newMarker, newTent, newPost, stock, food, pay, fieldOnSoil, walkable, toClear, redrawObject } from './world.js?v=ASSET_VERSION';
-import { lit, litToBuild, nearLight, fieldLight, GRASS_GROWS_ABOVE, FIRE_BEYOND_LIGHT } from './light.js?v=ASSET_VERSION';
+import { lit, litToBuild, inPlaceLight, nearLight, fieldLight, GRASS_GROWS_ABOVE, FIRE_BEYOND_LIGHT } from './light.js?v=ASSET_VERSION';
 import { STEP, step, foundCamp, STARVES_AFTER } from './simulation.js?v=ASSET_VERSION';
-import { newParty, sendParty, partyAt, PARTY_LIGHT_SECONDS } from './parties.js?v=ASSET_VERSION';
+import { newParty, sendParty, partyAt, PARTY_LIGHT_SECONDS, PARTY_REFILLS } from './parties.js?v=ASSET_VERSION';
 import { newCaravan, caravanAt, caravansOf, postOf, plan, suggestName, CARAVANS_PER_POST, CARAVAN_COSTS, GOODS, STACK, KEEPS, NAME_LONGEST } from './caravans.js?v=ASSET_VERSION';
 import { MARKER_RANGE, tentsServedBy, tentsAMarkerWouldServe, rangeTiles, markerReach, settlementCovering, settlementRangeTiles } from './range.js?v=ASSET_VERSION';
 import { useStickCursor, drawHud, hudAt, TOOLS, drawObjectMenu, objectMenuAt, drawNameBox } from './hud.js?v=ASSET_VERSION';
@@ -34,7 +34,7 @@ function toggleSpeed() {
 }
 // What the pointer is over on the HUD (as hudAt gives it), and the line of hints above it
 let hudHover = null;
-const START_HINT = 'Your exploration party carries what a camp needs. Its people will need fields, which grow only on soil, the dark crumbly earth: lead it to some (click where it should go) and press Enter to found a camp there, before its lantern goes out. Drag or use the arrow keys to look around. Escape for the menu.';
+const START_HINT = 'Your exploration party carries what a camp needs. Its people will need fields, which grow only on soil, the dark crumbly earth: lead it to some (click where it should go) and press Enter to found a camp there, before its lantern goes out; the light of a fire or a magma vent fills it again. Drag or use the arrow keys to look around. Escape for the menu.';
 let hint = START_HINT;
 // The exploration party the player has chosen (parties.js): a click on the cave sends it there, Enter founds a camp
 let chosenParty = null;
@@ -322,8 +322,11 @@ function useMenu(item, x) {
 }
 
 const minutesLeft = party => minutes(party.light * PARTY_LIGHT_SECONDS * 1000);
+const minutesToFull = party => minutes((1 - party.light) * PARTY_LIGHT_SECONDS / PARTY_REFILLS * 1000);
 function describeParty(party) {
-  const lantern = party.light > 0 ? `its lantern burns ${minutesLeft(party)} more.` : 'its lantern is out, and the lurkers are coming.';
+  const refilling = inPlaceLight(Math.floor(party.i), Math.floor(party.j));
+  const lantern = refilling ? (party.light >= 1 ? 'its lantern is full: in this light it burns nothing.' : `its lantern fills up in this light, full in ${minutesToFull(party)}.`)
+    : party.light > 0 ? `its lantern burns ${minutesLeft(party)} more in the dark.` : 'its lantern is out, and the lurkers are coming.';
   return `An exploration party: three people and a donkey with 14 stalks and 10 potatoes for a new camp; ${lantern}`;
 }
 

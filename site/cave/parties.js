@@ -7,14 +7,17 @@
 // steered by hand. It is the way to start a settlement apart from the others, as settlements never grow into
 // each other (see Settlements in CLAUDE.md).
 //
-// Its lantern burns for PARTY_LIGHT_SECONDS. Once it is out the party stops where it is, and in the dark the lurkers
-// come for it (lurkers.js): a party that hasn't found its place by then is lost.
+// Its lantern burns for PARTY_LIGHT_SECONDS in the dark. In the light of a fire or a vent it burns nothing and fills
+// up again, twice as fast as it burns (December 2026), so a party can rest at a camp or a vent between stretches of
+// dark. Once it is out the party stops where it is, and in the dark the lurkers come for it (lurkers.js): a party
+// that hasn't found its place or a light by then is lost. One whose lantern went out in the light lights it again.
 
 import { world, walkable } from './world.js?v=ASSET_VERSION';
-import { partyStrength } from './light.js?v=ASSET_VERSION';
+import { partyStrength, inPlaceLight } from './light.js?v=ASSET_VERSION';
 import { findPath, waypoints } from './paths.js?v=ASSET_VERSION';
 
 export const PARTY_LIGHT_SECONDS = 240;  // as long as a fire burns
+export const PARTY_REFILLS = 2;          // how many times faster than it burns the lantern fills in the light
 export const PARTY_SPEED = 0.0006;             // tiles per millisecond: a donkey's pace, slower than a lurker on the hunt
 // What the party carries into its new settlement: 14 stalks for one stockpile and 10 potatoes for the other. The
 // other 6 of the 20 stalks it costs are the tent (4) and the fire (2).
@@ -47,16 +50,16 @@ export function sendParty(party, i, j) {
   return true;
 }
 
-// The lantern burns down, and the party walks on along its path while it has light. The light follows the party
-// tile by tile: the rules' light (lightAt) is worked out again each time it enters another tile.
+// The lantern burns down in the dark and fills up in a fire's or vent's light, and the party walks on along its path
+// while it has light. The light follows the party tile by tile: the rules' light (lightAt) is worked out again each
+// time it enters another tile.
 export function updateParties(delta) {
   for (const party of world.parties) {
     party.fromI = party.i; party.fromJ = party.j;
-    if (party.light > 0) {
-      const before = partyStrength(party);
-      party.light = Math.max(0, party.light - delta / 1000 / PARTY_LIGHT_SECONDS);
-      if (partyStrength(party) !== before) world.lightChanges++;
-    }
+    const before = partyStrength(party), burns = delta / 1000 / PARTY_LIGHT_SECONDS;
+    if (inPlaceLight(Math.floor(party.i), Math.floor(party.j))) party.light = Math.min(1, party.light + burns * PARTY_REFILLS);
+    else party.light = Math.max(0, party.light - burns);
+    if (partyStrength(party) !== before) world.lightChanges++;
     // Without light it goes nowhere: it huddles where it is and waits
     if (party.light === 0) party.path = [];
     if (!party.path.length) continue;

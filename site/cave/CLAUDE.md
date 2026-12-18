@@ -269,13 +269,16 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   placed as the starting base (`buildStartingBase` with `supplies`); the other 6 stalks are the tent and the fire.
   The party is gone into the camp. It is refused, and nothing changes, where the camp doesn't fit, where it would
   stand in another settlement's range (`coveredByAnother`: settlements stay apart), or in the dark.
-  Its lantern burns 4 minutes (`PARTY_LIGHT_SECONDS`), a light of 0.6 of a fire's radius (`PARTY_LIGHT`) that dims as
-  a fire does: enough to keep the lurkers about four tiles off and to show the cave around it (`lightSources` in
+  Its lantern burns 4 minutes in the dark (`PARTY_LIGHT_SECONDS`), a light of 0.6 of a fire's radius (`PARTY_LIGHT`) that dims as
+  a fire does. Standing in the light of a fire or a vent (0.2, the light to work in, from those alone: `inPlaceLight`
+  in `light.js` leaves every lantern out, or two parties side by side would never run out) it burns nothing and fills
+  up twice as fast as it burns (`PARTY_REFILLS`, December 2026): two minutes from out to full. A lantern that went
+  out in such light lights again, so the party can rest at a camp or a vent between stretches of dark. Its light is enough to keep the lurkers about four tiles off and to show the cave around it (`lightSources` in
   `light.js` adds it to the fires; the rules' light is worked out again each time it enters another tile, about 4 ms
   for each tile it hasn't lit from before). When it is out the party stops; in the dark the three lurkers nearest to it,
   from however far, hunt it down and it is lost (26–33 s after the lantern went out on three caves); standing in a
   settlement's light it is safe. Hovering a party, or having one chosen, shows a bar for its lantern and says how long
-  it has left; the chosen one's tile and where it goes are outlined. Drawn as a light gray donkey with a dark outline
+  it has left in the dark, or in the light how long until it is full; the chosen one's tile and where it goes are outlined. Drawn as a light gray donkey with a dark outline
   (the lantern turns anything mid-toned the floor's brown) and a pack, a person on its far side, one behind and the
   leader in front with the lantern, glowing while it burns. The hint says when the lurkers took a party, and when
   nothing is left. A camp holds 10 minutes on the party's

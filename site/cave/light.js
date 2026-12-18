@@ -97,7 +97,7 @@ function sightFrom(fire) {
 function lightSources() {
   const sources = fires().map(fire => ({
     i: fire.i, j: fire.j, radius: LIGHT_RADIUS_TILES * fireStrength(fire.fuel), phase: fire.phase,
-    centreI: fire.i + 0.5 - FLAME_LIFT, centreJ: fire.j + 0.5 - FLAME_LIFT,
+    centreI: fire.i + 0.5 - FLAME_LIFT, centreJ: fire.j + 0.5 - FLAME_LIFT, place: true,
   }));
   for (const party of world.parties ?? []) {
     const radius = LIGHT_RADIUS_TILES * partyStrength(party);
@@ -109,7 +109,7 @@ function lightSources() {
   }
   for (const key of world.vents ?? []) {
     const i = Math.floor(key / MAP), j = key % MAP;
-    sources.push({ i, j, radius: LIGHT_RADIUS_TILES * VENT_LIGHT, phase: (i * 7 + j * 13) % 100, centreI: i + 0.5, centreJ: j + 0.5, vent: true });
+    sources.push({ i, j, radius: LIGHT_RADIUS_TILES * VENT_LIGHT, phase: (i * 7 + j * 13) % 100, centreI: i + 0.5, centreJ: j + 0.5, vent: true, place: true });
   }
   return sources;
 }
@@ -123,6 +123,22 @@ export function litByThePlayer() {
   const ventReach2 = (LIGHT_RADIUS_TILES * VENT_LIGHT) ** 2 * 2;
   const nearVent = (i, j) => vents.some(vent => (i - vent.i) ** 2 + (j - vent.j) ** 2 <= ventReach2);
   return (i, j) => !nearVent(i, j) || sources.some(source => contribution(((i - source.i) ** 2 + (j - source.j) ** 2) / (source.radius * source.radius)) >= LIGHT_TO_WORK_IN);
+}
+
+// Whether tile (i, j) is lit 0.2 or more by a place's own light, fires and vents, leaving out every lantern: where an
+// exploration party fills its lantern again. Lanterns don't count, or two parties side by side, or one walking with
+// a caravan, would never run out. With shadows, as the rules' light; asked once a step for each party.
+export function inPlaceLight(i, j) {
+  let light = 0;
+  for (const source of lightSources()) {
+    if (!source.place || source.radius === 0) continue;
+    const a = i - source.i, b = j - source.j, distance2 = (a * a + b * b) / (source.radius * source.radius);
+    if (distance2 >= CUTOFF || Math.abs(a) > MAX_REACH || Math.abs(b) > MAX_REACH) continue;
+    const { tiles, tileSize } = sightFrom(source);
+    light += sightFactor[tiles[(a + MAX_REACH) * tileSize + b + MAX_REACH]] * contribution(distance2);
+    if (light >= LIGHT_TO_WORK_IN) return true;
+  }
+  return false;
 }
 
 // ---------- For the rules: one steady value per tile ----------
