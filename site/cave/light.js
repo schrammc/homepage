@@ -31,6 +31,10 @@ export const PARTY_LIGHT = 0.6;
 export const partyStrength = party => PARTY_LIGHT * fireStrength(party.light);
 // A magma vent glows steadily, a little less far than a fire, and never goes out
 export const VENT_LIGHT = 0.8;
+// An iron brazier burning coal lights ground enough to work in two tiles further than a fire: a fire's light falls to
+// that (0.2) at √2 of its radius, about 6.4 tiles, so a brazier's radius is that much larger (1.31 of a fire's, 8.4
+// tiles out). It shrinks with its fuel as a fire does.
+export const BRAZIER_LIGHT = (LIGHT_RADIUS_TILES * Math.SQRT2 + 2) / (LIGHT_RADIUS_TILES * Math.SQRT2);
 
 // How much a fire lights a point at squared distance `distance2`, in units of its radius squared
 const contribution = distance2 => distance2 < CUTOFF ? 1 / (1 + distance2 * distance2) : 0;
@@ -63,30 +67,33 @@ function reaches(fromI, fromJ, toI, toJ) {
   return true;
 }
 
-// The farthest any fire's light reaches, flicker included, in tiles
-const MAX_REACH = Math.ceil(Math.sqrt(8) * 4.5 * 1.06);
+// The farthest a fire's light reaches, flicker included, in tiles; and a brazier's. Each light's sight is worked out
+// over its own reach, so a brazier's larger square doesn't make every fire and every step of a party dearer.
+const MAX_REACH = Math.ceil(Math.sqrt(CUTOFF) * LIGHT_RADIUS_TILES * 1.06);
+const BRAZIER_REACH = Math.ceil(Math.sqrt(CUTOFF) * LIGHT_RADIUS_TILES * BRAZIER_LIGHT * 1.06);
 
 // What a fire at a spot can see, for the rules (one value per tile) and for the picture (one per sample),
-// over a square of MAX_REACH around it. Walls never change, so this is worked out once per spot and cave.
+// over a square of its reach around it. Walls never change, so this is worked out once per spot, reach and cave.
 const sightCache = new Map();
 function sightFrom(fire) {
-  const cacheKey = `${world.seed} ${keyOf(fire.i, fire.j)}`;
+  const reach = fire.reach ?? MAX_REACH;
+  const cacheKey = `${world.seed} ${keyOf(fire.i, fire.j)} ${reach}`;
   let sight = sightCache.get(cacheKey);
   if (sight) return sight;
   const fromI = fire.i + 0.5, fromJ = fire.j + 0.5;
-  const tileSize = 2 * MAX_REACH + 1, tiles = new Uint8Array(tileSize * tileSize);
+  const tileSize = 2 * reach + 1, tiles = new Uint8Array(tileSize * tileSize);
   for (let a = 0; a < tileSize; a++) for (let b = 0; b < tileSize; b++) {
-    const i = fire.i - MAX_REACH + a, j = fire.j - MAX_REACH + b;
+    const i = fire.i - reach + a, j = fire.j - reach + b;
     tiles[a * tileSize + b] = reaches(fromI, fromJ, i + 0.5, j + 0.5) ? 1 : 0;
   }
-  const u0 = (fire.i - MAX_REACH + MARGIN) * SAMPLES, v0 = (fire.j - MAX_REACH + MARGIN) * SAMPLES;
+  const u0 = (fire.i - reach + MARGIN) * SAMPLES, v0 = (fire.j - reach + MARGIN) * SAMPLES;
   const sampleSize = tileSize * SAMPLES, samples = new Uint8Array(sampleSize * sampleSize);
   for (let a = 0; a < sampleSize; a++) for (let b = 0; b < sampleSize; b++) {
     const i = (u0 + a) / SAMPLES - MARGIN, j = (v0 + b) / SAMPLES - MARGIN;
-    if ((i - fromI) ** 2 + (j - fromJ) ** 2 > MAX_REACH * MAX_REACH) continue;
+    if ((i - fromI) ** 2 + (j - fromJ) ** 2 > reach * reach) continue;
     samples[a * sampleSize + b] = reaches(fromI, fromJ, i, j) ? 1 : 0;
   }
-  sight = { tiles, tileSize, samples, sampleSize, u0, v0 };
+  sight = { tiles, tileSize, samples, sampleSize, u0, v0, reach };
   sightCache.set(cacheKey, sight);
   return sight;
 }
@@ -96,7 +103,8 @@ function sightFrom(fire) {
 // ground, so their light centres slightly behind the fire's tile; a party walks anywhere, and its lantern is held up.
 function lightSources() {
   const sources = fires().map(fire => ({
-    i: fire.i, j: fire.j, radius: LIGHT_RADIUS_TILES * fireStrength(fire.fuel), phase: fire.phase,
+    i: fire.i, j: fire.j, radius: LIGHT_RADIUS_TILES * fireStrength(fire.fuel) * (fire.kind === 'brazier' ? BRAZIER_LIGHT : 1), phase: fire.phase,
+    reach: fire.kind === 'brazier' ? BRAZIER_REACH : MAX_REACH,
     centreI: fire.i + 0.5 - FLAME_LIFT, centreJ: fire.j + 0.5 - FLAME_LIFT, place: true,
   }));
   for (const party of world.parties ?? []) {
@@ -133,9 +141,9 @@ export function inPlaceLight(i, j) {
   for (const source of lightSources()) {
     if (!source.place || source.radius === 0) continue;
     const a = i - source.i, b = j - source.j, distance2 = (a * a + b * b) / (source.radius * source.radius);
-    if (distance2 >= CUTOFF || Math.abs(a) > MAX_REACH || Math.abs(b) > MAX_REACH) continue;
-    const { tiles, tileSize } = sightFrom(source);
-    light += sightFactor[tiles[(a + MAX_REACH) * tileSize + b + MAX_REACH]] * contribution(distance2);
+    const { tiles, tileSize, reach } = sightFrom(source);
+    if (distance2 >= CUTOFF || Math.abs(a) > reach || Math.abs(b) > reach) continue;
+    light += sightFactor[tiles[(a + reach) * tileSize + b + reach]] * contribution(distance2);
     if (light >= LIGHT_TO_WORK_IN) return true;
   }
   return false;
@@ -161,11 +169,11 @@ function updateTileLight() {
   for (const fire of lightSources()) {
     const radius = fire.radius;
     if (radius === 0) continue;
-    const reach = Math.min(MAX_REACH, Math.ceil(Math.sqrt(CUTOFF) * radius));
-    const { tiles, tileSize } = sightFrom(fire);
+    const { tiles, tileSize, reach: seenTo } = sightFrom(fire);
+    const reach = Math.min(seenTo, Math.ceil(Math.sqrt(CUTOFF) * radius));
     for (let i = Math.max(0, fire.i - reach); i <= Math.min(MAP - 1, fire.i + reach); i++) {
       for (let j = Math.max(0, fire.j - reach); j <= Math.min(MAP - 1, fire.j + reach); j++) {
-        const seen = sightFactor[tiles[(i - fire.i + MAX_REACH) * tileSize + j - fire.j + MAX_REACH]];
+        const seen = sightFactor[tiles[(i - fire.i + seenTo) * tileSize + j - fire.j + seenTo]];
         const light = seen * contribution(((i - fire.i) ** 2 + (j - fire.j) ** 2) / (radius * radius));
         tileLight[i * MAP + j] += light;
         if (fire.place) placeTileLight[i * MAP + j] += light;

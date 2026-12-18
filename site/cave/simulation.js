@@ -5,7 +5,7 @@
 // frame rate, so rules and their numbers behave the same on every machine and a game
 // can be paused, sped up or replayed. The renderer interpolates between steps.
 
-import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, CROPS, hash, keyOf, tileOf, walkable, roomFor, rebuildOccupancy, redrawObject, newFire, newPile, newTent, newSettlementId } from './world.js?v=ASSET_VERSION';
+import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, BRAZIER_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, CROPS, hash, keyOf, tileOf, walkable, roomFor, rebuildOccupancy, redrawObject, newFire, newPile, newTent, newSettlementId } from './world.js?v=ASSET_VERSION';
 import { lightAt, lit, litToBuild, fireStrength, fieldLight, GRASS_GROWS_ABOVE, GRASS_DIES_BELOW, LIGHT_TO_WORK_IN } from './light.js?v=ASSET_VERSION';
 import { footprintInRange, tooCloseToAnother } from './range.js?v=ASSET_VERSION';
 import { updatePeople, updateWorks, doorSpots } from './people.js?v=ASSET_VERSION';
@@ -35,11 +35,12 @@ export function step() {
 
 // ---------- Fires burn down ----------
 
+// Braziers burn coal the same way, only slower
 function burnFires(seconds) {
   for (const object of world.objects.values()) {
-    if (object.type !== 'fire' || object.fuel <= 0) continue;
+    if ((object.type !== 'fire' && object.type !== 'brazier') || object.fuel <= 0) continue;
     const before = fireStrength(object.fuel);
-    object.fuel = Math.max(0, object.fuel - seconds / FIRE_BURNS_SECONDS);
+    object.fuel = Math.max(0, object.fuel - seconds / (object.type === 'brazier' ? BRAZIER_BURNS_SECONDS : FIRE_BURNS_SECONDS));
     if (fireStrength(object.fuel) !== before) world.lightChanges++;  // the light has moved
   }
 }

@@ -7,7 +7,7 @@ import { WORKING, FORGE_CREW, canWork } from './people.js?v=ASSET_VERSION';
 import { standing } from './lurkers.js?v=ASSET_VERSION';
 import { updateExplored } from './explored.js?v=ASSET_VERSION';
 import { lightAt, updateFrameLight, frameLight, fireStrength, SAMPLES, MARGIN, GRID } from './light.js?v=ASSET_VERSION';
-import { ventPixels, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, FORGE_MOUTH } from './static.js?v=ASSET_VERSION';
+import { ventPixels, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, FORGE_MOUTH, BRAZIER_BOWL } from './static.js?v=ASSET_VERSION';
 
 // The picture's size in game pixels: as much as fills the window at PIXEL_SIZE (set in fitToWindow)
 export let VIEW_W = 480, VIEW_H = 270;
@@ -148,7 +148,8 @@ const flameRows = ['...y...', '..yy...', '..yyy..', '.yyYy..', '.yYYyy.', 'oyYWY
 const mediumFlameRows = ['...y...', '..yyy..', '.yyYy..', '.yYWYy.', 'oyYWYyo', '.oyYyo.', '..ooo..'];
 const smallFlameRows = ['...y...', '..yYy..', '.oyYyo.', '..ooo..'];
 const coalRows = ['..c.r..', '.rcrcr.'];
-const coalColors = { c: rgb('#a8361c'), r: rgb('#5a1f14') };
+const brazierCoalRows = ['.rcCcCcr.', 'r.rcrcr.r'];
+const coalColors = { c: rgb('#a8361c'), r: rgb('#5a1f14'), C: rgb('#f2742a') };
 const flameColors = { o: rgb('#d9542b'), y: rgb('#f29a38'), Y: rgb('#ffd166'), W: rgb('#fff3c4') };
 const ember = rgb('#ffb85c'), emberBright = rgb('#ffe39a'), fireGlow = rgb('#ffb347');
 const fungusGlow = rgb('#5fe0cf'), fungusCap = rgb('#9ff5e8'), fungusStem = rgb('#3a8f86');
@@ -444,7 +445,7 @@ function drawBar(centre, top, share, color) {
 
 // The same kind of bar above a 2 x 2 object: how full a stockpile is (stalk green
 // for stalks, potato brown for potatoes), or how far a field has grown
-const barColors = { stalks: stalkColors[2], potatoes: potatoLight, crop: rgb('#6a9a3e'), hunger: invalidColor, iron: rgb('#9a96a2'), swords: rgb('#c8d4e4'), tools: rgb('#d0904a'), progress: rgb('#f28a2e') };
+const barColors = { stalks: stalkColors[2], potatoes: potatoLight, crop: rgb('#6a9a3e'), hunger: invalidColor, iron: rgb('#9a96a2'), swords: rgb('#c8d4e4'), tools: rgb('#d0904a'), coal: rgb('#5e6470'), progress: rgb('#f28a2e') };
 function drawStockBar({ i, j, share, kind, above = 18 }) {
   const [x, y] = iso(i + PILE_SIZE / 2, j + PILE_SIZE / 2);
   drawBar(Math.round(x - camera.x), Math.round(y - camera.y) - above, share, barColors[kind]);
@@ -455,20 +456,27 @@ const lanternFrame = rgb('#2a2630'), lanternLit = rgb('#ffd27a'), lanternCore = 
 
 // A fire's flame shrinks with its fuel, so the player can read how much is left at a glance.
 // Out of fuel, only coals remain: no light, but the fire can still be fed again.
+// A brazier's flames stand in its bowl, above the ground, and its coal glows hotter and longer than stalks: a wider glow.
 function drawFlames(fire, now) {
   const [x, y] = iso(fire.i + 0.5, fire.j + 0.5);
-  const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y);
+  const brazier = fire.kind === 'brazier';
+  const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y) - (brazier ? BRAZIER_BOWL : 0);
   if (sx < -20 || sy < -40 || sx > VIEW_W + 20 || sy > VIEW_H + 20) return;
   const depth = depthOf(fire.i, fire.j);
   if (fire.fuel <= 0) {
+    if (brazier) return;  // a cold bowl of coal, drawn in the static layer
     coalRows.forEach((row, r) => {
       for (let c = 0; c < row.length; c++) if (row[c] !== '.') put(sx - 3 + c, sy - coalRows.length + r, coalColors[row[c]], 1, depth);
     });
     return;
   }
   const strength = fireStrength(fire.fuel);
+  // The coal in a burning brazier's bowl glows, unlit by anything but itself
+  if (brazier) brazierCoalRows.forEach((row, r) => {
+    for (let c = 0; c < row.length; c++) if (row[c] !== '.') put(sx - 4 + c, sy - 1 + r, coalColors[row[c]], 1, depth);
+  });
   const rows = fire.fuel > 0.5 ? flameRows : fire.fuel > 0.2 ? mediumFlameRows : smallFlameRows;
-  glow(sx, sy - 6 * strength, fireGlow, 16 * strength, 0.5, depth);
+  glow(sx, sy - 6 * strength, fireGlow, (brazier ? 20 : 16) * strength, 0.5, depth);
   const sway = reducedMotion ? 0 : Math.round(Math.sin(now * 0.009 + fire.phase));
   rows.forEach((row, r) => {
     for (let c = 0; c < row.length; c++) {

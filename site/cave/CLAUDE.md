@@ -159,6 +159,25 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   that can't be had; 42–96 on ten caves), so iron will have to be carried to the smithy, and at least 12 from the
   first fire. From the vents' random numbers, after them. Drawn as clumps of rust-coloured specks with a glint now
   and then on the faces and the top. A mine is built beside it (see Mines and forges).
+- **Coal** (`world.coal`, `generateCoal` in `world.js`, December 2026): seams in the rock like the ore, five to eight
+  clusters of three to six wall tiles that show a face to the floor, at least 12 tiles from the first fire and 3 from
+  any ore. From the same random numbers, after the ore, so nothing generated before it moved (the balance check came
+  out the same). Drawn with `drawOre` in near-black lumps with a cold sheen. A mine beside a seam digs coal, beside
+  ore iron (`besideVein`, iron first where both touch; `mine.yields`).
+- **Iron braziers** (December 2026): the second light, Lamp (9) in the HUD ("Brazier" is 27 pixels, as wide as the
+  button). A bowl on three legs, 1 × 1, 4 stalks and 2 tools (`TOOL_COSTS`, tools from the settlement's stockpiles
+  like stalks). It burns coal only: 8 minutes from full to out (`BRAZIER_BURNS_SECONDS`, twice a fire), a lump is
+  20 % (`FUEL_PER_COAL`), so about 0.6 coal a minute. Its light reaches two tiles further than a fire's: the radius is
+  `BRAZIER_LIGHT` (about 1.31) times a fire's, so ground is lit 0.2 about 8.4 tiles out instead of 6.4 (8.25 against
+  6.32 measured on seed 424242, with rock around), and its sight is worked out to `BRAZIER_REACH` (18 tiles). It
+  counts as a fire everywhere a fire does (`fires()` lists both, with `kind`): range, building beside the light
+  (it may stand 2.25 tiles beyond it like a fire), shrinking below half, the lurkers (150 s to gnaw down), sound.
+  It keeps 11 tiles from another settlement's light instead of 9, as its light reaches two further. Workers fill it
+  from a coal pile (`stoke`), carry coal from a mine straight to it when it is below 75 % (else to a pile), and
+  harvest no stalks for it. Drawn as blackened iron in the static layer (`drawBrazier`; plain iron gray vanished into
+  the floor in its own glow), with the glowing coal and a flame in its bowl each frame. On seed 424242 a camp with two
+  tents beside a seam kept a brazier between 0.75 and 0.9 for 16 minutes, mining about as much coal as it burned
+  (9 and 9): one coal mine with a small crew just feeds one brazier.
 - **Ponds** (`drawShore` in `static.js`): water is a tile rule, but the tiles at a pond are drawn pixel by pixel
   from how wet each point looks: the tiles' water blended smoothly between their centres (rounding the corners)
   plus a little noise fixed to the world, so the shore is round and wanders instead of a staircase of diamonds.
@@ -224,8 +243,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   which has a menu of its own), Field (4), Remove (5), Party (6, an exploration party; the buttons were
   narrowed from 30 to 27 HUD pixels for it), Trade (7, a trading post, which has a menu of its own, see Trading posts; the stock went from side by side to two rows
   for it, so nine buttons fit a window 1400 pixels wide), Iron (8: a mine beside ore, or a forge over a vent, one
-  button for both, as a tenth wouldn't fit 1400 pixels then; since the markers went there are eight, and room for one
-  more), with
+  button for both, as a tenth wouldn't fit 1400 pixels then; renamed Mine with the coal), Lamp (9, an iron brazier),
+  with
   icon, key and cost (green, red when the stock is short; the party's 20 also when the potatoes are short), then a column of two half-height buttons: Inspect (Q)
   over the speed (F, "Speed 1x" or "Speed 2x", lit turquoise while fast). At 2x the simulation takes twice the
   steps per frame (at most five in one, as a gap of more than 250 ms isn't made up for); the camera keeps its
@@ -256,7 +275,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   by `newSettlementId`) by exploration parties; they never grow together, even where their ranges would touch.
   Abandoning a tent counts as an object change, as the last one's going ends the range. On the stress colony each starting base is its own settlement; the step
   time stayed the same (median 0.20 ms, 99th percentile 1.8 ms).
-- **Costs:** a fire costs 2 stalks, a tent 4, a field 2, a trading post 6, a mine 8, a forge 12, a stockpile nothing,
+- **Costs:** a fire costs 2 stalks, a tent 4, a field 2, a trading post 6, a mine 8, a forge 12, an iron brazier 4 and
+  2 tools, a stockpile nothing,
   an exploration party 20 stalks and 10 potatoes (`COSTS`, `FOOD_COSTS`, potatoes from the settlement's stockpiles, nearest first). They are taken at once from the
   settlement's stockpiles, nearest to the build first (a pile being cleared of that kind before all others); its piles together are its stock, shown in the HUD. Removing
   gives nothing back. A new fire still starts full.
@@ -383,10 +403,10 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   75 % and no ripe bed is in reach, a worker fetches what the hungriest fire can take, up to 4 stalks
   (`FETCH_AT_ONCE`), from a pile. Workers use a pile within their camp's range that has a lit
   tile beside it.
-- **Mines and forges** (December 2026): the first goods beyond fuel and food. One HUD button, Iron (9), builds
+- **Mines and forges** (December 2026): the first goods beyond fuel and food. One HUD button, Mine (8; it was called Iron), builds
   both: over a magma vent (the pointer within a tile of one) it places a forge snapped over the vent (`ironTarget` in
   `main.js`; `roomFor(target, true)` allows the vent under it), anywhere else a mine, which needs a tile of ore
-  right beside its footprint (`besideOre`). Both 2 × 2, a mine 8 stalks, a forge 12, built in the light like
+  right beside its footprint (`besideVein`; beside coal it digs coal, see Coal). Both 2 × 2, a mine 8 stalks, a forge 12, built in the light like
   anything else. The goods are iron, swords and tools (`GOODS`); a stockpile can be set to store any of them, and a
   caravan carries any of them.
   A mine digs only while its whole crew of three stands at it (`MINE_CREW`), a forge works only with its crew of two
@@ -404,13 +424,13 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   (`giveBack`, `stuck`); before that, one worker with an iron bar took no other work for the rest of the game.
   Ore lies 40 tiles and more from the vents, so iron usually travels between camps by caravan: on seed 424242 a
   mine camp and a forge camp with a route for iron mined 52 bars in 24 minutes, the caravan carried 45 and the forge
-  made 16 swords, which filled a stockpile. For now swords and tools are only goods; nothing uses them yet.
+  made 16 swords, which filled a stockpile. Tools build iron braziers; swords are only goods yet.
   Drawn in the static layer: a mine is a shaft with a timber frame, a windlass and rope, and ore lumps beside it
   (`drawMine`); a forge a stone block with a chimney, a glowing mouth and an anvil (`drawForge`), and per frame the
   vent's glow in its mouth, smoke from the chimney and sparks while its crew works (`drawForgeGlow` in
   `render.js`). A stockpile shows what lies in it: iron as ingots, tools heaped, swords laid across. Hovering
   either says who is at work, what it holds and why it waits; a bar shows a mine's iron and a forge's piece in hand.
-  `world.tally` counts `mined` and `smithed`.
+  `world.tally` counts `mined` and `smithed` (and `coalMined`, `coalBurned`).
 - **Fields:** 2 × 2 tiles of dug soil in furrows, only where all four tiles are soil, with a `crop` (only `potato` so far, see `CROPS`, so other crops
   can follow). A worker plants a bare field (2.5 s) once it is lit for growing (0.35, as grass); seed potatoes come
   from the last harvest, so replanting is free. The crop grows over 120 s in the light, holds in the half-light,
@@ -428,7 +448,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - **Work order, with food:** deliver what you carry (stalks to a fire or stockpile, potatoes to a stockpile, iron to
   a forge that wants it or else a stockpile, other goods to a stockpile); goods from a mine, forge or stockpile that
   can't be delivered go back where they came from; harvest
-  stalks if a fire near the tent is below 90 %; fetch from a stockpile if a fire is below 75 % and nothing is ripe;
+  stalks if a fire near the tent is below 90 %; fetch from a stockpile if a fire is below 75 % and nothing is ripe; fetch coal for a brazier below 75 %;
   dig up a ripe field if a stockpile for potatoes has room; plant a bare field; clear a stockpile switched to
   another kind; haul what a mine or forge made; supply a forge with iron from a stockpile; join a mine's or forge's
   crew; harvest stalks for a stockpile with room; wander.
@@ -522,7 +542,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   from before is called "Camp 1 post", a caravan keeps what it carried and waits for a route), and one stockpile
   for both kinds of goods (version 7; a woodpile becomes a stockpile of stalks, a larder one of potatoes), and iron,
   swords and tools in stockpiles and on caravans, with mines and forges (version 8), and no markers (version 9: a
-  save from before loses them); about 235 KB, nearly all of it grass. Derived things (occupancy, light, ranges, the static layer)
+  save from before loses them), and coal in stockpiles, mines and caravans, with what a mine yields (version 10;
+  mines from before dig iron; the upgrade also adds the tally's mined and smithed, which version 8 forgot); about 235 KB, nearly all of it grass. Derived things (occupancy, light, ranges, the static layer)
   are worked out again. A save names its format (`dark-cave`) and version; a change that old saves can't be
   read into raises `SAVE_VERSION` and adds an upgrade step. A save that isn't one, is newer, or is for another
   cave size is refused before anything is touched. The lurkers work out their fields on a clock of cave time

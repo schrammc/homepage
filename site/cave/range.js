@@ -71,7 +71,7 @@ function rangeOfSettlement(settlement) {
   const fires = [], tents = [];
   for (const [key, object] of world.objects) {
     if (object.settlement !== settlement) continue;
-    if (object.type === 'fire') fires.push(key);
+    if (object.type === 'fire' || object.type === 'brazier') fires.push(key);
     if (object.type === 'tent' && !object.abandoned) tents.push(key);
   }
   range = tents.length ? { ...floodLight(fires), tents } : { lit: new Set(), tiles: new Set(), tents };
@@ -98,14 +98,14 @@ function near(tiles, i, j, within) {
 }
 
 // The settlement that a build on this footprint would belong to and be paid by, or null where none reaches: the one
-// whose range covers any tile of it, and where two reach, the one with a tent nearest the middle. A fire may stand up
-// to FIRE_BEYOND_LIGHT out from a settlement's lit ground, to push the light into the dark.
+// whose range covers any tile of it, and where two reach, the one with a tent nearest the middle. A fire or brazier may
+// stand up to FIRE_BEYOND_LIGHT out from a settlement's lit ground, to push the light into the dark.
 export function settlementCovering(target, type) {
   let best = null, bestDistance = Infinity;
   const middleI = target.i + (target.length - 1) / 2, middleJ = target.j + (target.depth - 1) / 2;
   for (const settlement of livingSettlements()) {
     const { lit, tiles, tents } = rangeOfSettlement(settlement);
-    let covers = type === 'fire' && near(lit, target.i, target.j, FIRE_BEYOND_LIGHT);
+    let covers = (type === 'fire' || type === 'brazier') && near(lit, target.i, target.j, FIRE_BEYOND_LIGHT);
     for (let a = 0; a < target.length && !covers; a++) for (let b = 0; b < target.depth; b++) if (tiles.has(keyOf(target.i + a, target.j + b))) { covers = true; break; }
     if (!covers) continue;
     for (const tent of tents) {
@@ -118,11 +118,12 @@ export function settlementCovering(target, type) {
 
 // Settlements stay apart: a fire may not stand within APART tiles of another settlement's lit ground, where its own
 // light would reach into it (a full fire lights ground enough to work in about 6.4 tiles out, and two fires' edges add
-// up). Returns that other settlement, or null. For building a fire and for founding a camp.
+// up). A brazier lights two tiles further, so it keeps two tiles further off (`within`). Returns that other settlement,
+// or null. For building a fire or brazier and for founding a camp.
 export const APART = 9;
-export function tooCloseToAnother(i, j, settlement) {
+export function tooCloseToAnother(i, j, settlement, within = APART) {
   for (const other of livingSettlements()) {
-    if (other !== settlement && near(rangeOfSettlement(other).lit, i, j, APART)) return other;
+    if (other !== settlement && near(rangeOfSettlement(other).lit, i, j, within)) return other;
   }
   return null;
 }

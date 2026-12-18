@@ -6,19 +6,24 @@ export const MAP = 168;
 export const WALL = 1, FLOOR = 0, WATER = 2;
 export const TENT_LENGTH = 3, TENT_DEPTH = 2;  // tiles along i and along j
 export const FIRE_BURNS_SECONDS = 240;         // from full to out, unless someone feeds it
+// An iron brazier burns coal, and only coal: twice as long as a fire from full to out, and a coal fills a fifth of it,
+// so it takes 0.6 coal a minute to keep one burning (a fire takes 2.5 stalks)
+export const BRAZIER_BURNS_SECONDS = 480;
 // A stockpile covers 2 x 2 tiles and holds 15 of one kind of goods, the kind the player chose for it
 export const PILE_SIZE = 2, PILE_HOLDS = 15;
 // What a stockpile can hold. Until December 2026 there were woodpiles for stalks and larders for potatoes; one
 // building with a choice keeps the build tools from growing by one for every new kind of goods.
-// Iron comes from mines, swords and tools from forges (December 2026); swords and tools have no use yet.
-export const GOODS = ['stalks', 'potatoes', 'iron', 'swords', 'tools'];
+// Iron and coal come from mines, swords and tools from forges (December 2026). Coal burns in braziers, which cost
+// tools to build; swords have no use yet.
+export const GOODS = ['stalks', 'potatoes', 'coal', 'iron', 'swords', 'tools'];
 // Fields cover 2 x 2 tiles as well
 export const FIELD_SIZE = 2;
 // A trading post covers 2 x 2 tiles, one to a settlement, with its caravan (caravans.js)
 export const POST_SIZE = 2;
-// A mine stands beside a vein of iron ore and a forge over a magma vent, each 2 x 2 (people.js has their work)
+// A mine stands beside a vein of iron ore or a seam of coal and digs what it stands by; a forge stands over a magma
+// vent. Each 2 x 2 (people.js has their work).
 export const MINE_SIZE = 2, FORGE_SIZE = 2;
-export const MINE_HOLDS = 10;          // iron waiting at a mine to be carried to a stockpile, at most
+export const MINE_HOLDS = 10;          // iron or coal waiting at a mine to be carried to a stockpile, at most
 export const FORGE_HOLDS_IRON = 6;     // iron a forge keeps at hand
 export const FORGE_HOLDS = 6;          // swords and tools waiting at a forge, together, at most
 export const FORGE_MAKES = ['tools', 'swords'];
@@ -77,8 +82,10 @@ export const world = {
   // around it like a fire that needs no fuel. Nobody walks or builds on one. From the seed.
   vents: null,
   // Keys of the wall tiles with a vein of iron ore in them: tall rock beside the floor, in a few clusters. From
-  // the seed. Only to be found and seen for now; mining comes once iron has a use.
+  // the seed. A mine beside one digs iron.
   ore: null,
+  // Keys of the wall tiles with a seam of coal, the same way. A mine beside one digs coal.
+  coal: null,
   // How much of each tile the player has seen, 0 to 255 (explored.js)
   seen: null,
   // Counters that derived things check to know when to update: objectChanges counts changes to which objects
@@ -124,17 +131,22 @@ export const toClear = object => (object.type === 'pile' ? GOODS.find(kind => ki
 export const newField = () => ({ type: 'field', crop: 'potato', planted: false, growth: 0, stage: 0 });
 // A trading post: a stall under an awning, home to one caravan (caravans.js)
 export const newPost = () => ({ type: 'post' });
-// A mine and a forge, empty. `progress` runs from 0 to 1 toward the next piece while the crew is complete.
-export const newMine = () => ({ type: 'mine', iron: 0, progress: 0 });
+// A mine and a forge, empty. `progress` runs from 0 to 1 toward the next piece while the crew is complete. A mine
+// `yields` what it stands beside, iron or coal, and keeps a count of it like a stockpile.
+export const newMine = (yields = 'iron') => ({ type: 'mine', yields, iron: 0, coal: 0, progress: 0 });
+// An iron brazier, full: it comes with its first load of coal, as a fire comes with its first stalks
+export const newBrazier = () => ({ type: 'brazier', phase: Math.random() * 100, fuel: 1 });
 export const newForge = (makes = 'tools') => ({ type: 'forge', makes, iron: 0, swords: 0, tools: 0, progress: 0 });
 // A tent eats once a minute from a stockpile of potatoes near it; `hungrySince` is when it last found none (null while fed)
 export const newTent = (variant, nextSpawn) => ({ type: 'tent', variant, nextSpawn, nextMeal: world.time + 60000, hungrySince: null, abandoned: false });
 export const tileOf = key => [Math.floor(key / MAP), key % MAP];
 
 // What building costs, in stalks taken from the stockpiles. Removing gives nothing back.
-export const COSTS = { fire: 2, tent: 4, pile: 0, field: 2, party: 20, post: 6, mine: 8, forge: 12 };
+export const COSTS = { fire: 2, tent: 4, pile: 0, field: 2, party: 20, post: 6, mine: 8, forge: 12, brazier: 4 };
 // What costs potatoes as well, taken from the stockpiles: an exploration party's provisions
 export const FOOD_COSTS = { party: 10 };
+// What costs tools as well: an iron brazier, the iron chain's reward
+export const TOOL_COSTS = { brazier: 2 };
 
 // ---------- Settlements ----------
 //
@@ -160,6 +172,13 @@ export const food = settlement => {
   let potatoes = 0;
   for (const object of world.objects.values()) if (object.type === 'pile' && object.settlement === settlement) potatoes += object.potatoes;
   return potatoes;
+};
+
+// The goods of any kind in a settlement's stockpiles (tools, for a brazier)
+export const goodsIn = (settlement, kind) => {
+  let count = 0;
+  for (const object of world.objects.values()) if (object.type === 'pile' && object.settlement === settlement) count += object[kind];
+  return count;
 };
 
 // Take stalks for building at (i, j) from a settlement's stockpiles, the nearest first (and those that are being cleared of them before
@@ -208,10 +227,15 @@ export function rebuildOccupancy() {
   }
 }
 
+// Every fire pit and brazier: what gives a settlement its light and has to be fed. `kind` tells them apart (a fire
+// takes stalks, a brazier coal, and a brazier lights further)
 export function fires() {
   const list = [];
   for (const [key, object] of world.objects) {
-    if (object.type === 'fire') { const [i, j] = tileOf(key); list.push({ key, i, j, phase: object.phase, fuel: object.fuel, settlement: object.settlement }); }
+    if (object.type === 'fire' || object.type === 'brazier') {
+      const [i, j] = tileOf(key);
+      list.push({ key, i, j, kind: object.type, phase: object.phase, fuel: object.fuel, settlement: object.settlement });
+    }
   }
   return list;
 }
@@ -238,20 +262,25 @@ export function ventUnder(target) {
   return null;
 }
 
-// Whether a footprint stands right beside a vein of ore: a wall tile with ore next to one of its sides
-export function besideOre(target) {
+// What a footprint stands right beside, for a mine: 'iron' for a wall tile with ore next to one of its sides, 'coal'
+// for one with coal, or null. Iron first where both are (seams keep away from veins, so that is rare).
+export function besideVein(target) {
+  let found = null;
   for (let a = -1; a <= target.length; a++) for (let b = -1; b <= target.depth; b++) {
     const outside = a < 0 || b < 0 || a >= target.length || b >= target.depth, corner = (a < 0 || a >= target.length) && (b < 0 || b >= target.depth);
-    if (outside && !corner && world.ore?.has(keyOf(target.i + a, target.j + b))) return true;
+    if (!outside || corner) continue;
+    const key = keyOf(target.i + a, target.j + b);
+    if (world.ore?.has(key)) return 'iron';
+    if (world.coal?.has(key)) found = 'coal';
   }
-  return false;
+  return found;
 }
 
 // A new cave from a seed. Returns the tile of the first fire, for the camera to start on.
 export function generate(seed) {
   world.seed = seed;
   world.time = 0;
-  world.tally = { harvested: 0, burned: 0, wasted: 0, stored: 0, fetched: 0, carriedInside: 0, dug: 0, eaten: 0, abandoned: 0, lurkersAte: 0, destroyed: 0, partiesLost: 0, traded: 0, mined: 0, smithed: 0 };
+  world.tally = { harvested: 0, burned: 0, wasted: 0, stored: 0, fetched: 0, carriedInside: 0, dug: 0, eaten: 0, abandoned: 0, lurkersAte: 0, destroyed: 0, partiesLost: 0, traded: 0, mined: 0, smithed: 0, coalMined: 0, coalBurned: 0 };
   world.random = seededRandom(seed ^ 0x5EED);
   const random = seededRandom(seed);
   for (let attempt = 0; attempt < 20; attempt++) {
@@ -354,6 +383,7 @@ export function generate(seed) {
   const features = seededRandom(seed ^ 0xF17E);
   generateVents(features, start);
   generateOre(features, start);
+  generateCoal(features, start);
   world.objects.set(keyOf(start[0], start[1]), newFire());
   rebuildOccupancy();
   return start;
@@ -499,6 +529,42 @@ function generateOre(random, start) {
         if (!showsAFace(vi + a, vj + b) || world.ore.has(keyOf(vi + a, vj + b))) continue;
         world.ore.add(keyOf(vi + a, vj + b));
         vein.push([vi + a, vj + b]);
+      }
+      break;
+    }
+  }
+}
+
+// ---------- Coal ----------
+//
+// Seams of coal, like the ore: five to eight clusters per cave of 168 x 168, each three to six tall wall tiles along a
+// face to the floor. A little more common than ore and found anywhere (coal is fuel, needed wherever braziers burn),
+// but at least 12 tiles from the first fire and 3 from any ore, so a mine stands beside one or the other. From the
+// same random numbers as the ore, after it, so nothing else in a cave changed when coal came.
+const COAL_CLUSTERS = [5, 8], COAL_TILES = [3, 6], COAL_AWAY_FROM_START = 12, COAL_AWAY_FROM_ORE = 3;
+
+function generateCoal(random, start) {
+  world.coal = new Set();
+  const scale = MAP * MAP / (168 * 168);
+  const clusters = Math.max(1, Math.round((COAL_CLUSTERS[0] + Math.floor(random() * (COAL_CLUSTERS[1] - COAL_CLUSTERS[0] + 1))) * scale));
+  const nearOre = (i, j) => {
+    for (let a = -COAL_AWAY_FROM_ORE; a <= COAL_AWAY_FROM_ORE; a++) for (let b = -COAL_AWAY_FROM_ORE; b <= COAL_AWAY_FROM_ORE; b++) {
+      if (world.ore.has(keyOf(i + a, j + b))) return true;
+    }
+    return false;
+  };
+  const free = (i, j) => showsAFace(i, j) && !world.coal.has(keyOf(i, j)) && !nearOre(i, j);
+  for (let cluster = 0; cluster < clusters; cluster++) {
+    for (let tries = 0; tries < 2000; tries++) {
+      const i = 2 + Math.floor(random() * (MAP - 4)), j = 2 + Math.floor(random() * (MAP - 4));
+      if (!free(i, j) || Math.hypot(i - start[0], j - start[1]) < COAL_AWAY_FROM_START) continue;
+      const size = COAL_TILES[0] + Math.floor(random() * (COAL_TILES[1] - COAL_TILES[0] + 1)), seam = [[i, j]];
+      world.coal.add(keyOf(i, j));
+      for (let grow = 0; grow < 60 && seam.length < size; grow++) {
+        const [si, sj] = seam[Math.floor(random() * seam.length)], [a, b] = NEIGHBOURS[Math.floor(random() * 4)];
+        if (!free(si + a, sj + b)) continue;
+        world.coal.add(keyOf(si + a, sj + b));
+        seam.push([si + a, sj + b]);
       }
       break;
     }

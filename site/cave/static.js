@@ -84,6 +84,8 @@ const floorColor = rgb('#4d4741'), floorAlt = rgb('#454039'), pebble = rgb('#6a6
 // A magma vent's crust: a dark rim, lighter where it is raised, around a crack whose molten glow is drawn each frame
 // Iron ore in the rock: rust-coloured specks, now and then a glint
 const oreRust = rgb('#8c4a2c'), oreBright = rgb('#c8743a'), oreGlint = rgb('#e8b080');
+// Coal in the rock: near-black lumps with a faint cold sheen, so a seam reads apart from rust-coloured ore
+const coalBlack = rgb('#17141a'), coalDark = rgb('#26222a'), coalSheen = rgb('#5e6470');
 const ventRim = rgb('#2b211d'), ventRimLight = rgb('#55463e'), ventCrack = rgb('#3a1208');
 // The barren ground, everywhere but on soil: grit and sand, and now and then a stone
 const grit = rgb('#5a534b'), sand = rgb('#7a6c56'), stoneLit = rgb('#7c766d'), stoneBody = rgb('#5f5951'), stoneShade = rgb('#2c2824');
@@ -116,12 +118,14 @@ function drawBlock(i, j, height) {
     const [x0, y0] = iso(i + 0.25, j + 1, height * 0.6);
     for (let k = 0; k < 5; k++) dot(x0 + k, y0 - k * 0.5, shade(stoneLeft, 0.75));
   }
-  if (world.ore?.has(keyOf(i, j))) drawOre(i, j, height, front !== WALL || heights[i][j + 1] < height, right !== WALL || heights[i + 1][j] < height);
+  const vein = world.ore?.has(keyOf(i, j)) ? 'iron' : world.coal?.has(keyOf(i, j)) ? 'coal' : null;
+  if (vein) drawOre(i, j, height, front !== WALL || heights[i][j + 1] < height, right !== WALL || heights[i + 1][j] < height, vein);
 }
 
 // Specks of ore on the faces that show and on the top: small clumps of two or three pixels in rust, a brighter
 // one here and there, and a glint, at points fixed to the tile so a redraw puts them in the same place
-function drawOre(i, j, height, frontShows, rightShows) {
+function drawOre(i, j, height, frontShows, rightShows, vein) {
+  const [glint, bright, body] = vein === 'coal' ? [coalSheen, coalDark, coalBlack] : [oreGlint, oreBright, oreRust];
   const seed = world.seed;
   const faces = [];
   if (frontShows) faces.push((u, v) => iso(i + u, j + 1, height * v));
@@ -132,10 +136,10 @@ function drawOre(i, j, height, frontShows, rightShows) {
     for (let k = 0; k < specks; k++) {
       const u = 0.12 + 0.76 * hash(i, j, seed + 300 + face * 20 + k), v = 0.1 + 0.8 * hash(j, i, seed + 340 + face * 20 + k);
       const [x, y] = point(u, v), roll = hash(i + k, j, seed + 380 + face);
-      const color = roll < 0.12 ? oreGlint : roll < 0.45 ? oreBright : oreRust;
+      const color = roll < 0.12 ? glint : roll < 0.45 ? bright : body;
       dot(x, y, color);
-      if (roll > 0.3) dot(x + 1, y, oreRust);
-      if (roll > 0.7) dot(x, y + 1, oreRust);
+      if (roll > 0.3) dot(x + 1, y, body);
+      if (roll > 0.7) dot(x, y + 1, body);
     }
   });
 }
@@ -366,6 +370,7 @@ const pileSlots = [5, 4, 3, 2, 1].flatMap((count, layer) =>
 
 const pennantColors = {
   stalks: [rgb('#5aaa5e'), rgb('#3f8a4c')], potatoes: [rgb('#d8c4a0'), rgb('#a89c88')], iron: [rgb('#9a96a2'), rgb('#625e6a')],
+  coal: [rgb('#4a4650'), rgb('#26222a')],
   swords: [rgb('#c8d4e4'), rgb('#7a8aa0')], tools: [rgb('#d0904a'), rgb('#8a5a2a')],
 };
 function drawStockpile(i, j, pile) {
@@ -380,7 +385,7 @@ function drawStockpile(i, j, pile) {
   const kind = GOODS.find(other => pile[other] > 0) ?? pile.holds;
   if (kind === 'stalks') drawBundles(bi, bj, pile.stalks);
   else if (kind === 'swords') drawSwords(bi, bj, pile.swords);
-  else heap(bi, bj, pile[kind], kind === 'potatoes' ? drawPotato : kind === 'iron' ? drawIngot : drawTool);
+  else heap(bi, bj, pile[kind], kind === 'potatoes' ? drawPotato : kind === 'iron' ? drawIngot : kind === 'coal' ? drawCoalLump : drawTool);
   post(PILE_INNER, PILE_INNER);
 }
 
@@ -445,6 +450,11 @@ function drawIngot(x, y) {
   for (let dx = -1; dx <= 2; dx++) dot(x + dx, y, dx === 2 ? ironDark : ironMid);
   for (let dx = -1; dx <= 1; dx++) dot(x + dx, y - 1, ironLight);
 }
+// A lump of coal: black, with a glint of sheen on top
+function drawCoalLump(x, y) {
+  dot(x - 1, y, coalBlack); dot(x, y, coalBlack); dot(x + 1, y, coalBlack);
+  dot(x - 1, y - 1, coalDark); dot(x, y - 1, coalSheen); dot(x + 1, y - 1, coalDark);
+}
 // A hammer lying on its side: a wooden handle, an iron head
 const handle = rgb('#8a6a42');
 function drawTool(x, y) {
@@ -485,11 +495,11 @@ function drawMine(i, j, mine) {
   for (let h = 2; h < 12; h++) dot(rx, ry + h, h % 3 ? rgb('#a8906a') : rgb('#7a6a4a'));
   beam(n, n, top);
   // The ore at the front corner, as much as waits there
-  const lumps = Math.min(mine.iron, MINE_HOLDS);
+  const coal = mine.yields === 'coal', lumps = Math.min(mine[mine.yields], MINE_HOLDS);
   for (let k = 0; k < lumps; k++) {
     const layer = k < 6 ? 0 : k < 9 ? 1 : 2, place = k < 6 ? k : k < 9 ? k - 6 : 0;
     const [x, y] = iso(i + MINE_SIZE - 0.35 - (place % 3) * 0.22, j + MINE_SIZE - 0.35 - Math.floor(place / 3) * 0.22, layer * 2);
-    dot(x - 1, y, oreLump); dot(x, y, oreLump); dot(x, y - 1, oreLumpLight);
+    dot(x - 1, y, coal ? coalBlack : oreLump); dot(x, y, coal ? coalBlack : oreLump); dot(x, y - 1, coal ? coalSheen : oreLumpLight);
   }
 }
 
@@ -583,6 +593,26 @@ function drawFirePit(i, j) {
   }
 }
 
+// An iron brazier: a wide bowl on three legs, with coal heaped in it. Its glow and flames are drawn each frame
+// (render.js), so the bowl stays the same whether it burns or not.
+export const BRAZIER_BOWL = 7;  // how high the bowl's rim stands, in pixels: the flames start there
+// Blackened iron, darker than the floor even in its own glow, so the bowl stands out against the lit ground
+const brazierIron = rgb('#1c1a20'), brazierEdge = rgb('#4a4652'), brazierRim = rgb('#7a7682');
+function drawBrazier(i, j) {
+  const [x, y] = iso(i + 0.5, j + 0.5);
+  // The legs: back one first, then the two in front, splayed out at the foot
+  for (const [dx, dy] of [[0, -2], [-4, 1], [4, 1]]) {
+    for (let h = 0; h < BRAZIER_BOWL - 1; h++) dot(x + dx + Math.sign(dx) * (h < 2 ? 1 : 0), y + dy - h, brazierIron);
+  }
+  // The bowl: an underside narrowing downwards, a lit rim; the coal in it is drawn each frame (render.js)
+  const rim = y - BRAZIER_BOWL;
+  for (let dx = -3; dx <= 3; dx++) dot(x + dx, rim + 3, brazierIron);
+  for (let dx = -4; dx <= 4; dx++) dot(x + dx, rim + 2, Math.abs(dx) === 4 ? brazierEdge : brazierIron);
+  for (let dx = -5; dx <= 5; dx++) dot(x + dx, rim + 1, Math.abs(dx) === 5 ? brazierEdge : brazierIron);
+  for (let dx = -5; dx <= 5; dx++) dot(x + dx, rim, Math.abs(dx) >= 4 ? brazierRim : coalBlack);
+  for (let dx = -3; dx <= 3; dx++) dot(x + dx, rim - 1, dx % 2 ? coalDark : coalBlack);
+}
+
 // A large object is drawn once its frontmost tile comes up, after the floor beneath it: the anchor of the
 // object to draw at each such tile
 function objectsByFrontTile() {
@@ -619,6 +649,7 @@ function drawTile(i, j, drawAt) {
   if (object.type === 'post') drawPost(ai, aj);
   if (object.type === 'mine') drawMine(ai, aj, object);
   if (object.type === 'forge') drawForge(ai, aj);
+  if (object.type === 'brazier') drawBrazier(ai, aj);
   drawingObject = false;
   // A field lies flat: no ghost, nothing hides behind it. Its depth is 1 rather than 0 so that grass
   // repainted around it (which only touches depth 0, bare floor) leaves it alone.

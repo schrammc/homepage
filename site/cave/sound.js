@@ -230,7 +230,7 @@ export function playBuild(type, i, j) {
   thud(time, out, 1);
   dust(time, out, 0.25);
   if (type === 'tent') { flap(time + 0.05, out); flap(time + 0.17, out); }
-  if (type === 'fire') whoosh(time + 0.05, out);
+  if (type === 'fire' || type === 'brazier') whoosh(time + 0.05, out);
 }
 
 // Taking something away: a quieter, falling scrape

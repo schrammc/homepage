@@ -167,6 +167,24 @@ const icons = {
     ],
     colors: { H: '#a8a4ae', s: '#8a6a42', O: '#f28a2e', A: '#6e6a76', a: '#3d3943' },
   },
+  // An iron brazier: a bowl of glowing coal on three legs, a small flame over it ("Brazier" is too wide for a button)
+  brazier: {
+    rows: [
+      '.....Y......',
+      '....YOY.....',
+      '...YOOOY....',
+      '..OOrOrOO...',
+      '.AkrkrkrkA..',
+      '.AAAAAAAAA..',
+      '..aAAAAAa...',
+      '...aAAAa....',
+      '...a.a.a....',
+      '..a..a..a...',
+      '.a...a...a..',
+      '............',
+    ],
+    colors: { Y: '#ffe08a', O: '#f28a2e', r: '#c8401e', k: '#2a2428', A: '#6e6a76', a: '#3d3943' },
+  },
   remove: {
     rows: [
       '............',
@@ -283,9 +301,10 @@ export const TOOLS = [
   { tool: 'fire', label: 'Fire', key: '1' }, { tool: 'tent', label: 'Tent', key: '2' },
   { tool: 'pile', label: 'Pile', key: '3' }, { tool: 'field', label: 'Field', key: '4' },
   { tool: 'remove', label: 'Remove', key: '5' }, { tool: 'party', label: 'Party', key: '6' },
-  { tool: 'post', label: 'Trade', key: '7' }, { tool: 'iron', label: 'Iron', key: '8' },
+  { tool: 'post', label: 'Trade', key: '7' }, { tool: 'iron', label: 'Mine', key: '8' },
+  { tool: 'brazier', label: 'Lamp', key: '9' },
 ];
-// Narrow enough for nine buttons, the stock and the last column (Inspect over the speed) in a window 1400 pixels; there are eight since the markers went
+// Narrow enough for nine buttons, the stock and the last column (Inspect over the speed) in a window 1400 pixels
 // wide (700 game pixels): the stock stands in two rows, each a small icon and its number
 const BUTTON = { w: 27 * UI, h: 28 * UI }, GAP = 2 * UI, PAD = 3 * UI, STOCK_W = 34 * UI;
 const LAST_W = (textWidth('F') + Math.max(textWidth('Inspect'), textWidth('Speed 2x')) + 11) * UI, HALF_H = (BUTTON.h - GAP) / 2;
@@ -372,8 +391,8 @@ export function drawHud(frame, viewWidth, viewHeight, state) {
     const cost = state.costs[button.tool];
     if (cost !== undefined) {
       const costText = String(cost);
-      // A party's cost shows in stalks; red as well when the stockpiles are short of its potatoes
-      const affordable = state.stock >= cost && state.food >= (state.foodCosts?.[button.tool] ?? 0);
+      // A party's cost shows in stalks; red as well when the stockpiles are short of its potatoes (a brazier's, of its tools)
+      const affordable = state.stock >= cost && state.food >= (state.foodCosts?.[button.tool] ?? 0) && (state.tools ?? 0) >= (state.toolCosts?.[button.tool] ?? 0);
       text(costText, button.x + button.w - (3 + textWidth(costText)) * UI, button.y + 3 * UI, affordable ? colors.stalks : colors.short);
     }
     icon(button.tool, button.x + (button.w - 12 * UI) / 2, button.y + 4 * UI);
