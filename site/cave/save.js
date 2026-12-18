@@ -3,7 +3,7 @@
 // The cave itself (rock, wall heights, stalagmites, where the mushroom beds are) follows from the seed, so it isn't
 // stored: loading generates the cave from the seed again and then puts back everything that changes while the game
 // runs. That is the clock, the simulation's random numbers, the grass, the mushrooms, every object, the people,
-// the lurkers and the tally. What is worked out from the state (occupancy, light, ranges, the lurkers' fields,
+// the lurkers, the tally, and what the player has seen of the cave. What is worked out from the state (occupancy, light, ranges, the lurkers' fields,
 // the static picture) isn't stored either; it is worked out again after loading.
 //
 // A loaded game goes on exactly as the saved one would have, step for step (`check.js roundtrip` checks this),
@@ -17,10 +17,14 @@
 import { world, MAP, seededRandom, generate, rebuildOccupancy } from './world.js?v=ASSET_VERSION';
 
 export const SAVE_FORMAT = 'dark-cave';
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 // upgrades[n] turns a save of version n into one of version n + 1
-const upgrades = {};
+const upgrades = {
+  // Version 2 remembers what the player has seen (explored.js). A save from before has none: what is lit now is
+  // seen again as soon as the game is drawn, what was seen before and is dark now is unknown again.
+  1: data => ({ ...data, version: 2, seen: null }),
+};
 
 // Typed arrays go in as base64 of their bytes: exact, and far shorter than a list of numbers
 const toBase64 = array => {
@@ -53,6 +57,7 @@ export function saveGame(extra = {}) {
     fungus: world.fungus.map(patch => [patch.green, patch.stalks]),
     grass: toBase64(world.grass),
     grassStage: toBase64(world.grassStage),
+    seen: toBase64(world.seen),
     // In the order they were added: the simulation goes through them in that order
     objects: [...world.objects].map(([key, object]) => [key, copy(object)]),
     // A person's mushroom bed is a reference to the patch; stored as its place in the list
@@ -73,6 +78,8 @@ export function loadGame(saved) {
   // Read everything before touching the world, so a broken save fails without leaving half a game
   const grass = fromBase64(data.grass, Float32Array), grassStage = fromBase64(data.grassStage, Uint8Array);
   if (grass.length !== MAP * MAP || grassStage.length !== MAP * MAP) throw new Error('The saved grass does not fit the cave.');
+  const seen = data.seen ? fromBase64(data.seen, Uint8Array) : new Uint8Array(MAP * MAP);
+  if (seen.length !== MAP * MAP) throw new Error('What was seen of the cave does not fit it.');
 
   generate(data.seed);
   if (data.fungus.length !== world.fungus.length) throw new Error('The saved mushroom beds do not fit the cave.');
@@ -83,6 +90,7 @@ export function loadGame(saved) {
   data.fungus.forEach(([green, stalks], index) => Object.assign(world.fungus[index], { green, stalks }));
   world.grass = grass;
   world.grassStage = grassStage;
+  world.seen = seen;
   world.objects = new Map(data.objects.map(([key, object]) => [key, copy(object)]));
   world.people = data.people.map(person => ({ ...copy(person), patch: person.patch === null ? null : world.fungus[person.patch] }));
   world.lurkers = data.lurkers ? copy(data.lurkers) : null;

@@ -56,6 +56,8 @@ export const world = {
   // and the visible stage (0 to 4) it was last drawn at
   grass: null,
   grassStage: null,
+  // How much of each tile the player has seen, 0 to 255 (explored.js)
+  seen: null,
   // Counters that derived things check to know when to update: objectChanges counts changes to which objects
   // stand where (ranges, paths), lightChanges anything that moves the light (a fire built, removed, burning
   // down or fed). Kept apart because the light changes nearly every step while fires burn low, and a tent's
@@ -237,6 +239,7 @@ export function generate(seed) {
   // Stalagmites and glowing fungus near the cave walls
   const spires = world.spires = new Set(), fungus = world.fungus = [];
   world.grass = new Float32Array(MAP * MAP); world.grassStage = new Uint8Array(MAP * MAP);
+  world.seen = new Uint8Array(MAP * MAP);
   for (let i = 1; i < MAP - 1; i++) for (let j = 1; j < MAP - 1; j++) {
     if (tiles[i][j] !== FLOOR) continue;
     const byWall = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => tiles[i + a][j + b] === WALL);

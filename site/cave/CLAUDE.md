@@ -12,6 +12,7 @@ This file and `tools/` are excluded from the deploy.
 - `simulation.js` – what happens on its own: fires burning, grass, mushrooms, crops, eating; the starting base.
 - `people.js` – the people: coming out of tents and going home, and the worker's priority list.
 - `range.js` – how far a tent's people go: the walk from the tent and what markers add.
+- `explored.js` – what the player has seen of the cave: the fog over the unknown.
 - `lurkers.js` – the creatures of the dark: lurking at the edge of the light, raiding what is left in the dark.
 - `paths.js` – finding the way: A* on the tile grid, straightened into waypoints; walking distances and flow fields.
 - `tools/colony.js` – a grown colony for the stress check.
@@ -141,6 +142,16 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   about ninety fires in the check on the cave of 56 × 56; it was about 60 ms with fifty before the light grid).
   On the cave of 168 × 168 a frame takes about 14 ms with one fire and 34 ms with a fire on every fourth tile
   (1025 fires).
+- **Exploration** (`explored.js`): the cave beyond what the light has shown is unknown and drawn as nothing,
+  the plain background. `world.seen` holds a level per tile, 0 to 255: full within 10 steps of walking from ground
+  lit 0.2 (`SEES_INTO_DARK`; through anything but rock, so across a pond), fading out over 3 more steps
+  (`FADES_OVER`), and walls as seen as the ground beside them. Seen stays seen once the fire is out. Only tiles lit
+  for the first time start a new walk, so while fires burn low and nothing new is lit an update is a scan of the
+  tile light (about 0.2 ms); a whole cave lit at once takes about 20 ms, once. The renderer reads it on the light's
+  sample grid, interpolated between tile centres, in four dithered steps fixed to the cave, and fades every pixel
+  toward the background by it after the sprites and ghosts, so eyes and glowing mushrooms in the unknown are hidden
+  too; skipped when everything on screen is seen. About 3 ms a frame with one fire (9 → 12 ms in a render loop
+  without the game's own loop running). Only for the picture: no rule reads it; it is saved.
 - **Shadows:** a fire lights a point only if the straight line to it crosses no tall rock (20 px and more; the
   rubble cut down in front of the floor is lower than the flames and casts none). The side of a rock facing the
   fire is lit, what stands behind it is in shadow. In shadow a fire gives 15 % of its light, bounced off the
@@ -315,7 +326,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   like the camera). The cave follows from the seed, so a save holds only what changes: the clock, the
   simulation's random state (`seededRandom` can give and take its state), the grass (base64 of the typed
   arrays), each mushroom bed's green and stalks, the objects in their order, the people (a person's bed as its
-  index), the lurkers and the tally; about 200 KB, nearly all of it grass. Derived things (occupancy, light, ranges, the static layer)
+  index), the lurkers, the tally and what has been seen (version 2; a version 1 save loads with nothing seen,
+  and what is lit is seen again at once); about 235 KB, nearly all of it grass. Derived things (occupancy, light, ranges, the static layer)
   are worked out again. A save names its format (`dark-cave`) and version; a change that old saves can't be
   read into raises `SAVE_VERSION` and adds an upgrade step. A save that isn't one, is newer, or is for another
   cave size is refused before anything is touched. The lurkers work out their fields on a clock of cave time

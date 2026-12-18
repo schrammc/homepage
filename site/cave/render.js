@@ -6,6 +6,7 @@ import { world, MAP, PILE_SIZE, hash, keyOf, tileOf, fires } from './world.js?v=
 import { WORKING } from './people.js?v=ASSET_VERSION';
 import { tentsServedBy } from './range.js?v=ASSET_VERSION';
 import { standing } from './lurkers.js?v=ASSET_VERSION';
+import { updateExplored } from './explored.js?v=ASSET_VERSION';
 import { lightAt, updateFrameLight, frameLight, fireStrength, SAMPLES, MARGIN, GRID } from './light.js?v=ASSET_VERSION';
 import { HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, MARKER_HEIGHT } from './static.js?v=ASSET_VERSION';
 
@@ -19,6 +20,32 @@ let canvas, context, frame, out;
 // Per frame, for every screen pixel: part of an entity that is SHOWN, HIDDEN behind something, or neither (0)
 let ghost;
 const SHOWN = 1, HIDDEN = 2, OUTLINED = 3;
+// Per frame, for every screen pixel: how much of it has been seen, in FOG_STEPS dithered steps from nothing
+// (the background) to all of it (see explored.js)
+let fog;
+const FOG_STEPS = 4, unknownColor = rgb('#0c0b10');
+// How much has been seen at each sample of the light grid (between the four nearest tile centres), for the part on
+// screen: each pixel then reads it with the same weights as the light
+const frameSeen = new Float32Array(GRID * GRID);
+// Fills frameSeen for the region; returns whether anything in it is less than fully seen
+function updateFrameSeen({ u0, u1, v0, v1 }) {
+  const seen = world.seen;
+  let anyUnknown = false;
+  for (let u = u0; u <= u1; u++) {
+    const ti = u / SAMPLES - MARGIN - 0.5, i0 = Math.floor(ti), fi = ti - i0;
+    for (let v = v0; v <= v1; v++) {
+      const tj = v / SAMPLES - MARGIN - 0.5, j0 = Math.floor(tj), fj = tj - j0;
+      let known = 0;
+      if (i0 >= 0 && j0 >= 0 && i0 < MAP - 1 && j0 < MAP - 1) {
+        const at = i0 * MAP + j0;
+        known = ((seen[at] * (1 - fj) + seen[at + 1] * fj) * (1 - fi) + (seen[at + MAP] * (1 - fj) + seen[at + MAP + 1] * fj) * fi) / 255;
+      }
+      if (known < 1) anyUnknown = true;
+      frameSeen[u * GRID + v] = known;
+    }
+  }
+  return anyUnknown;
+}
 
 export function attach(element) {
   canvas = element;
@@ -33,6 +60,7 @@ function resizeView(width, height) {
   frame = context.createImageData(VIEW_W, VIEW_H);
   out = frame.data;
   ghost = new Uint8Array(VIEW_W * VIEW_H);
+  fog = new Uint8Array(VIEW_W * VIEW_H);
 }
 
 // ---------- Crops: drawn each frame, on the fields of the static layer ----------
@@ -179,6 +207,18 @@ function drawGhosts() {
     if (y < VIEW_H - 1) outline(at + VIEW_W);
   }
 }
+// The unknown cave fades into the background, over everything drawn so far: the ground, and the eyes and glowing
+// mushrooms standing on it, which would otherwise show where nobody has looked yet
+function drawFog() {
+  for (let at = 0; at < VIEW_W * VIEW_H; at++) {
+    const known = fog[at];
+    if (known === FOG_STEPS) continue;
+    const index = at * 4, part = known / FOG_STEPS;
+    out[index] = unknownColor[0] + (out[index] - unknownColor[0]) * part;
+    out[index + 1] = unknownColor[1] + (out[index + 1] - unknownColor[1]) * part;
+    out[index + 2] = unknownColor[2] + (out[index + 2] - unknownColor[2]) * part;
+  }
+}
 function blend(at, color, alpha) {
   const index = at * 4;
   out[index] += (color[0] - out[index]) * alpha;
@@ -209,7 +249,10 @@ function visibleSamples() {
 // `drawOver(pixels, width, height)`, if given, draws on top of the finished frame: the HUD.
 export function render(now, overlay, between, drawOver) {
   const camX = camera.x, camY = camera.y;
-  updateFrameLight(now, reducedMotion, visibleSamples());
+  const region = visibleSamples();
+  updateFrameLight(now, reducedMotion, region);
+  updateExplored();
+  const anyUnknown = updateFrameSeen(region);
 
   // Terrain times light, quantised into a few dithered steps. Each pixel reads the light of the
   // ground point it shows (as if everything lay flat), between the four nearest samples.
@@ -222,7 +265,7 @@ export function render(now, overlay, between, drawOver) {
     for (let x = 0; x < VIEW_W; x++, u += stepAlong, v -= stepAlong) {
       const source = staticBuffer[row + x], depthOfObject = objectDepth[row + x], owner = ownerOf[row + x];
       ghost[y * VIEW_W + x] = depthOfObject === 0 ? 0 : depthBuffer[row + x] > depthOfObject ? HIDDEN : SHOWN;
-      let light = 0, pu = u, pv = v;
+      let light = 0, known = 0, pu = u, pv = v;
       if (owner) {
         // Kept within the wall's own tile, a little inside its edges
         const tileU = (((owner - 1) / MAP | 0) + MARGIN) * SAMPLES, tileV = ((owner - 1) % MAP + MARGIN) * SAMPLES;
@@ -234,7 +277,13 @@ export function render(now, overlay, between, drawOver) {
         const fu = pu - u0, fv = pv - v0, at = u0 * GRID + v0;
         light = (frameLight[at] * (1 - fv) + frameLight[at + 1] * fv) * (1 - fu)
           + (frameLight[at + GRID] * (1 - fv) + frameLight[at + GRID + 1] * fv) * fu;
+        if (anyUnknown) {
+          known = (frameSeen[at] * (1 - fv) + frameSeen[at + 1] * fv) * (1 - fu)
+            + (frameSeen[at + GRID] * (1 - fv) + frameSeen[at + GRID + 1] * fv) * fu;
+        }
       }
+      // How much of it has been seen, dithered against the cave so the pattern stays put as the view moves
+      if (anyUnknown) fog[y * VIEW_W + x] = known >= 1 ? FOG_STEPS : Math.floor(known * FOG_STEPS + bayer[((y + camY) & 3) * 4 + ((x + camX) & 3)]);
       const level = Math.floor(Math.min(light, 1.1) * 6 + bayer[(y & 3) * 4 + (x & 3)]) / 6;
       const index = (y * VIEW_W + x) * 4;
       out[index] = (source & 255) * (ambient[0] + level * 1.35 * warm[0]);
@@ -287,6 +336,7 @@ export function render(now, overlay, between, drawOver) {
   ].sort((a, b) => a.depth - b.depth);
   for (const thing of moving) thing.draw();
   drawGhosts();
+  if (anyUnknown) drawFog();
 
   if (overlay?.footprint) {
     const footprint = overlay.footprint;
