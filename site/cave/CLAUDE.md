@@ -229,15 +229,17 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - **People:** each lit tent sends out a person every 8–16 seconds, up to three. They wander to open, lit spots
   near their tent (at most 8 tiles' walk), pause, move on, and walk home and go inside when it gets dark.
 - **Work:** everyone is a worker for now, with this priority list (the woodpile adds to it, see below):
-  dark around me → go home; carrying stalks → take them to the hungriest fire within the tent's range, even
-  one that is out, as long as the tile beside it is lit; a fire near the tent below 90 % → walk to the nearest ripe, lit bed nobody else is on the way to and
+  dark around me → go home; carrying stalks → take them to the hungriest fire within the tent's range that has
+  room for a stalk, even one that is out, as long as the tile beside it is lit, and put in only what fits (the
+  rest goes on to another fire or a woodpile); a fire near the tent below 90 % → walk to the nearest ripe, lit bed nobody else is on the way to and
   harvest it (1.5 s), which sets its stalks back to 0; otherwise wander. A stalk is 10 % of a full fire
   (`FUEL_PER_STALK`), so a bed of 3–5 gives 30–50 %. People bob while they work and carry a bundle over the
   shoulder. Who is on the way to which bed isn't stored; it is read from everyone's task each time.
 - **Woodpile:** holds up to 15 stalks (`PILE_HOLDS`), drawn as bundles stacked like logs (5, 4, 3, 2, 1), so its fill shows
   without hovering. It is a buffer: when every fire near a worker's tent has at least 75 % (`WELL_FED`), stalks go
   to the pile instead of a fire, and harvesting goes on while a pile in range has room. When a fire drops below
-  75 % and no ripe bed is in reach, a worker fetches up to 4 stalks (`FETCH_AT_ONCE`) from the pile. Workers use
+  75 % and no ripe bed is in reach, a worker fetches what the hungriest fire can take, up to 4 stalks
+  (`FETCH_AT_ONCE`), from the pile. Workers use
   a pile whose centre is within the tent's range and that has a lit tile beside it. The pile is part of the
   static buffer and redrawn there when its contents change.
 - **Fields:** 2 × 2 tiles of dug soil in furrows, with a `crop` (only `potato` so far, see `CROPS`, so other crops
@@ -368,6 +370,10 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   minutes, a bed of 2.9 holds; 3 of 10 bases light no bed and die after about 6 minutes. Where there is a
   surplus, 30–40 % of the harvest is wasted overfilling fires, and stored and fetched are about equal: workers
   carry the same stalks in and out of the pile.
+  Feeding only what fits (December 2026, cave of 168 × 168, with a field): nothing is wasted any more (6–39
+  stalks a cave before), fires burn 74 stalks in 30 minutes instead of about 100, and the base with one bed
+  (424242, 3.1 a minute), whose fire went out after 24.5 minutes, keeps it to the end. The rest end with a full
+  woodpile, as before.
   With food (10 seeds, 30 minutes): left alone, every tent is abandoned after 19 minutes (15 potatoes, then
   three hungry minutes). With one field, tents whose fire lasts are fed (24–36 potatoes dug, 30 eaten); where the
   fire dies, the crop withers with it and the tent is abandoned after 23–27 minutes. The first check placed the
@@ -404,8 +410,6 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - Lurkers don't harm people: people go home in the dark anyway, and as long as people come and go (plan step 3)
   losing one would mean little.
 - Not tuned beyond one bed per fire (plan step 5). A bed's pace can't be seen; only its size can be counted.
-- Overfilling: whole bundles go into a fire even when only part fits, and a fetch takes 4 stalks whatever the
-  fire needs; 30–40 % of a surplus is lost that way (see the balance check).
 - People still vanish when they go inside, and stalks they carry go with them (plan step 3).
 - People carrying potatoes with no larder in range that has room keep carrying them and wander.
 - Tents eat without anyone carrying food to them, and a dark, empty tent eats as much as a busy one.

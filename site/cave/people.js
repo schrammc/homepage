@@ -80,14 +80,17 @@ const FIRE_WANTS_FUEL_BELOW = 0.9;
 // A fire at full reach (above half) with a reserve: when every fire near a tent is this well fed, stalks go
 // to a woodpile, and only below it are stalks fetched back from one
 const WELL_FED = 0.75;
-const FETCH_AT_ONCE = 4;          // stalks taken from a woodpile in one go
+const FETCH_AT_ONCE = 4;          // stalks taken from a woodpile in one go, at most
 const HARVEST_MILLISECONDS = 1500, FEED_MILLISECONDS = 800, STORE_MILLISECONDS = 800, FIELD_MILLISECONDS = 2500;
 
 const nearTent = (person, i, j) => inWorkRange(person.tent, i, j);
 
-// The fires this person looks after, hungriest first
+// Whole stalks that still fit into a fire
+const roomInFire = fire => Math.floor((1 - fire.fuel) / FUEL_PER_STALK + 1e-9);
+
+// The fires this person looks after that have room for a stalk, hungriest first
 function firesToFeed(person) {
-  return fires().filter(fire => fire.fuel < 1 && nearTent(person, fire.i, fire.j)).sort((a, b) => a.fuel - b.fuel);
+  return fires().filter(fire => roomInFire(fire) > 0 && nearTent(person, fire.i, fire.j)).sort((a, b) => a.fuel - b.fuel);
 }
 
 // Whether every fire near the tent burns at full reach with fuel to spare: then stalks go to a woodpile
@@ -201,12 +204,13 @@ function finishWork(person) {
   if (person.task === 'feeding') {
     const fire = world.objects.get(person.fire);
     if (fire?.type === 'fire') {
-      // Whole bundles go in; what doesn't fit is lost
-      const fits = Math.min(person.carrying, Math.ceil((1 - fire.fuel) / FUEL_PER_STALK - 1e-9));
-      world.tally.burned += fits; world.tally.wasted += person.carrying - fits;
-      fire.fuel = Math.min(1, fire.fuel + person.carrying * FUEL_PER_STALK);
-      person.carrying = 0;
-      world.lightChanges++;  // the light grows again
+      // Only what fits goes in; the rest stays in the arms for the next delivery, to another fire or a woodpile.
+      // (Whole bundles used to go in, and 30-40 % of a surplus was lost overfilling fires.)
+      const fits = Math.min(person.carrying, roomInFire(fire));
+      world.tally.burned += fits;
+      fire.fuel = Math.min(1, fire.fuel + fits * FUEL_PER_STALK);
+      person.carrying -= fits;
+      if (fits) world.lightChanges++;  // the light grows again
     }
   }
   const field = world.objects.get(person.field);
@@ -227,7 +231,9 @@ function finishWork(person) {
   }
   if (store?.type === 'pile' && (person.task === 'storing' || person.task === 'fetching')) {
     // What doesn't fit stays in the arms, for the next delivery
-    const moved = person.task === 'storing' ? Math.min(person.carrying, PILE_HOLDS - store.stalks) : -Math.min(store.stalks, FETCH_AT_ONCE);
+    // Fetching takes only what the hungriest fire can take, or the rest would be carried back again
+    const wanted = Math.min(FETCH_AT_ONCE, firesToFeed(person).length ? roomInFire(firesToFeed(person)[0]) : 0);
+    const moved = person.task === 'storing' ? Math.min(person.carrying, PILE_HOLDS - store.stalks) : -Math.min(store.stalks, wanted);
     store.stalks += moved;
     person.carrying -= moved;
     if (moved > 0) world.tally.stored += moved; else world.tally.fetched -= moved;
