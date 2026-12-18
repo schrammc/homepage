@@ -17,10 +17,10 @@ const shirtColors = ['#3b4c5c', '#6a3b36', '#4c5c3b', '#5a4a6a', '#7a6a3a'];
 const pick = list => list[Math.floor(world.random() * list.length)];
 
 // The open tile in front of the tent's entrance, or any open tile next to the tent
+// Where a tent's people come out, in order of preference: the first of these that is open
+export const doorSpots = (i, j) => [[i + TENT_LENGTH, j + 1], [i + TENT_LENGTH, j], [i + 1, j + TENT_DEPTH], [i + 1, j - 1], [i - 1, j]];
 function doorOf(anchor) {
-  const [i, j] = tileOf(anchor);
-  const candidates = [[i + TENT_LENGTH, j + 1], [i + TENT_LENGTH, j], [i + 1, j + TENT_DEPTH], [i + 1, j - 1], [i - 1, j]];
-  return candidates.find(([a, b]) => walkable(a, b)) ?? null;
+  return doorSpots(...tileOf(anchor)).find(([a, b]) => walkable(a, b)) ?? null;
 }
 
 // Set someone on the way to the nearest tile where isGoal holds, ending at `end` if given (a point in

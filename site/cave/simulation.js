@@ -6,9 +6,9 @@
 // can be paused, sped up or replayed. The renderer interpolates between steps.
 
 import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, LARDER_SIZE, LARDER_HOLDS, CROPS, hash, keyOf, tileOf, walkable, roomFor, rebuildOccupancy, redrawObject, newPile, newLarder, newTent } from './world.js?v=ASSET_VERSION';
-import { lightAt, lit, litToBuild, fireStrength, fieldLight, GRASS_GROWS_ABOVE, GRASS_DIES_BELOW } from './light.js?v=ASSET_VERSION';
+import { lightAt, lit, litToBuild, fireStrength, fieldLight, GRASS_GROWS_ABOVE, GRASS_DIES_BELOW, LIGHT_TO_WORK_IN } from './light.js?v=ASSET_VERSION';
 import { footprintInRange } from './range.js?v=ASSET_VERSION';
-import { updatePeople } from './people.js?v=ASSET_VERSION';
+import { updatePeople, doorSpots } from './people.js?v=ASSET_VERSION';
 import { updateLurkers } from './lurkers.js?v=ASSET_VERSION';
 
 export const STEP = 100;               // milliseconds: ten steps a second
@@ -167,6 +167,30 @@ export function buildStartingBase(fireI, fireJ) {
     }
     return false;
   };
+  // Whether the tent's people can still walk from its door to the fire through the light, with `building` (a
+  // footprint about to be placed) in the way too: a door that opens into a pocket closed off by rock, water and
+  // the base itself would leave the fire unfed. Within DOOR_TO_FIRE steps, about as far as the base spreads.
+  const DOOR_TO_FIRE = 14;
+  const covers = (target, i, j) => target && i >= target.i && i < target.i + target.length && j >= target.j && j < target.j + target.depth;
+  const doorReachesFire = (tent, building) => {
+    const open = (i, j) => walkable(i, j) && !covers(tent, i, j) && !covers(building, i, j) && lightAt(i, j) >= LIGHT_TO_WORK_IN;
+    const door = doorSpots(tent.i, tent.j).find(([i, j]) => walkable(i, j) && !covers(building, i, j));
+    if (!door || !open(...door)) return false;
+    const seen = new Set([keyOf(...door)]);
+    let frontier = [door];
+    for (let steps = 0; steps <= DOOR_TO_FIRE && frontier.length; steps++) {
+      const next = [];
+      for (const [i, j] of frontier) {
+        if (Math.max(Math.abs(i - fireI), Math.abs(j - fireJ)) === 1) return true;
+        for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const ni = i + a, nj = j + b;
+          if (!seen.has(keyOf(ni, nj)) && open(ni, nj)) { seen.add(keyOf(ni, nj)); next.push([ni, nj]); }
+        }
+      }
+      frontier = next;
+    }
+    return false;
+  };
   const place = (length, depth, fits) => {
     let best = null, bestScore = -Infinity;
     for (let i = fireI - 7; i <= fireI + 7; i++) for (let j = fireJ - 7; j <= fireJ + 7; j++) {
@@ -178,12 +202,12 @@ export function buildStartingBase(fireI, fireJ) {
     }
     return best;
   };
-  const tent = place(TENT_LENGTH, TENT_DEPTH, lit);
+  const tent = place(TENT_LENGTH, TENT_DEPTH, target => lit(target) && doorReachesFire(target, null));
   if (!tent) return;
   const tentKey = keyOf(tent.i, tent.j);
   world.objects.set(tentKey, newTent(Math.floor(hash(tent.i, tent.j, world.seed) * 4), world.time + 1500));
   rebuildOccupancy();
-  const inRange = target => footprintInRange(tentKey, target.i, target.j, target.length, target.depth);
+  const inRange = target => footprintInRange(tentKey, target.i, target.j, target.length, target.depth) && doorReachesFire(tent, target);
   const pile = place(PILE_SIZE, PILE_SIZE, inRange);
   if (pile) {
     world.objects.set(keyOf(pile.i, pile.j), { ...newPile(), stalks: Math.floor(PILE_HOLDS / 2) });

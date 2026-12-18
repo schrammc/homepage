@@ -87,8 +87,6 @@ needs a third kind of action (clicking to harvest, steering a soldier, selling b
      about 14 %. Building and fuel should be priced consistently.
    - The stock is one shared pool: any woodpile pays for any build, however far away. Probably the cost should
      come from piles near the build, or be carried there by workers.
-   - Related: the starting base ignores the mushroom beds, so a cave can start with one lit bed and die within
-     minutes, or with three and drift slowly (see Starting base).
 
 Assigning roles (click a tent, see its three residents, set their roles) comes once a second role is worth
 choosing: soldiers once there is something to defend against, traders once there is someone to trade with.
@@ -152,8 +150,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   is read within that tile: read as if everything lay flat, a wall's face would take the light of the ground
   behind it, which is where its shadow falls.
 - **Start screen** (`title.js`, its cave in `main.js`): the game is called Dark Cave. The page opens on the
-  title over a cave of its own: seed 410 (`TITLE_SEED`), chosen from a search for a first fire in an alcove of tall
-  rock with mushroom beds and open ground in front, in the middle of the map. Its fire is kept full and nothing
+  title over a cave of its own: seed 1042 (`TITLE_SEED`), chosen from a search for a first fire in front of tall
+  rock with mushroom beds and open ground in front, not far from the middle of the map. Its fire is kept full and nothing
   is built; the simulation runs ahead two minutes before it shows (`TITLE_HEAD_START`, about 0.25 s; with the cave's
   first build the start screen shows after about 0.8 s), so grass
   has grown in the firelight and the lurkers' eyes wait at its edge. Then it plays on like the game: flicker,
@@ -182,10 +180,14 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - **Costs:** a fire costs 2 stalks, a tent 4, a field 2, a marker 3, a woodpile and a larder nothing (`COSTS`). They are taken at once from the
   woodpiles, nearest to the build first; all piles together are the stock, shown in the HUD. Removing gives
   nothing back. A new fire still starts full.
-- **Starting base:** one fire in open ground near the middle, a tent in its light, a woodpile with 7 stalks
+- **Starting base:** one fire in open ground towards the middle and beside mushroom beds (up to three beds
+  within 4 tiles weigh as much as the most open ground; without that, the cave of 168 × 168 put 6 of 10 first fires
+  in the middle of a hall with no bed in reach), a tent in its light, a woodpile with 7 stalks
   (half full) and a full larder (15 potatoes, a quarter of an hour of food; no field) within the tent's range, each placed where the most tiles around it stay open and about three tiles
-  from the fire, never right next to a mushroom bed (a bed at a wall may have only one open side). The start
-  ignores how many beds it lights, so how hard a cave starts varies a lot: see the balance check below.
+  from the fire, never right next to a mushroom bed (a bed at a wall may have only one open side), and never so
+  that the tent's door opens into a pocket closed off from the fire: from the door there must be a lit way to the
+  fire within 14 steps (one cave shut its people in with tent, larder, a pond and rock). On ten test caves every
+  base now lights 2–5 beds and keeps its fire until the food runs out; with one field, 9 of 10 hold 30 minutes.
 - **Placing:** the hovered footprint is outlined and shaded in turquoise (valid) or red: the shade is every other
   pixel in a checkerboard fixed to the cave, so it doesn't shimmer as it moves. Remove only outlines.
 - **Inspect:** hovering a fire shows a fuel bar above it, turquoise while the fire has full reach, amber while its

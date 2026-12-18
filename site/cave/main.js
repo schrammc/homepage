@@ -168,7 +168,7 @@ function newCave(caveSeed) {
 
 // Behind the title: a cave of its own with its first fire, kept burning, and nothing built. A cave chosen for a
 // fire in an alcove of tall rock, with mushroom beds in its light and open ground in front.
-const TITLE_SEED = 410;
+const TITLE_SEED = 1042;
 // Simulated before the screen shows, so grass has grown in the firelight and the lurkers have found its edge
 const TITLE_HEAD_START = 1200;
 let screen = 'title', titleHover = null;

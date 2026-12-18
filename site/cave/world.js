@@ -245,18 +245,27 @@ export function generate(seed) {
   }
   world.mushroomTiles = new Set(fungus.map(patch => keyOf(patch.i, patch.j)));
 
-  // Start with one fire in open ground near the middle
+  // Start with one fire in open ground towards the middle, beside mushroom beds, so the first fire can be fed:
+  // up to three beds within BEDS_NEAR_START tiles weigh as much as the most open ground. Without them a big cave
+  // put its first fire in the middle of a hall, far from the walls where the beds grow, and the base died.
   world.objects = new Map();
   world.people = [];
   world.lurkers = null;
   world.redraw = [];
-  let start = null, bestDistance = Infinity;
+  const BEDS_NEAR_START = 4, bedsNear = new Uint8Array(MAP * MAP);
+  for (const patch of fungus) {
+    for (let a = -BEDS_NEAR_START; a <= BEDS_NEAR_START; a++) for (let b = -BEDS_NEAR_START; b <= BEDS_NEAR_START; b++) {
+      const i = patch.i + a, j = patch.j + b;
+      if (i >= 0 && j >= 0 && i < MAP && j < MAP && Math.hypot(a, b) <= BEDS_NEAR_START) bedsNear[keyOf(i, j)]++;
+    }
+  }
+  let start = null, bestScore = Infinity;
   for (let i = 3; i < MAP - 3; i++) for (let j = 3; j < MAP - 3; j++) {
     if (tiles[i][j] !== FLOOR || spires.has(keyOf(i, j))) continue;
     let open = 0;
     for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) open += tiles[i + a][j + b] === FLOOR ? 1 : 0;
-    const distance = Math.hypot(i - MAP / 2, j - MAP / 2) - open * 0.4;
-    if (distance < bestDistance) { bestDistance = distance; start = [i, j]; }
+    const score = Math.hypot(i - MAP / 2, j - MAP / 2) * 0.25 - open * 0.4 - Math.min(bedsNear[keyOf(i, j)], 3) * 3;
+    if (score < bestScore) { bestScore = score; start = [i, j]; }
   }
   world.objects.set(keyOf(start[0], start[1]), newFire());
   rebuildOccupancy();
