@@ -8,7 +8,7 @@
 import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, CROPS, hash, keyOf, tileOf, footprint, walkable, roomFor, rebuildOccupancy, redrawObject, newFire, newPile, newTent, newSettlementId } from './world.js?v=ASSET_VERSION';
 import { lightAt, lit, litToBuild, fireStrength, fieldLight, GRASS_GROWS_ABOVE, GRASS_DIES_BELOW, LIGHT_TO_WORK_IN } from './light.js?v=ASSET_VERSION';
 import { footprintInRange, coveredByAnother } from './range.js?v=ASSET_VERSION';
-import { updatePeople, doorSpots } from './people.js?v=ASSET_VERSION';
+import { updatePeople, updateWorks, doorSpots } from './people.js?v=ASSET_VERSION';
 import { updateLurkers } from './lurkers.js?v=ASSET_VERSION';
 import { updateParties, PARTY_SUPPLIES } from './parties.js?v=ASSET_VERSION';
 import { updateCaravans } from './caravans.js?v=ASSET_VERSION';
@@ -25,6 +25,7 @@ export function step() {
   updateParties(STEP);
   updateCaravans(STEP);
   updatePeople(STEP);
+  updateWorks(STEP);
   updateLurkers(STEP);
   updateMushrooms(STEP / 1000);
   updateFields(STEP / 1000);

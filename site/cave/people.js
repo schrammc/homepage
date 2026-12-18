@@ -1,9 +1,10 @@
 // The people: up to three per tent, who come out while it is lit, work for the tent and go home in the dark.
 // Everyone is a worker for now, with one short priority list (chooseTask): deliver what you carry, harvest
-// stalks for the fires, fetch from a stockpile, dig up and plant the fields, harvest for a stockpile, wander.
+// stalks for the fires, fetch from a stockpile, dig up and plant the fields, carry iron and its wares, work in a
+// mine or forge crew, harvest for a stockpile, wander.
 // Where they may go is the tent's range (range.js).
 
-import { world, TENT_LENGTH, TENT_DEPTH, CROPS, keyOf, tileOf, footprint, walkable, redrawObject, fires, roomIn, toClear } from './world.js?v=ASSET_VERSION';
+import { world, TENT_LENGTH, TENT_DEPTH, CROPS, keyOf, tileOf, footprint, walkable, redrawObject, fires, roomIn, toClear, MINE_HOLDS, FORGE_HOLDS, FORGE_HOLDS_IRON, FORGE_MAKES, IRON_PER_PIECE } from './world.js?v=ASSET_VERSION';
 import { lightAt, lit, fieldLight, LIGHT_TO_WORK_IN, GRASS_GROWS_ABOVE } from './light.js?v=ASSET_VERSION';
 import { findPath, waypoints } from './paths.js?v=ASSET_VERSION';
 import { inWorkRange, footprintInRange } from './range.js?v=ASSET_VERSION';
@@ -143,8 +144,8 @@ function onTheWay(person, key) {
   let bringing = 0, taking = 0;
   for (const other of world.people) {
     if (other === person || other.store !== key) continue;
-    if (other.task === 'store' || other.task === 'storing') bringing += other.carrying;
-    if (other.task === 'fetch' || other.task === 'fetching' || other.task === 'clear' || other.task === 'clearing') taking += FETCH_AT_ONCE;
+    if (['store', 'storing', 'bring', 'bringing'].includes(other.task)) bringing += other.carrying;
+    if (['fetch', 'fetching', 'clear', 'clearing', 'haul', 'hauling', 'supply', 'supplying'].includes(other.task)) taking += FETCH_AT_ONCE;
   }
   return { bringing, taking };
 }
@@ -166,8 +167,9 @@ function aboutTo(person, tasks, amountOf) {
 function storeRoomAfterOthers(person, kind) {
   const room = placesNear(person, 'pile').reduce((sum, place) => sum + Math.max(0, roomLeft(person, place.object, place.i, place.j, kind)), 0);
   const coming = (kind === 'stalks' ? aboutTo(person, ['harvest', 'harvesting'], other => other.patch?.dots.length ?? 0)
-    : aboutTo(person, ['dig', 'digging'], () => CROPS.potato.harvest))
-    + aboutTo(person, ['clear', 'clearing'], other => (toClear(world.objects.get(other.store) ?? {}) === kind ? FETCH_AT_ONCE : 0));
+    : kind === 'potatoes' ? aboutTo(person, ['dig', 'digging'], () => CROPS.potato.harvest) : 0)
+    + aboutTo(person, ['clear', 'clearing'], other => (toClear(world.objects.get(other.store) ?? {}) === kind ? FETCH_AT_ONCE : 0))
+    + aboutTo(person, ['haul', 'hauling'], other => (outputOf(world.objects.get(other.store) ?? {}) === kind ? FETCH_AT_ONCE : 0));
   return room - coming;
 }
 
@@ -190,10 +192,15 @@ function walkBeside(person, places) {
 // fed, otherwise to the hungriest fire that can be reached in the light. A fire that is out can be fed too,
 // from the light of another one: a network of fires holds itself up.
 function deliver(person) {
-  const store = person.load === 'potatoes' ? walkBeside(person, placesNear(person, 'pile', hasRoom(person, 'potatoes')))
+  // Iron goes to a forge in reach that wants it, before a stockpile
+  if (person.load === 'iron') {
+    const forge = walkBeside(person, placesNear(person, 'forge', (forge, i, j) => ironWanted(person, forge, i, j) > 0));
+    if (forge !== null) { person.task = 'bring'; person.store = forge; return true; }
+  }
+  const store = person.load !== 'stalks' ? walkBeside(person, placesNear(person, 'pile', hasRoom(person, person.load)))
     : allFiresWellFed(person) ? walkBeside(person, placesNear(person, 'pile', hasRoom(person, 'stalks'))) : null;
   if (store !== null) { person.task = 'store'; person.store = store; return true; }
-  if (person.load === 'potatoes') return false;
+  if (person.load !== 'stalks') return false;
   for (const fire of firesToFeed(person)) {
     if (walkTo(person, besideAny([{ i: fire.i, j: fire.j, length: 1, depth: 1 }]), fire.i, fire.j)) { person.task = 'feed'; person.fire = fire.key; return true; }
   }
@@ -261,8 +268,92 @@ function goToField(person, wanted, task) {
   return true;
 }
 
+// ---------- Iron: mines, forges and their crews ----------
+//
+// A mine digs iron only while its whole crew of three works there, a forge smiths only with its crew of two: a mine
+// gives one iron every MINE_MILLISECONDS, a forge turns IRON_PER_PIECE iron into a sword or a set of tools (what it
+// makes) every SMITH_MILLISECONDS. A crew member stays for a shift and then chooses again, so the fires still come
+// first. Others carry the iron from the mine to a stockpile (or straight to a forge in reach), iron from a stockpile
+// to a forge, and what the forge made to a stockpile. Mines and forges stand far apart (the ore lies 40 tiles and
+// more from the vents), so iron usually travels between camps by caravan.
+export const MINE_CREW = 3, FORGE_CREW = 2;
+export const MINE_MILLISECONDS = 20000, SMITH_MILLISECONDS = 30000;
+const SHIFT_MILLISECONDS = 30000;
+const crewNeeded = object => (object.type === 'mine' ? MINE_CREW : FORGE_CREW);
+
+// What waits at a mine or forge to be carried away: the kind, or null
+export const outputOf = object => (object.type === 'mine' ? (object.iron > 0 ? 'iron' : null)
+  : object.type === 'forge' ? FORGE_MAKES.find(kind => object[kind] > 0) ?? null : null);
+const made = forge => FORGE_MAKES.reduce((sum, kind) => sum + forge[kind], 0);
+
+// Whether a mine or forge can go on working: room for what it makes, and for a forge the iron for it
+export const canWork = object => (object.type === 'mine' ? object.iron < MINE_HOLDS
+  : made(object) < FORGE_HOLDS && object.iron >= IRON_PER_PIECE);
+
+// Who works at a mine or forge, or is on the way to: its crew
+export const crewOf = key => world.people.filter(person => person.station === key && (person.task === 'crew' || person.task === 'manning'));
+
+// The iron a forge can still take once what is carried to it has arrived
+const ironWanted = (person, forge, i, j) => FORGE_HOLDS_IRON - forge.iron - onTheWay(person, keyOf(i, j)).bringing;
+
+// Somewhere to put goods of a kind: a stockpile with room, or for iron a forge that wants it
+const placeFor = (person, kind) => storeRoomAfterOthers(person, kind) > 0
+  || (kind === 'iron' && placesNear(person, 'forge', (forge, i, j) => ironWanted(person, forge, i, j) > 0).length > 0);
+
+// Goods of a kind this person couldn't deliver a short while ago (a stockpile in range, but no lit way to it):
+// left alone for a minute, or they would be hauled out and carried back again and again
+const STUCK_MILLISECONDS = 60000;
+const stuckWith = (person, kind) => person.stuck?.kind === kind && world.time < person.stuck.until;
+
+// Carry away what a mine or forge has made, when there is somewhere to put it
+function haul(person) {
+  const station = walkBeside(person, [...placesNear(person, 'mine'), ...placesNear(person, 'forge')].filter(({ object, i, j }) => {
+    const kind = outputOf(object);
+    return kind !== null && object[kind] - onTheWay(person, keyOf(i, j)).taking > 0 && placeFor(person, kind) && !stuckWith(person, kind);
+  }));
+  if (station === null) return false;
+  person.task = 'haul'; person.store = station;
+  return true;
+}
+
+// Fetch iron from a stockpile for a forge in reach that wants it
+function supply(person) {
+  if (!placesNear(person, 'forge', (forge, i, j) => ironWanted(person, forge, i, j) > 0).length) return false;
+  const store = walkBeside(person, placesNear(person, 'pile', (pile, i, j) => left(person, pile, i, j, 'iron') > 0));
+  if (store === null) return false;
+  person.task = 'supply'; person.store = store;
+  return true;
+}
+
+// Join the crew of a mine or forge in reach that can work and isn't fully manned, as long as the settlement has
+// enough people out to complete it (two would otherwise stand at a mine for ever, waiting for a third)
+function crew(person) {
+  const settlement = settlementOfPerson(person);
+  const out = world.people.filter(other => other.task !== 'home' && settlementOfPerson(other) === settlement).length;
+  const station = walkBeside(person, [...placesNear(person, 'mine'), ...placesNear(person, 'forge')]
+    .filter(({ key, object }) => canWork(object) && crewOf(key).length < crewNeeded(object) && out >= crewNeeded(object)));
+  if (station === null) return false;
+  person.task = 'crew'; person.station = station;
+  return true;
+}
+
+// The crews at work: a mine or forge whose crew is complete, all of them there, and that can work, gets on
+export function updateWorks(delta) {
+  for (const [key, object] of world.objects) {
+    if (object.type !== 'mine' && object.type !== 'forge') continue;
+    const working = world.people.filter(person => person.station === key && person.task === 'manning').length;
+    if (working < crewNeeded(object) || !canWork(object)) continue;
+    object.progress += delta / (object.type === 'mine' ? MINE_MILLISECONDS : SMITH_MILLISECONDS);
+    if (object.progress < 1) continue;
+    object.progress = 0;
+    if (object.type === 'mine') { object.iron++; world.tally.mined++; }
+    else { object.iron -= IRON_PER_PIECE; object[object.makes]++; world.tally.smithed++; }
+    redrawObject(key);
+  }
+}
+
 // The tasks in which someone stands and works for a moment, then finishWork does the work
-export const WORKING = new Set(['harvesting', 'feeding', 'storing', 'fetching', 'clearing', 'digging', 'planting']);
+export const WORKING = new Set(['harvesting', 'feeding', 'storing', 'fetching', 'clearing', 'digging', 'planting', 'hauling', 'supplying', 'bringing', 'manning', 'returning']);
 
 // Arrived and done waiting: the work itself
 function finishWork(person) {
@@ -322,17 +413,48 @@ function finishWork(person) {
       redrawObject(person.store);
     }
   }
-  if (!person.carrying) person.load = null;
-  person.task = null; person.patch = null; person.fire = null; person.store = null; person.field = null;
+  if (person.task === 'hauling' && store && (store.type === 'mine' || store.type === 'forge')) {
+    const kind = outputOf(store);
+    if (kind) {
+      const moved = Math.min(store[kind], FETCH_AT_ONCE);
+      store[kind] -= moved;
+      person.carrying = moved; person.load = kind; person.from = person.store;
+      redrawObject(person.store);
+    }
+  }
+  if (person.task === 'supplying' && store?.type === 'pile') {
+    const forge = placesNear(person, 'forge')[0]?.object, wanted = forge ? FORGE_HOLDS_IRON - forge.iron : FETCH_AT_ONCE;
+    const moved = Math.min(store.iron, FETCH_AT_ONCE, Math.max(1, wanted));
+    store.iron -= moved;
+    person.carrying = moved; person.load = 'iron'; person.from = person.store;
+    redrawObject(person.store);
+  }
+  if (person.task === 'bringing' && store?.type === 'forge' && person.load === 'iron') {
+    const moved = Math.min(person.carrying, FORGE_HOLDS_IRON - store.iron);
+    store.iron += moved;
+    person.carrying -= moved;
+    redrawObject(person.store);
+  }
+  // Carried back to where it came from, whatever that holds now
+  if (person.task === 'returning' && store && person.carrying) {
+    store[person.load] = (store[person.load] ?? 0) + person.carrying;
+    person.carrying = 0;
+    redrawObject(person.store);
+  }
+  if (!person.carrying) { person.load = null; person.from = null; }
+  person.task = null; person.patch = null; person.fire = null; person.store = null; person.field = null; person.station = null;
 }
 
 // Something to do, in this order: deliver what you carry; harvest stalks if a fire needs them; fetch from a
-// stockpile if a fire needs stalks and nothing is ripe; dig up a ripe field; plant a bare one; harvest stalks
-// for a stockpile with room; or else wander to a lit, open spot near the tent, at most a short walk away.
+// stockpile if a fire needs stalks and nothing is ripe; dig up a ripe field; plant a bare one; clear a stockpile
+// switched to another kind; carry away what a mine or forge made; bring iron to a forge; join a mine's or forge's
+// crew; harvest stalks for a stockpile with room; or else wander to a lit, open spot near the tent, at most a short walk away.
 // The fires come first, as without light nothing else works; then food; the stock of stalks last.
 function chooseTask(person) {
   if (person.carrying && deliver(person)) return;
-  if (!person.carrying && (harvest(person, true) || fetchFromPile(person) || dig(person) || plant(person) || clear(person) || harvest(person, false))) return;
+  if (person.carrying && person.load !== 'stalks' && person.load !== 'potatoes' && giveBack(person)) return;
+  if (!person.carrying && (harvest(person, true) || fetchFromPile(person) || dig(person) || plant(person) || clear(person)
+    || haul(person) || supply(person) || crew(person) || harvest(person, false))) return;
   const [ti, tj] = tileOf(person.tent);
   for (let tries = 0; tries < 8; tries++) {
     const i = Math.floor(ti + 1 - 4 + world.random() * 9), j = Math.floor(tj + 0.5 - 4 + world.random() * 9);
@@ -345,6 +467,20 @@ function chooseTask(person) {
   person.wait = 1500;
 }
 
+// Goods from a mine, forge or stockpile that can't be delivered anywhere go back where they came from, and that kind
+// is left alone for a while; with no way back either, they are put down and lost. Without this, someone holding
+// one iron bar took no other work for the rest of the day, not even feeding a dying fire.
+function giveBack(person) {
+  person.stuck = { kind: person.load, until: world.time + STUCK_MILLISECONDS };
+  const source = person.from !== null && person.from !== undefined ? world.objects.get(person.from) : null;
+  if (source) {
+    const [i, j] = tileOf(person.from), [length, depth] = footprint(source);
+    if (walkBeside(person, [{ key: person.from, i, j, length, depth, object: source }]) !== null) { person.task = 'return'; person.store = person.from; return true; }
+  }
+  person.carrying = 0; person.load = null; person.from = null;
+  return false;
+}
+
 // Arrived where the task led. Returns whether the person stays outside.
 function arrive(person) {
   if (person.task === 'home') return false;  // inside the tent again
@@ -355,6 +491,11 @@ function arrive(person) {
   if (person.task === 'clear') { person.task = 'clearing'; person.wait = STORE_MILLISECONDS; return true; }
   if (person.task === 'dig') { person.task = 'digging'; person.wait = FIELD_MILLISECONDS; return true; }
   if (person.task === 'plant') { person.task = 'planting'; person.wait = FIELD_MILLISECONDS; return true; }
+  if (person.task === 'haul') { person.task = 'hauling'; person.wait = STORE_MILLISECONDS; return true; }
+  if (person.task === 'supply') { person.task = 'supplying'; person.wait = STORE_MILLISECONDS; return true; }
+  if (person.task === 'bring') { person.task = 'bringing'; person.wait = STORE_MILLISECONDS; return true; }
+  if (person.task === 'crew') { person.task = 'manning'; person.wait = SHIFT_MILLISECONDS; return true; }
+  if (person.task === 'return') { person.task = 'returning'; person.wait = STORE_MILLISECONDS; return true; }
   person.task = null;
   person.wait = 1500 + world.random() * 4500;
   return true;
@@ -374,7 +515,7 @@ export function updatePeople(delta) {
     if (!door) continue;
     world.people.push({
       tent: key, i: door[0] + 0.5, j: door[1] + 0.5, fromI: door[0] + 0.5, fromJ: door[1] + 0.5,
-      path: [], task: null, wait: 800 + world.random() * 1500, carrying: 0, load: null, store: null, field: null,
+      path: [], task: null, wait: 800 + world.random() * 1500, carrying: 0, load: null, store: null, field: null, station: null, from: null, stuck: null,
       hair: pick(hairColors), skin: pick(skinColors), shirt: pick(shirtColors),
     });
   }
@@ -400,4 +541,3 @@ export function updatePeople(delta) {
     for (const person of before) if (!world.people.includes(person) && person.load === 'stalks') world.tally.carriedInside += person.carrying;
   }
 }
-

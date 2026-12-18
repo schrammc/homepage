@@ -10,11 +10,19 @@ export const FIRE_BURNS_SECONDS = 240;         // from full to out, unless someo
 export const PILE_SIZE = 2, PILE_HOLDS = 15;
 // What a stockpile can hold. Until December 2026 there were woodpiles for stalks and larders for potatoes; one
 // building with a choice keeps the build tools from growing by one for every new kind of goods.
-export const GOODS = ['stalks', 'potatoes'];
+// Iron comes from mines, swords and tools from forges (December 2026); swords and tools have no use yet.
+export const GOODS = ['stalks', 'potatoes', 'iron', 'swords', 'tools'];
 // Fields cover 2 x 2 tiles as well
 export const FIELD_SIZE = 2;
 // A trading post covers 2 x 2 tiles, one to a settlement, with its caravan (caravans.js)
 export const POST_SIZE = 2;
+// A mine stands beside a vein of iron ore and a forge over a magma vent, each 2 x 2 (people.js has their work)
+export const MINE_SIZE = 2, FORGE_SIZE = 2;
+export const MINE_HOLDS = 10;          // iron waiting at a mine to be carried to a stockpile, at most
+export const FORGE_HOLDS_IRON = 6;     // iron a forge keeps at hand
+export const FORGE_HOLDS = 6;          // swords and tools waiting at a forge, together, at most
+export const FORGE_MAKES = ['tools', 'swords'];
+export const IRON_PER_PIECE = 2;       // iron for one sword or one set of tools
 
 // What can grow on a field: seconds from planting to ripe in the light, and what one harvest gives.
 // Only potatoes for now; a field is planted with its `crop`, so other crops can follow.
@@ -105,7 +113,7 @@ export const keyOf = (i, j) => i * MAP + j;
 export const newFire = () => ({ type: 'fire', phase: Math.random() * 100, fuel: 1 });
 // An empty stockpile for `holds` (stalks or potatoes). It keeps a count of each kind: normally only the one it
 // holds, but after the player switches it to another kind, what it held before stays until workers have cleared it.
-export const newPile = (holds = 'stalks') => ({ type: 'pile', holds, stalks: 0, potatoes: 0 });
+export const newPile = (holds = 'stalks') => ({ type: 'pile', holds, ...Object.fromEntries(GOODS.map(kind => [kind, 0])) });
 // Whether a stockpile takes goods of a kind: it holds that kind, and nothing of another kind is left in it
 export const accepts = (object, kind) => object.type === 'pile' && object.holds === kind && GOODS.every(other => other === kind || !object[other]);
 // The room in a stockpile for goods of a kind: none unless it takes them
@@ -118,12 +126,15 @@ export const newField = () => ({ type: 'field', crop: 'potato', planted: false, 
 export const newMarker = () => ({ type: 'marker', phase: Math.random() * 100 });
 // A trading post: a stall under an awning, home to one caravan (caravans.js)
 export const newPost = () => ({ type: 'post' });
+// A mine and a forge, empty. `progress` runs from 0 to 1 toward the next piece while the crew is complete.
+export const newMine = () => ({ type: 'mine', iron: 0, progress: 0 });
+export const newForge = (makes = 'tools') => ({ type: 'forge', makes, iron: 0, swords: 0, tools: 0, progress: 0 });
 // A tent eats once a minute from a stockpile of potatoes near it; `hungrySince` is when it last found none (null while fed)
 export const newTent = (variant, nextSpawn) => ({ type: 'tent', variant, nextSpawn, nextMeal: world.time + 60000, hungrySince: null, abandoned: false });
 export const tileOf = key => [Math.floor(key / MAP), key % MAP];
 
 // What building costs, in stalks taken from the stockpiles. Removing gives nothing back.
-export const COSTS = { fire: 2, tent: 4, pile: 0, field: 2, marker: 3, party: 20, post: 6 };
+export const COSTS = { fire: 2, tent: 4, pile: 0, field: 2, marker: 3, party: 20, post: 6, mine: 8, forge: 12 };
 // What costs potatoes as well, taken from the stockpiles: an exploration party's provisions
 export const FOOD_COSTS = { party: 10 };
 
@@ -168,7 +179,7 @@ export function pay(amount, i, j, settlement, kind = 'stalks') {
   }
 }
 
-const SIZES = { tent: [TENT_LENGTH, TENT_DEPTH], pile: [PILE_SIZE, PILE_SIZE], field: [FIELD_SIZE, FIELD_SIZE], post: [POST_SIZE, POST_SIZE] };
+const SIZES = { tent: [TENT_LENGTH, TENT_DEPTH], pile: [PILE_SIZE, PILE_SIZE], field: [FIELD_SIZE, FIELD_SIZE], post: [POST_SIZE, POST_SIZE], mine: [MINE_SIZE, MINE_SIZE], forge: [FORGE_SIZE, FORGE_SIZE] };
 export const footprint = object => SIZES[object.type] ?? [1, 1];
 
 // Ask the renderer to redraw the tiles under an object, after something about its look changed
@@ -209,22 +220,40 @@ export function fires() {
 
 export const walkable = (i, j) => i >= 0 && j >= 0 && i < MAP && j < MAP && world.blocked[i * MAP + j] === 0;
 
-// Open floor under every tile of a footprint
-export function roomFor(target) {
+// Open floor under every tile of a footprint. A forge may stand over a vent; nothing else may.
+export function roomFor(target, overVent = false) {
   for (let a = 0; a < target.length; a++) for (let b = 0; b < target.depth; b++) {
     const i = target.i + a, j = target.j + b;
     if (i < 0 || j < 0 || i >= MAP || j >= MAP) return false;
     const key = keyOf(i, j);
-    if (world.tiles[i][j] !== FLOOR || world.spires.has(key) || world.vents?.has(key) || world.occupied.has(key)) return false;
+    if (world.tiles[i][j] !== FLOOR || world.spires.has(key) || (world.vents?.has(key) && !overVent) || world.occupied.has(key)) return false;
   }
   return true;
+}
+
+// The vent under a footprint, or null
+export function ventUnder(target) {
+  for (let a = 0; a < target.length; a++) for (let b = 0; b < target.depth; b++) {
+    const key = keyOf(target.i + a, target.j + b);
+    if (world.vents?.has(key)) return key;
+  }
+  return null;
+}
+
+// Whether a footprint stands right beside a vein of ore: a wall tile with ore next to one of its sides
+export function besideOre(target) {
+  for (let a = -1; a <= target.length; a++) for (let b = -1; b <= target.depth; b++) {
+    const outside = a < 0 || b < 0 || a >= target.length || b >= target.depth, corner = (a < 0 || a >= target.length) && (b < 0 || b >= target.depth);
+    if (outside && !corner && world.ore?.has(keyOf(target.i + a, target.j + b))) return true;
+  }
+  return false;
 }
 
 // A new cave from a seed. Returns the tile of the first fire, for the camera to start on.
 export function generate(seed) {
   world.seed = seed;
   world.time = 0;
-  world.tally = { harvested: 0, burned: 0, wasted: 0, stored: 0, fetched: 0, carriedInside: 0, dug: 0, eaten: 0, abandoned: 0, lurkersAte: 0, destroyed: 0, partiesLost: 0, traded: 0 };
+  world.tally = { harvested: 0, burned: 0, wasted: 0, stored: 0, fetched: 0, carriedInside: 0, dug: 0, eaten: 0, abandoned: 0, lurkersAte: 0, destroyed: 0, partiesLost: 0, traded: 0, mined: 0, smithed: 0 };
   world.random = seededRandom(seed ^ 0x5EED);
   const random = seededRandom(seed);
   for (let attempt = 0; attempt < 20; attempt++) {

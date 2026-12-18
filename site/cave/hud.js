@@ -166,6 +166,24 @@ const icons = {
     ],
     colors: { r: '#9a3a2c', c: '#d8c8a0', p: '#6b4428', k: '#8a6a42', K: '#5c4428', s: '#b08a5a', S: '#7a5a38', t: '#7a5a3a', d: '#4a2e1c' },
   },
+  // A pick over an anvil with a glowing bar on it: the Iron tool builds both the mine and the forge
+  iron: {
+    rows: [
+      '...HHHHHH...',
+      '..H..s...H..',
+      '.H...s....H.',
+      '.....s......',
+      '.....s......',
+      '.....s......',
+      '...OOO......',
+      'AAAAAAAAAA..',
+      '.AAAAAAAA.A.',
+      '...aAAa.....',
+      '..aAAAAa....',
+      '.aaaaaaaa...',
+    ],
+    colors: { H: '#a8a4ae', s: '#8a6a42', O: '#f28a2e', A: '#6e6a76', a: '#3d3943' },
+  },
   remove: {
     rows: [
       '............',
@@ -283,8 +301,9 @@ export const TOOLS = [
   { tool: 'pile', label: 'Pile', key: '3' }, { tool: 'field', label: 'Field', key: '4' },
   { tool: 'marker', label: 'Marker', key: '5' }, { tool: 'remove', label: 'Remove', key: '6' },
   { tool: 'party', label: 'Party', key: '7' }, { tool: 'post', label: 'Trade', key: '8' },
+  { tool: 'iron', label: 'Iron', key: '9' },
 ];
-// Narrow enough for eight buttons (nine until one stockpile replaced woodpile and larder), the stock and the last column (Inspect over the speed) in a window 1400 pixels
+// Narrow enough for nine buttons (Iron builds both mine and forge, as there was room for one more), the stock and the last column (Inspect over the speed) in a window 1400 pixels
 // wide (700 game pixels): the stock stands in two rows, each a small icon and its number
 const BUTTON = { w: 27 * UI, h: 28 * UI }, GAP = 2 * UI, PAD = 3 * UI, STOCK_W = 34 * UI;
 const LAST_W = (textWidth('F') + Math.max(textWidth('Inspect'), textWidth('Speed 2x')) + 11) * UI, HALF_H = (BUTTON.h - GAP) / 2;

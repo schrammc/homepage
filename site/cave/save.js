@@ -18,7 +18,7 @@ import { world, MAP, seededRandom, generate, rebuildOccupancy } from './world.js
 import { refreshFields } from './lurkers.js?v=ASSET_VERSION';
 
 export const SAVE_FORMAT = 'dark-cave';
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 
 // upgrades[n] turns a save of version n into one of version n + 1
 const upgrades = {
@@ -50,6 +50,13 @@ const upgrades = {
       if (object.type === 'larder') return [key, { ...object, type: 'pile', holds: 'potatoes', stalks: 0 }];
       return [key, object];
     }),
+  }),
+  // Version 8 has iron, swords and tools, which a stockpile and a caravan's donkey count as well (and mines and
+  // forges, new objects)
+  7: data => ({
+    ...data, version: 8,
+    objects: data.objects.map(([key, object]) => [key, object.type === 'pile' ? { iron: 0, swords: 0, tools: 0, ...object } : object]),
+    caravans: data.caravans.map(caravan => ({ ...caravan, cargo: { iron: 0, swords: 0, tools: 0, ...caravan.cargo } })),
   }),
 };
 

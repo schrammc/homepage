@@ -2,7 +2,7 @@
 // for raised things, and redrawn only where something changes (redrawAreas) or grass grows (repaintTiles).
 // The frame (render.js) copies the visible part of it each frame and lights it.
 
-import { world, MAP, WALL, WATER, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, POST_SIZE, hash, keyOf, tileOf, footprint } from './world.js?v=ASSET_VERSION';
+import { world, MAP, WALL, WATER, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, POST_SIZE, MINE_SIZE, GOODS, MINE_HOLDS, hash, keyOf, tileOf, footprint } from './world.js?v=ASSET_VERSION';
 
 export const HALF_W = 12, HALF_H = 6;          // tiles are 24 x 12 pixels
 export const OX = MAP * HALF_W + 24, OY = 110;  // where tile (0, 0) sits in the static buffer
@@ -364,7 +364,10 @@ const PILE_EDGE = 0.15, PILE_INNER = PILE_SIZE - 2 * PILE_EDGE, BUNDLE_LENGTH = 
 const pileSlots = [5, 4, 3, 2, 1].flatMap((count, layer) =>
   Array.from({ length: count }, (_, k) => [PILE_INNER / 2 + (k - (count - 1) / 2) * BUNDLE_SPACING, layer])).slice(0, PILE_HOLDS);
 
-const pennantColors = { stalks: [rgb('#5aaa5e'), rgb('#3f8a4c')], potatoes: [rgb('#d8c4a0'), rgb('#a89c88')] };
+const pennantColors = {
+  stalks: [rgb('#5aaa5e'), rgb('#3f8a4c')], potatoes: [rgb('#d8c4a0'), rgb('#a89c88')], iron: [rgb('#9a96a2'), rgb('#625e6a')],
+  swords: [rgb('#c8d4e4'), rgb('#7a8aa0')], tools: [rgb('#d0904a'), rgb('#8a5a2a')],
+};
 function drawStockpile(i, j, pile) {
   const bi = i + PILE_EDGE, bj = j + PILE_EDGE;
   polygon([iso(bi, bj), iso(bi + PILE_INNER, bj), iso(bi + PILE_INNER, bj + PILE_INNER), iso(bi, bj + PILE_INNER)], pileGround);
@@ -373,8 +376,11 @@ function drawStockpile(i, j, pile) {
   // The pennant, flying from the top of the back post
   const [px, py] = iso(bi, bj), [light, dark] = pennantColors[pile.holds];
   for (let k = 0; k < 4; k++) for (let h = 0; h <= (3 - k) >> 1; h++) dot(px + 1 + k, py - 10 + h + (k >> 1), k === 3 || h ? dark : light);
-  if (pile.potatoes) drawPotatoes(bi, bj, pile.potatoes);
-  else drawBundles(bi, bj, pile.stalks);
+  // What lies on it: the kind it holds, or while it is cleared, what is left of the old one
+  const kind = GOODS.find(other => pile[other] > 0) ?? pile.holds;
+  if (kind === 'stalks') drawBundles(bi, bj, pile.stalks);
+  else if (kind === 'swords') drawSwords(bi, bj, pile.swords);
+  else heap(bi, bj, pile[kind], kind === 'potatoes' ? drawPotato : kind === 'iron' ? drawIngot : drawTool);
   post(PILE_INNER, PILE_INNER);
 }
 
@@ -422,15 +428,101 @@ const potatoSlots = [
   ...[-0.5, 0.5].flatMap(a => [-0.5, 0.5].map(b => [a, b, 1])),
   [-0.25, 0, 2], [0.25, 0, 2],
 ];
-function drawPotatoes(bi, bj, potatoes) {
+// Potatoes, iron bars or tools, heaped 3 x 3, 2 x 2 and 2 like potatoes; draw(x, y) draws one at its foot
+function heap(bi, bj, count, draw) {
   const middle = PILE_INNER / 2;
   // Back to front within each layer, bottom layer first
-  const shown = potatoSlots.slice(0, potatoes).sort((p, q) => p[2] - q[2] || (p[0] + p[1]) - (q[0] + q[1]));
-  for (const [a, b, layer] of shown) {
-    const [x, y] = iso(bi + middle + a * POTATO_SPACING, bj + middle + b * POTATO_SPACING, layer * POTATO_HEIGHT + 1);
-    dot(x - 1, y, potatoDark); dot(x, y, potatoDark); dot(x + 1, y, potatoDark);
-    dot(x - 1, y - 1, potatoLight); dot(x, y - 1, potatoLight); dot(x + 1, y - 1, potatoDark);
+  const shown = potatoSlots.slice(0, count).sort((p, q) => p[2] - q[2] || (p[0] + p[1]) - (q[0] + q[1]));
+  for (const [a, b, layer] of shown) draw(...iso(bi + middle + a * POTATO_SPACING, bj + middle + b * POTATO_SPACING, layer * POTATO_HEIGHT + 1));
+}
+function drawPotato(x, y) {
+  dot(x - 1, y, potatoDark); dot(x, y, potatoDark); dot(x + 1, y, potatoDark);
+  dot(x - 1, y - 1, potatoLight); dot(x, y - 1, potatoLight); dot(x + 1, y - 1, potatoDark);
+}
+// An iron bar: dark sides, a lighter top
+const ironDark = rgb('#3d3a44'), ironMid = rgb('#625e6a'), ironLight = rgb('#9a96a2');
+function drawIngot(x, y) {
+  for (let dx = -1; dx <= 2; dx++) dot(x + dx, y, dx === 2 ? ironDark : ironMid);
+  for (let dx = -1; dx <= 1; dx++) dot(x + dx, y - 1, ironLight);
+}
+// A hammer lying on its side: a wooden handle, an iron head
+const handle = rgb('#8a6a42');
+function drawTool(x, y) {
+  dot(x - 1, y, handle); dot(x, y, handle); dot(x + 1, y - 1, handle);
+  dot(x + 1, y - 2, ironLight); dot(x + 2, y - 2, ironMid); dot(x + 2, y - 1, ironDark);
+}
+// Swords laid side by side along i, in layers like bundles: a bright blade, a dark guard and a wooden grip
+const blade = rgb('#c8d4e4'), bladeShade = rgb('#7a8aa0');
+function drawSwords(bi, bj, swords) {
+  const start = (PILE_INNER - BUNDLE_LENGTH) / 2;
+  for (const [across, layer] of pileSlots.slice(0, swords)) {
+    const z = layer * LAYER_HEIGHT + 1;
+    const [x0, y0] = iso(bi + start, bj + across, z), [x1, y1] = iso(bi + start + BUNDLE_LENGTH, bj + across, z);
+    const steps = Math.round(Math.abs(x1 - x0));
+    for (let t = 0; t <= steps; t++) {
+      const x = x0 + (x1 - x0) * t / steps, y = y0 + (y1 - y0) * t / steps;
+      if (t < 3) { dot(x, y, handle); continue; }
+      if (t === 3) { dot(x, y, ironDark); dot(x, y - 1, ironDark); dot(x, y + 1, ironDark); continue; }
+      dot(x, y, blade); dot(x, y + 1, bladeShade);
+    }
   }
+}
+
+// A mine: a dark shaft in a frame of beams with a windlass over it, and the iron dug up heaped at its front corner.
+// It stands on the floor beside the ore, whichever side that is, so it reads the same from every side.
+const shaftDark = rgb('#120e10'), shaftEdge = rgb('#3a2e26'), oreLump = rgb('#7a4a32'), oreLumpLight = rgb('#a8643e');
+function drawMine(i, j, mine) {
+  const a0 = i + 0.25, b0 = j + 0.25, n = 1.1;
+  polygon([iso(a0 - 0.1, b0 - 0.1), iso(a0 + n + 0.1, b0 - 0.1), iso(a0 + n + 0.1, b0 + n + 0.1), iso(a0 - 0.1, b0 + n + 0.1)], shaftEdge);
+  polygon([iso(a0, b0), iso(a0 + n, b0), iso(a0 + n, b0 + n), iso(a0, b0 + n)], shaftDark);
+  const beam = (a, b, height) => { const [x, y] = iso(a0 + a, b0 + b); for (let h = 0; h < height; h++) { dot(x, y - h, logDark); dot(x + 1, y - h, h % 5 === 2 ? logDark : log); } };
+  const top = 16;
+  beam(0, 0, top); beam(n, 0, top); beam(0, n, top);
+  // The crossbeam with the windlass and a rope down the shaft
+  const [xa, ya] = iso(a0, b0 + n / 2, top), [xb, yb] = iso(a0 + n, b0 + n / 2, top), steps = Math.round(Math.abs(xb - xa));
+  for (let t = 0; t <= steps; t++) { const x = xa + (xb - xa) * t / steps, y = ya + (yb - ya) * t / steps; dot(x, y, log); dot(x, y + 1, logDark); }
+  const [rx, ry] = iso(a0 + n / 2, b0 + n / 2, top);
+  for (let h = 2; h < 12; h++) dot(rx, ry + h, h % 3 ? rgb('#a8906a') : rgb('#7a6a4a'));
+  beam(n, n, top);
+  // The ore at the front corner, as much as waits there
+  const lumps = Math.min(mine.iron, MINE_HOLDS);
+  for (let k = 0; k < lumps; k++) {
+    const layer = k < 6 ? 0 : k < 9 ? 1 : 2, place = k < 6 ? k : k < 9 ? k - 6 : 0;
+    const [x, y] = iso(i + MINE_SIZE - 0.35 - (place % 3) * 0.22, j + MINE_SIZE - 0.35 - Math.floor(place / 3) * 0.22, layer * 2);
+    dot(x - 1, y, oreLump); dot(x, y, oreLump); dot(x, y - 1, oreLumpLight);
+  }
+}
+
+// A forge over a magma vent: a furnace of rough stone over the crack, its mouth glowing toward the front (the glow
+// and sparks are drawn each frame, see drawForgeGlow in render.js), a chimney at the back, an anvil in front
+const forgeTop = rgb('#5a5560'), forgeLeft = rgb('#3e3a44'), forgeRight = rgb('#2e2b34'), mouth = rgb('#e8742a'), mouthCore = rgb('#ffd25a');
+export const FORGE_MOUTH = { a: 0.75, b: 1.35, z: 4 };
+function drawForge(i, j) {
+  const a0 = i + 0.15, b0 = j + 0.15, n = 1.2, h = 16;
+  const block = (u, v, size, height, z = 0) => {
+    polygon([iso(u, v + size, z + height), iso(u + size, v + size, z + height), iso(u + size, v + size, z), iso(u, v + size, z)], forgeLeft);
+    polygon([iso(u + size, v, z + height), iso(u + size, v + size, z + height), iso(u + size, v + size, z), iso(u + size, v, z)], forgeRight);
+    polygon([iso(u, v, z + height), iso(u + size, v, z + height), iso(u + size, v + size, z + height), iso(u, v + size, z + height)], forgeTop);
+  };
+  block(a0, b0, n, h);
+  // Courses of stone on the two front faces
+  for (const z of [4, 8, 12]) {
+    const [x0, y0] = iso(a0, b0 + n, z), [x1] = iso(a0 + n, b0 + n, z);
+    for (let x = Math.ceil(x0); x < x1; x += 1) if ((x + z) % 7) dot(x, y0 + (x - x0) / 2, shade(forgeLeft, 0.7));
+    const [x2, y2] = iso(a0 + n, b0 + n, z), [x3] = iso(a0 + n, b0, z);
+    for (let x = Math.ceil(x2); x < x3; x += 1) if ((x + z) % 6) dot(x, y2 - (x - x2) / 2, shade(forgeRight, 0.7));
+  }
+  // The mouth, an arch in the face toward the front left
+  const [mx, my] = iso(a0 + FORGE_MOUTH.a - 0.15, b0 + n, 0);
+  for (let dx = -2; dx <= 2; dx++) for (let dz = 1; dz <= 5 - (Math.abs(dx) === 2 ? 1 : 0); dz++) dot(mx + dx, my + dx / 2 - dz, dz <= 2 && Math.abs(dx) <= 1 ? mouthCore : mouth);
+  // The chimney at the back corner
+  block(a0 + 0.1, b0 + 0.1, 0.45, 10, h);
+  // An anvil on the front tile
+  const [ax, ay] = iso(i + 1.6, j + 1.55);
+  for (let dx = -2; dx <= 2; dx++) dot(ax + dx, ay - 4, ironLight);
+  for (let dx = -2; dx <= 3; dx++) dot(ax + dx, ay - 3, dx === 3 ? ironMid : ironMid);
+  dot(ax, ay - 2, ironDark); dot(ax, ay - 1, ironDark);
+  for (let dx = -1; dx <= 1; dx++) dot(ax + dx, ay, ironDark);
 }
 
 // A trading post: a counter of planks with goods on it, under an awning striped red and cream on four poles,
@@ -535,6 +627,8 @@ function drawTile(i, j, drawAt) {
   if (object.type === 'pile') drawStockpile(ai, aj, object);
   if (object.type === 'marker') drawMarker(ai, aj);
   if (object.type === 'post') drawPost(ai, aj);
+  if (object.type === 'mine') drawMine(ai, aj, object);
+  if (object.type === 'forge') drawForge(ai, aj);
   drawingObject = false;
   // A field lies flat: no ghost, nothing hides behind it. Its depth is 1 rather than 0 so that grass
   // repainted around it (which only touches depth 0, bare floor) leaves it alone.

@@ -19,7 +19,9 @@ import { world, GOODS, POST_SIZE, tileOf, walkable, pay, redrawObject, roomIn } 
 import { findPath, waypoints } from './paths.js?v=ASSET_VERSION';
 import { PARTY_SPEED } from './parties.js?v=ASSET_VERSION';
 
-export const STACK = 20, KEEPS = 10, CARAVANS_PER_POST = 2;
+export const STACK = 20, CARAVANS_PER_POST = 2;
+// A camp's reserve of what it lives on; iron, swords and tools it gives away to the last
+export const KEEPS = { stalks: 10, potatoes: 10 };
 // A post comes with one caravan; another costs this much, from the post's own camp
 export const CARAVAN_COSTS = { stalks: 10, potatoes: 10 };
 export { GOODS };
@@ -50,7 +52,7 @@ export function newCaravan(postKey) {
   const apart = caravansOf(postKey).length ? 0.45 : 0;
   return {
     post: postKey, i: i + 0.5 - apart, j: j + 0.5 + apart, fromI: i + 0.5 - apart, fromJ: j + 0.5 + apart, path: [],
-    route: { to: null, there: null, back: null }, trip: null, state: 'home', cargo: { stalks: 0, potatoes: 0 },
+    route: { to: null, there: null, back: null }, trip: null, state: 'home', cargo: Object.fromEntries(GOODS.map(kind => [kind, 0])),
     light: 0, facing: 1, phase: Math.random() * 100, nextLook: world.time + LOOK_EVERY,
     people: Array.from({ length: 2 }, () => ({ hair: pick(hairColors), skin: pick(skinColors), shirt: pick(shirtColors) })),
   };
@@ -70,7 +72,7 @@ const storesOf = settlement => [...world.objects].filter(([, object]) => object.
 export const held = (settlement, kind) => storesOf(settlement).reduce((sum, [, store]) => sum + store[kind], 0);
 export const room = (settlement, kind) => storesOf(settlement).reduce((sum, [, store]) => sum + roomIn(store, kind), 0);
 // What a camp gives of a kind: up to a stack, keeping its reserve
-const spare = (settlement, kind) => Math.max(0, held(settlement, kind) - KEEPS);
+const spare = (settlement, kind) => Math.max(0, held(settlement, kind) - (KEEPS[kind] ?? 0));
 
 // Put `amount` into a settlement's stores of the kind, nearest to (i, j) first; returns what didn't fit
 function store(settlement, kind, amount, i, j) {

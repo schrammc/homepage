@@ -3,12 +3,12 @@
 // cursor shows. Also the camera and the view's size.
 
 import { world, MAP, PILE_SIZE, hash, keyOf, tileOf, fires } from './world.js?v=ASSET_VERSION';
-import { WORKING } from './people.js?v=ASSET_VERSION';
+import { WORKING, FORGE_CREW, canWork } from './people.js?v=ASSET_VERSION';
 import { tentsServedBy } from './range.js?v=ASSET_VERSION';
 import { standing } from './lurkers.js?v=ASSET_VERSION';
 import { updateExplored } from './explored.js?v=ASSET_VERSION';
 import { lightAt, updateFrameLight, frameLight, fireStrength, SAMPLES, MARGIN, GRID } from './light.js?v=ASSET_VERSION';
-import { ventPixels, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, MARKER_HEIGHT } from './static.js?v=ASSET_VERSION';
+import { ventPixels, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, MARKER_HEIGHT, FORGE_MOUTH } from './static.js?v=ASSET_VERSION';
 
 // The picture's size in game pixels: as much as fills the window at PIXEL_SIZE (set in fitToWindow)
 export let VIEW_W = 480, VIEW_H = 270;
@@ -322,7 +322,12 @@ export function render(now, overlay, between, drawOver) {
   // the other way round
   const moving = [
     ...fires().map(fire => ({ depth: depthOf(fire.i, fire.j), draw: () => drawFlames(fire, now) })),
-    ...[...world.vents].map(key => { const [i, j] = tileOf(key); return { depth: depthOf(i, j), draw: () => drawVent(i, j, now) }; }),
+    // A vent under a forge shows through the forge's mouth and chimney instead of its open crack
+    ...[...world.vents].map(key => {
+      const [i, j] = tileOf(key), forge = world.occupied.get(key);
+      if (forge !== undefined && world.objects.get(forge)?.type === 'forge') { const [fi, fj] = tileOf(forge); return { depth: depthOf(fi + 1, fj + 1), draw: () => drawForgeGlow(forge, now) }; }
+      return { depth: depthOf(i, j), draw: () => drawVent(i, j, now) };
+    }),
     ...[...world.objects].filter(([, object]) => object.type === 'marker')
       .map(([key]) => { const [i, j] = tileOf(key); return { depth: depthOf(i, j), draw: () => drawLantern(key, now) }; }),
     ...world.people.map(person => {
@@ -450,7 +455,7 @@ function drawBar(centre, top, share, color) {
 
 // The same kind of bar above a 2 x 2 object: how full a stockpile is (stalk green
 // for stalks, potato brown for potatoes), or how far a field has grown
-const barColors = { stalks: stalkColors[2], potatoes: potatoLight, crop: rgb('#6a9a3e'), hunger: invalidColor };
+const barColors = { stalks: stalkColors[2], potatoes: potatoLight, crop: rgb('#6a9a3e'), hunger: invalidColor, iron: rgb('#9a96a2'), swords: rgb('#c8d4e4'), tools: rgb('#d0904a'), progress: rgb('#f28a2e') };
 function drawStockBar({ i, j, share, kind, above = 18 }) {
   const [x, y] = iso(i + PILE_SIZE / 2, j + PILE_SIZE / 2);
   drawBar(Math.round(x - camera.x), Math.round(y - camera.y) - above, share, barColors[kind]);
@@ -664,6 +669,36 @@ function drawPartyMarks({ party, chosen }, between) {
 // The molten rock in a vent's crack, in three heats that shift slowly, a red glow over it, and sparks and wisps of
 // smoke rising. Drawn over the light pass, like flames: it glows whatever the light around it.
 const magmaColors = [rgb('#8a1e08'), rgb('#d2471a'), rgb('#ff8a2a'), rgb('#ffd27a')], magmaGlow = rgb('#ff5a1e'), smoke = rgb('#6a625e');
+// A forge: its mouth glows with the vent's heat, smoke rises from its chimney, and while its crew smiths sparks fly
+// from the anvil
+function drawForgeGlow(key, now) {
+  const [i, j] = tileOf(key), forge = world.objects.get(key);
+  const [x, y] = iso(i + 0.15 + FORGE_MOUTH.a - 0.15, j + 0.15 + 1.2, 0);
+  const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y);
+  if (sx < -40 || sy < -60 || sx > VIEW_W + 40 || sy > VIEW_H + 20) return;
+  const depth = depthOf(i + 1, j + 1) + 1, time = reducedMotion ? 0 : now;
+  const pulse = 0.08 * Math.sin(time * 0.0021 + i);
+  glow(sx, sy - 3, magmaGlow, 20, 0.25 + pulse, depth);
+  glow(sx, sy - 3, magmaColors[2], 6, 0.5 + pulse, depth);
+  if (reducedMotion) return;
+  const [cx, cy] = iso(i + 0.15 + 0.32, j + 0.15 + 0.32, 26);
+  for (let k = 0; k < 3; k++) {
+    const life = (now * 0.00018 + hash(i, j, 420 + k) * 10) % 1;
+    const wx = Math.round(cx - camera.x) + Math.sin(life * 4 + k) * 3, wy = Math.round(cy - camera.y) - life * 30;
+    put(wx, wy, smoke, 0.25 * (1 - life), depth); put(wx + 1, wy, smoke, 0.18 * (1 - life), depth);
+  }
+  const smiths = world.people.filter(person => person.station === key && person.task === 'manning').length;
+  if (smiths < FORGE_CREW || !canWork(forge)) return;
+  const [ax, ay] = iso(i + 1.6, j + 1.55);
+  const anvilX = Math.round(ax - camera.x), anvilY = Math.round(ay - camera.y) - 5;
+  // A strike about every 0.6 s, its sparks flying out and falling
+  const since = (now % 600) / 600;
+  if (since < 0.4) for (let k = 0; k < 5; k++) {
+    const angle = -Math.PI / 2 + (hash(i, Math.floor(now / 600), k) - 0.5) * 2.4, speed = 6 + hash(j, Math.floor(now / 600), k) * 6, t = since / 0.4;
+    put(anvilX + Math.cos(angle) * speed * t, anvilY + Math.sin(angle) * speed * t + 6 * t * t, k % 2 ? emberBright : ember, 1 - t, depth);
+  }
+}
+
 function drawVent(i, j, now) {
   const [x, y] = iso(i + 0.5, j + 0.5);
   const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y);
