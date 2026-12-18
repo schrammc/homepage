@@ -267,13 +267,14 @@ export const TOOLS = [
   { tool: 'larder', label: 'Larder', key: '5' }, { tool: 'marker', label: 'Marker', key: '6' },
   { tool: 'remove', label: 'Remove', key: '7' },
 ];
-// Narrow enough for seven buttons and Inspect in a window 1400 pixels wide (700 game pixels)
+// Narrow enough for seven buttons and the last column (Inspect over the speed) in a window 1400 pixels wide
+// (700 game pixels)
 const BUTTON = { w: 30 * UI, h: 28 * UI }, GAP = 2 * UI, PAD = 3 * UI, STOCK_W = 56 * UI;
-const INSPECT_W = (textWidth('Q') + textWidth('Inspect') + 14) * UI;
+const LAST_W = (textWidth('F') + Math.max(textWidth('Inspect'), textWidth('Speed 2x')) + 14) * UI, HALF_H = (BUTTON.h - GAP) / 2;
 
 // Every place on the HUD that answers a click, plus the panel itself, in game pixels
 function layout(viewWidth, viewHeight) {
-  const panelW = PAD * 2 + STOCK_W + GAP + TOOLS.length * (BUTTON.w + GAP) + INSPECT_W;
+  const panelW = PAD * 2 + STOCK_W + GAP + TOOLS.length * (BUTTON.w + GAP) + LAST_W;
   const panel = { x: Math.round((viewWidth - panelW) / 2), y: viewHeight - BUTTON.h - PAD * 2 - 6 * UI, w: panelW, h: BUTTON.h + PAD * 2 };
   let x = panel.x + PAD + STOCK_W + GAP;
   const buttons = TOOLS.map(entry => {
@@ -281,20 +282,23 @@ function layout(viewWidth, viewHeight) {
     x += BUTTON.w + GAP;
     return button;
   });
-  buttons.push({ tool: 'inspect', label: 'Inspect', key: 'Q', x, y: panel.y + PAD, w: INSPECT_W, h: BUTTON.h });
+  buttons.push({ tool: 'inspect', label: 'Inspect', key: 'Q', x, y: panel.y + PAD, w: LAST_W, h: HALF_H });
+  buttons.push({ action: 'speed', key: 'F', x, y: panel.y + PAD + HALF_H + GAP, w: LAST_W, h: HALF_H });
   return { panel, buttons };
 }
 
 const inside = (box, x, y) => x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h;
 
-// What is at (x, y) in the frame: { tool }, { panel: true } for the panel's background, or null for the cave
+// What is at (x, y) in the frame: { tool }, { action: 'speed' }, { panel: true } for the panel's background, or
+// null for the cave
 export function hudAt(x, y, viewWidth, viewHeight) {
   const { panel, buttons } = layout(viewWidth, viewHeight);
   for (const button of buttons) if (inside(button, x, y)) return button;
   return inside(panel, x, y) ? { panel: true } : null;
 }
 
-// Draws the HUD into the frame. `state`: { tool, stock, food, costs, hint, hovered (what hudAt gave, or null) }
+// Draws the HUD into the frame. `state`: { tool, stock, food, costs, hint, fast (twice the speed), hovered (what
+// hudAt gave, or null) }
 export function drawHud(frame, viewWidth, viewHeight, state) {
   out = frame; width = viewWidth; height = viewHeight;
   const { panel, buttons } = layout(width, height);
@@ -317,14 +321,15 @@ export function drawHud(frame, viewWidth, viewHeight, state) {
   text(String(state.food), stockX + 31 * UI, panel.y + PAD + 13 * UI, state.food ? colors.potatoes : colors.short, 2);
 
   for (const button of buttons) {
-    const chosen = button.tool === state.tool;
+    // The speed is lit like a chosen tool while the game runs at twice its pace
+    const chosen = button.action === 'speed' ? state.fast : button.tool === state.tool;
     block(button.x, button.y, button.w, button.h, colors.button);
     frameAround(button.x, button.y, button.w, button.h, chosen ? colors.chosen : isHovered(button) ? colors.hovered : colors.buttonEdge);
     const labelColor = chosen ? colors.chosen : colors.text;
-    if (button.tool === 'inspect') {
-      const middle = button.y + (button.h - 5 * UI) / 2;
+    if (button.tool === 'inspect' || button.action === 'speed') {
+      const middle = button.y + Math.round((button.h - 5 * UI) / 2 / UI) * UI;
       text(button.key, button.x + 5 * UI, middle, colors.dim);
-      text(button.label, button.x + (5 + textWidth(button.key) + 4) * UI, middle, labelColor);
+      text(button.label ?? (state.fast ? 'Speed 2x' : 'Speed 1x'), button.x + (5 + textWidth(button.key) + 4) * UI, middle, labelColor);
       continue;
     }
     text(button.key, button.x + 3 * UI, button.y + 3 * UI, colors.dim);

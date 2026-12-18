@@ -24,6 +24,12 @@ useStickCursor();
 // ---------- Tools ----------
 
 let tool = 'inspect', hover = null, dragging = false;
+// Twice the simulation's pace, for the long waits of a game that is mostly watched (F or the button under Inspect)
+let fast = false;
+function toggleSpeed() {
+  fast = !fast;
+  hint = fast ? 'Twice the speed. F or the button again for normal speed.' : 'Normal speed.';
+}
 // What the pointer is over on the HUD (as hudAt gives it), and the line of hints above it
 let hudHover = null;
 const START_HINT = 'Hover anything built to inspect it. Pick something to build below, Q to inspect again. Drag or use the arrow keys to look around. Escape for the menu.';
@@ -249,7 +255,7 @@ function hudUnder(event) {
 // While inspecting, the hint line tells about the hovered object
 let inspected = null;
 const drawGame = (pixels, width, height) =>
-  drawHud(pixels, width, height, { tool, stock: stock(), food: food(), costs: COSTS, hint: inspected ?? hint, hovered: dragging ? null : hudHover });
+  drawHud(pixels, width, height, { tool, stock: stock(), food: food(), costs: COSTS, hint: inspected ?? hint, fast, hovered: dragging ? null : hudHover });
 
 const drawMenuScreen = (pixels, width, height) =>
   drawMenu(pixels, width, height, { ...menuState(), hovered: menuHover, now: performance.now(), still: stillTitle });
@@ -264,6 +270,7 @@ canvas.addEventListener('pointerdown', event => {
   const onHud = hudUnder(event);
   if (onHud) {
     if (onHud.tool) selectTool(onHud.tool);
+    if (onHud.action === 'speed') toggleSpeed();
     return;
   }
   press = { x: event.clientX, y: event.clientY, cameraX: camera.x, cameraY: camera.y };
@@ -304,6 +311,7 @@ addEventListener('keydown', event => {
   }
   if (event.key === 'Escape') { openMenu('main'); return; }
   if (event.key === 'q' || event.key === 'Q') selectTool('inspect');
+  if (event.key === 'f' || event.key === 'F') toggleSpeed();
   if (TOOL_KEYS.has(event.key)) selectTool(TOOL_KEYS.get(event.key));
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's'].includes(event.key)) {
     keys.add(event.key); event.preventDefault();
@@ -326,7 +334,8 @@ function tick(now) {
   if (keys.has('ArrowUp') || keys.has('w')) camera.y -= speed;
   if (keys.has('ArrowDown') || keys.has('s')) camera.y += speed;
   if (keys.size) clampCamera();
-  unsimulated += delta;
+  // The camera keeps its pace; only the cave runs faster
+  unsimulated += fast && screen === 'game' ? 2 * delta : delta;
   while (unsimulated >= STEP) {
     unsimulated -= STEP;
     // The start screen's cave plays on behind the menu; a game is paused while the menu is open
