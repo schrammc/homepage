@@ -147,6 +147,13 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   `explored.js`). Drawn as a crack 19 × 9 pixels with a dark rim in the static layer (`ventPixels`), and per frame
   molten pixels that seethe, a wide red glow, embers and smoke (`drawVent` in `render.js`). For now only to look at
   and to find; the smithy, which can only stand at a vent, comes later.
+- **Iron ore** (`world.ore`, `generateOre` in `world.js`, `drawOre` in `static.js`, December 2026): veins in the
+  rock, four to seven clusters of a few tall wall tiles each (8–19 tiles on ten caves), always walls that show a face
+  to the floor, so someone can stand in front of them. At least 40 tiles from every vent (relaxed step by step where
+  that can't be had; 42–96 on ten caves), so iron will have to be carried to the smithy, and at least 12 from the
+  first fire. From the vents' random numbers, after them. Drawn as clumps of rust-coloured specks with a glint now
+  and then on the faces and the top. Only to be found for now: nothing mines it until iron has a use (lamps,
+  tools, the smithy at a vent).
 - **Ponds** (`drawShore` in `static.js`): water is a tile rule, but the tiles at a pond are drawn pixel by pixel
   from how wet each point looks: the tiles' water blended smoothly between their centres (rounding the corners)
   plus a little noise fixed to the world, so the shore is round and wanders instead of a staircase of diamonds.

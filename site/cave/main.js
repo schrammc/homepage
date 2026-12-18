@@ -221,6 +221,10 @@ function overlay() {
       return { footprint: { i: hover.i, j: hover.j, length: 1, depth: 1, valid: true },
         text: 'A magma vent: a crack where the cave runs hot. It glows on its own, never goes out, and the lurkers keep out of its light.' };
     }
+    if (world.ore?.has(key) && world.seen[key]) {
+      return { footprint: { i: hover.i, j: hover.j, length: 1, depth: 1, valid: true },
+        text: 'Iron ore in the rock. Nothing uses iron yet.' };
+    }
     return null;
   }
   const object = world.objects.get(anchor), [i, j] = tileOf(anchor), [length, depth] = footprint(object);

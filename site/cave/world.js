@@ -62,6 +62,9 @@ export const world = {
   // Keys of the floor tiles with a magma vent: a crack of molten rock that glows for ever, lighting the ground
   // around it like a fire that needs no fuel. Nobody walks or builds on one. From the seed.
   vents: null,
+  // Keys of the wall tiles with a vein of iron ore in them: tall rock beside the floor, in a few clusters. From
+  // the seed. Only to be found and seen for now; mining comes once iron has a use.
+  ore: null,
   // How much of each tile the player has seen, 0 to 255 (explored.js)
   seen: null,
   // Counters that derived things check to know when to update: objectChanges counts changes to which objects
@@ -306,6 +309,7 @@ export function generate(seed) {
   // From random numbers of their own, so the rock, soil and start of every cave stay what they were before vents
   const features = seededRandom(seed ^ 0xF17E);
   generateVents(features, start);
+  generateOre(features, start);
   world.objects.set(keyOf(start[0], start[1]), newFire());
   rebuildOccupancy();
   return start;
@@ -406,6 +410,45 @@ function generateVents(random, start) {
       if (!open) continue;
       world.vents.add(keyOf(i, j));
       placed.push([i, j]);
+      break;
+    }
+  }
+}
+
+// ---------- Iron ore ----------
+//
+// Four to seven clusters per cave of 168 x 168, each three to six tall wall tiles in a row along the floor, so a
+// vein shows on a face someone can stand in front of. Kept away from the vents, where the smithy will stand, so
+// iron has to be carried; and a little away from the first fire, so it is found rather than given.
+const ORE_CLUSTERS = [4, 7], ORE_TILES = [3, 6], ORE_AWAY_FROM_VENTS = 40, ORE_AWAY_FROM_START = 12, ORE_HEIGHT = 30;
+const NEIGHBOURS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+// A wall that shows a face to the floor: tall, with floor in front of it or to its right, where its faces are drawn
+const showsAFace = (i, j) => world.tiles[i][j] === WALL && world.heights[i][j] >= ORE_HEIGHT
+  && (world.tiles[i + 1]?.[j] === FLOOR || world.tiles[i][j + 1] === FLOOR);
+
+function generateOre(random, start) {
+  world.ore = new Set();
+  const scale = MAP * MAP / (168 * 168);
+  const clusters = Math.max(1, Math.round((ORE_CLUSTERS[0] + Math.floor(random() * (ORE_CLUSTERS[1] - ORE_CLUSTERS[0] + 1))) * scale));
+  const vents = [...world.vents].map(tileOf);
+  for (let cluster = 0; cluster < clusters; cluster++) {
+    // Far from the vents if that can be had; on a small or crowded cave the distance gives way bit by bit
+    for (let tries = 0; tries < 2000; tries++) {
+      const awayFromVents = ORE_AWAY_FROM_VENTS * (1 - Math.floor(tries / 500) * 0.25);
+      const i = 2 + Math.floor(random() * (MAP - 4)), j = 2 + Math.floor(random() * (MAP - 4));
+      if (!showsAFace(i, j) || world.ore.has(keyOf(i, j))) continue;
+      if (Math.hypot(i - start[0], j - start[1]) < ORE_AWAY_FROM_START) continue;
+      if (vents.some(([vi, vj]) => Math.hypot(i - vi, j - vj) < awayFromVents)) continue;
+      // Grow the vein along the face, one neighbouring wall that also shows a face at a time
+      const size = ORE_TILES[0] + Math.floor(random() * (ORE_TILES[1] - ORE_TILES[0] + 1)), vein = [[i, j]];
+      world.ore.add(keyOf(i, j));
+      for (let grow = 0; grow < 60 && vein.length < size; grow++) {
+        const [vi, vj] = vein[Math.floor(random() * vein.length)], [a, b] = NEIGHBOURS[Math.floor(random() * 4)];
+        if (!showsAFace(vi + a, vj + b) || world.ore.has(keyOf(vi + a, vj + b))) continue;
+        world.ore.add(keyOf(vi + a, vj + b));
+        vein.push([vi + a, vj + b]);
+      }
       break;
     }
   }

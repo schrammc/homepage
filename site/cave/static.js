@@ -82,6 +82,8 @@ const background = rgb('#0c0b10');
 const stoneTop = rgb('#5b5662'), stoneLeft = rgb('#3d3943'), stoneRight = rgb('#4a4651');
 const floorColor = rgb('#4d4741'), floorAlt = rgb('#454039'), pebble = rgb('#6a645c');
 // A magma vent's crust: a dark rim, lighter where it is raised, around a crack whose molten glow is drawn each frame
+// Iron ore in the rock: rust-coloured specks, now and then a glint
+const oreRust = rgb('#8c4a2c'), oreBright = rgb('#c8743a'), oreGlint = rgb('#e8b080');
 const ventRim = rgb('#2b211d'), ventRimLight = rgb('#55463e'), ventCrack = rgb('#3a1208');
 // The barren ground, everywhere but on soil: grit and sand, and now and then a stone
 const grit = rgb('#5a534b'), sand = rgb('#7a6c56'), stoneLit = rgb('#7c766d'), stoneBody = rgb('#5f5951'), stoneShade = rgb('#2c2824');
@@ -113,6 +115,28 @@ function drawBlock(i, j, height) {
     const [x0, y0] = iso(i + 0.25, j + 1, height * 0.6);
     for (let k = 0; k < 5; k++) dot(x0 + k, y0 - k * 0.5, shade(stoneLeft, 0.75));
   }
+  if (world.ore?.has(keyOf(i, j))) drawOre(i, j, height, front !== WALL || heights[i][j + 1] < height, right !== WALL || heights[i + 1][j] < height);
+}
+
+// Specks of ore on the faces that show and on the top: small clumps of two or three pixels in rust, a brighter
+// one here and there, and a glint, at points fixed to the tile so a redraw puts them in the same place
+function drawOre(i, j, height, frontShows, rightShows) {
+  const seed = world.seed;
+  const faces = [];
+  if (frontShows) faces.push((u, v) => iso(i + u, j + 1, height * v));
+  if (rightShows) faces.push((u, v) => iso(i + 1, j + u, height * v));
+  faces.push((u, v) => iso(i + u, j + v, height));
+  faces.forEach((point, face) => {
+    const specks = face === 2 ? 4 : 9;
+    for (let k = 0; k < specks; k++) {
+      const u = 0.12 + 0.76 * hash(i, j, seed + 300 + face * 20 + k), v = 0.1 + 0.8 * hash(j, i, seed + 340 + face * 20 + k);
+      const [x, y] = point(u, v), roll = hash(i + k, j, seed + 380 + face);
+      const color = roll < 0.12 ? oreGlint : roll < 0.45 ? oreBright : oreRust;
+      dot(x, y, color);
+      if (roll > 0.3) dot(x + 1, y, oreRust);
+      if (roll > 0.7) dot(x, y + 1, oreRust);
+    }
+  });
 }
 
 // Blades stay in the lower part of the tile, so they never poke into the tile behind, and out of the water
