@@ -322,7 +322,7 @@ export function generate(seed) {
     const score = Math.hypot(i - MAP / 2, j - MAP / 2) * 0.25 - open * 0.4 - Math.min(bedsNear[keyOf(i, j)], 3) * 3;
     if (score < bestScore) { bestScore = score; start = [i, j]; }
   }
-  soilNearStart(start[0], start[1]);
+  dropSoilCrumbs();
   // From random numbers of their own, so the rock, soil and start of every cave stay what they were before vents
   const features = seededRandom(seed ^ 0xF17E);
   generateVents(features, start);
@@ -334,39 +334,51 @@ export function generate(seed) {
 
 // ---------- Soil ----------
 //
-// Fields grow only on soil: a few patches of dark, crumbly earth in open ground, 8 to 14 on the cave of 168 x 168,
-// each about 10 to 30 tiles. A patch holds a handful of fields, and one field feeds one tent, so the soil sets how
-// big a settlement can grow, and finding it is a reason to explore. Soil is a layer over the floor rather than a
-// tile of its own: one walks and builds on it like on any floor. Never on a mushroom bed, a stalagmite or right
-// beside water, where the pond's shore is drawn.
-const SOIL_PATCHES = [8, 14];
+// Fields grow only on soil: a few large plots of dark, crumbly earth in open ground, 4 to 6 on the cave of
+// 168 x 168, each room for about 4 to 8 fields, and far apart. One field feeds one tent, so the soil sets how
+// big a settlement can grow and where one is worth founding, and finding it is a reason to explore. Until December
+// 2026 there were 8 to 14 small patches of one to five fields: a camp could be founded beside almost any of them,
+// which made sprawl easy, and there was no room for farming to grow into. Soil is a layer over the floor rather
+// than a tile of its own: one walks and builds on it like on any floor. Never on a mushroom bed, a stalagmite or
+// right beside water, where the pond's shore is drawn.
+const SOIL_PATCHES = [4, 6];
+const SOIL_RADII = [[3.0, 3.9], [2.6, 3.4]];   // the oval's two radii, each between these
+const SOIL_APART = 32;                         // tiles between the plots' centres, relaxed where it can't be had
+const SOIL_FILLS = 0.8;                        // the share of an oval that must be open ground
 
 const soilAllowed = (i, j) => i > 1 && j > 1 && i < MAP - 2 && j < MAP - 2 && world.tiles[i][j] === FLOOR
   && !world.spires.has(keyOf(i, j)) && !world.mushroomTiles.has(keyOf(i, j))
   && [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]].every(([a, b]) => world.tiles[i + a][j + b] !== WATER);
 
-// An oval of soil around (ci, cj) with radii ri and rj, its edge roughened by noise fixed to the cave
-function soilPatch(ci, cj, ri, rj, seed) {
-  const reach = Math.ceil(Math.max(ri, rj)) + 1;
+// The tiles of an oval around (ci, cj) with radii ri and rj, its edge roughened by noise fixed to the cave
+function ovalTiles(ci, cj, ri, rj, seed) {
+  const tiles = [], reach = Math.ceil(Math.max(ri, rj)) + 1;
   for (let a = -reach; a <= reach; a++) for (let b = -reach; b <= reach; b++) {
     const i = ci + a, j = cj + b;
-    if ((a / ri) ** 2 + (b / rj) ** 2 < 1 + 0.35 * (hash(i, j, seed + 40) - 0.5) && soilAllowed(i, j)) world.soil[keyOf(i, j)] = 1;
+    if (i < 0 || j < 0 || i >= MAP || j >= MAP) continue;
+    if ((a / ri) ** 2 + (b / rj) ** 2 < 1 + 0.35 * (hash(i, j, seed + 40) - 0.5)) tiles.push([i, j]);
   }
+  return tiles;
 }
+const openShare = tiles => tiles.filter(([i, j]) => soilAllowed(i, j) && !world.soil[keyOf(i, j)]).length / tiles.length;
+const laySoil = tiles => { for (const [i, j] of tiles) if (soilAllowed(i, j)) world.soil[keyOf(i, j)] = 1; };
 
 function generateSoil(random, seed) {
   world.soil = new Uint8Array(MAP * MAP);
   const patches = Math.round((SOIL_PATCHES[0] + random() * (SOIL_PATCHES[1] - SOIL_PATCHES[0])) * MAP * MAP / (168 * 168));
+  const centres = [];
   for (let patch = 0; patch < patches; patch++) {
-    for (let tries = 0; tries < 300; tries++) {
-      const ci = 4 + Math.floor(random() * (MAP - 8)), cj = 4 + Math.floor(random() * (MAP - 8));
-      // In open ground, and not on top of another patch
-      let open = true;
-      for (let a = -2; a <= 2 && open; a++) for (let b = -2; b <= 2; b++) {
-        if (world.tiles[ci + a][cj + b] !== FLOOR || world.soil[keyOf(ci + a, cj + b)]) { open = false; break; }
-      }
-      if (!open) continue;
-      soilPatch(ci, cj, 1.8 + random() * 1.6, 1.6 + random() * 1.4, seed);
+    for (let tries = 0; tries < 600; tries++) {
+      const ci = 6 + Math.floor(random() * (MAP - 12)), cj = 6 + Math.floor(random() * (MAP - 12));
+      const ri = SOIL_RADII[0][0] + random() * (SOIL_RADII[0][1] - SOIL_RADII[0][0]);
+      const rj = SOIL_RADII[1][0] + random() * (SOIL_RADII[1][1] - SOIL_RADII[1][0]);
+      // Far from the other plots (less so the longer it takes to find a spot), and in open ground
+      const apart = SOIL_APART * (1 - tries / 600);
+      if (centres.some(([i, j]) => Math.hypot(i - ci, j - cj) < apart)) continue;
+      const tiles = ovalTiles(ci, cj, ri, rj, seed);
+      if (openShare(tiles) < SOIL_FILLS) continue;
+      laySoil(tiles);
+      centres.push([ci, cj]);
       break;
     }
   }
@@ -378,29 +390,24 @@ export const fieldOnSoil = (i, j) => {
   return true;
 };
 
-// The first settlement always has soil: room for a field within a few tiles of its fire. Where no patch lies that
-// close, a small one is laid down in the most open ground 3 to 4 tiles from the fire, enough for one or two
-// fields: enough for the first tent, not for a town.
-const SOIL_NEAR_START = 4.5;
-function soilNearStart(fireI, fireJ) {
-  for (let i = fireI - 5; i <= fireI + 4; i++) for (let j = fireJ - 5; j <= fireJ + 4; j++) {
-    if (!fieldOnSoil(i, j)) continue;
-    if (Math.hypot(i + 0.5 - fireI, j + 0.5 - fireJ) <= SOIL_NEAR_START && !(fireI >= i && fireI < i + 2 && fireJ >= j && fireJ < j + 2)) return;
+// The noise on a plot's edge can leave a tile or two cut off from it: too small for a field, they would only look
+// like a plot to be found
+const SOIL_CRUMB = 8;
+function dropSoilCrumbs() {
+  const seen = new Uint8Array(MAP * MAP);
+  for (let k = 0; k < MAP * MAP; k++) {
+    if (!world.soil[k] || seen[k]) continue;
+    const piece = [k], stack = [k];
+    seen[k] = 1;
+    while (stack.length) {
+      const here = stack.pop(), i = Math.floor(here / MAP), j = here % MAP;
+      for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const next = keyOf(i + a, j + b);
+        if (world.soil[next] && !seen[next]) { seen[next] = 1; piece.push(next); stack.push(next); }
+      }
+    }
+    if (piece.length < SOIL_CRUMB) for (const tile of piece) world.soil[tile] = 0;
   }
-  let best = null, bestOpen = -1;
-  for (let i = fireI - 4; i <= fireI + 4; i++) for (let j = fireJ - 4; j <= fireJ + 4; j++) {
-    const distance = Math.hypot(i - fireI, j - fireJ);
-    if (distance < 3 || distance > 4) continue;
-    let open = 0;
-    for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) open += soilAllowed(i + a, j + b) && Math.max(Math.abs(i + a - fireI), Math.abs(j + b - fireJ)) > 1 ? 1 : 0;
-    if (open > bestOpen) { bestOpen = open; best = [i, j]; }
-  }
-  if (!best) return;
-  soilPatch(best[0], best[1], 1.9, 1.7, world.seed + 1);
-  // A solid core, so a whole field fits whatever the noise did to the edge
-  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (soilAllowed(best[0] + a, best[1] + b)) world.soil[keyOf(best[0] + a, best[1] + b)] = 1;
-  // Never under the fire or right beside it, where the starting base needs to walk
-  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) world.soil[keyOf(fireI + a, fireJ + b)] = 0;
 }
 
 // ---------- Magma vents ----------

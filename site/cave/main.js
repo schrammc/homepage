@@ -34,7 +34,7 @@ function toggleSpeed() {
 }
 // What the pointer is over on the HUD (as hudAt gives it), and the line of hints above it
 let hudHover = null;
-const START_HINT = 'Your exploration party carries what a camp needs. Click where it should go, and press Enter to found a camp where it stands, before its lantern goes out. Drag or use the arrow keys to look around. Escape for the menu.';
+const START_HINT = 'Your exploration party carries what a camp needs. Its people will need fields, which grow only on soil, the dark crumbly earth: lead it to some (click where it should go) and press Enter to found a camp there, before its lantern goes out. Drag or use the arrow keys to look around. Escape for the menu.';
 let hint = START_HINT;
 // The exploration party the player has chosen (parties.js): a click on the cave sends it there, Enter founds a camp
 let chosenParty = null;
@@ -431,7 +431,7 @@ const seedInAddress = Number.parseInt(new URLSearchParams(location.search).get('
 
 // The seed goes into the address, so a cave worth keeping can be reloaded or shared
 // The game starts with nothing built: one exploration party where generate() put the first fire, in open ground by
-// mushroom beds with soil near, to found the first camp there or wherever the player finds better
+// mushroom beds. Soil may lie near or not: finding a plot to found the first camp by is the first task.
 function newCave(caveSeed) {
   tool = 'inspect'; hint = START_HINT; hover = null; hudHover = null; shownSettlement = null;
   objectMenu = null; naming = null;

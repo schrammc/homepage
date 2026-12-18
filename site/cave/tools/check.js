@@ -240,7 +240,8 @@ async function measurePerformance() {
 }
 
 // The simulation alone, in Node: no browser, no frames, so half an hour of game time takes a second or two.
-// Every cave starts with its base (fire, tent, half-full stockpile of stalks) and nobody builds anything.
+// Every cave starts with its base (fire, tent, half-full stockpile of stalks) by the plot of soil nearest the start,
+// and nobody builds anything.
 const BALANCE_SEEDS = [424242, 99, 7, 1, 2, 3, 4, 5, 6, 8];
 async function balance(withField, minutes, seeds) {
   // With the same ?v suffix as the modules use among themselves, so each is loaded once
@@ -295,6 +296,30 @@ async function balance(withField, minutes, seeds) {
     if (best) { world.objects.set(keyOf(best.i, best.j), { ...newField(), settlement: 1 }); rebuildOccupancy(); }
     return Boolean(best);
   };
+  // Soil is no longer promised at the start (December 2026): the player leads the party to a plot. The check does
+  // the same, roughly: the first fire moves to open ground beside mushroom beds, as generate() chooses, but with
+  // room for at least two fields on soil within 3.5 tiles, the nearest such spot to where the game starts
+  const fireBySoil = (startI, startJ) => {
+    const fieldSpots = [];
+    for (let i = 1; i < MAP - 2; i++) for (let j = 1; j < MAP - 2; j++) if (fieldOnSoil(i, j)) fieldSpots.push([i + 1, j + 1]);
+    let best = null, bestScore = Infinity;
+    for (let i = 3; i < MAP - 3; i++) for (let j = 3; j < MAP - 3; j++) {
+      const key = keyOf(i, j);
+      if (world.tiles[i][j] !== 0 || world.spires.has(key) || world.soil[key]) continue;
+      const spots = fieldSpots.filter(([fi, fj]) => Math.hypot(fi - i - 0.5, fj - j - 0.5) <= 3.5).length;
+      if (spots < 2) continue;
+      let open = 0;
+      for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) open += world.tiles[i + a][j + b] === 0 ? 1 : 0;
+      const beds = world.fungus.filter(patch => Math.hypot(patch.i - i, patch.j - j) <= 4).length;
+      const score = Math.hypot(i - startI, j - startJ) * 0.1 - open * 0.4 - Math.min(beds, 3) * 3;
+      if (score < bestScore) { bestScore = score; best = [i, j]; }
+    }
+    const fire = world.objects.get(keyOf(startI, startJ));
+    world.objects.delete(keyOf(startI, startJ));
+    world.objects.set(keyOf(best[0], best[1]), fire);
+    rebuildOccupancy();
+    return best;
+  };
   const burnsPerMinute = 60 / (240 * FUEL_PER_STALK);
   console.log(`${minutes} minutes of game time per cave, ${withField ? 'one field added at the start' : 'nothing built'}. A fire burns ${burnsPerMinute.toFixed(1)} stalks a minute.`);
   console.log('Beds: lit beds in the tent\'s range after one minute, and what they give together in stalks a minute.');
@@ -303,7 +328,7 @@ async function balance(withField, minutes, seeds) {
   console.log('seed      beds  stalks/min   fuel low  avg  end   every 5 min                      stock      harvested burned wasted stored fetched inside');
   const started = Date.now();
   for (const seed of seeds) {
-    const [fireI, fireJ] = generate(seed);
+    const [startI, startJ] = generate(seed), [fireI, fireJ] = fireBySoil(startI, startJ);
     buildStartingBase(fireI, fireJ);
     const tentKey = [...world.objects].find(([, object]) => object.type === 'tent')?.[0];
     const fieldAdded = withField && tentKey !== undefined && addField(tentKey);

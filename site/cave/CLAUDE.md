@@ -128,16 +128,19 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - **Map:** 168 × 168 tiles (`MAP`; it was 56 × 56 until December 2026), cellular automaton (46 % rock, five
   smoothing passes, only the largest cavern kept, about 60 % floor), one or two ponds per 56 × 56 tiles, stalagmites and glowing fungus near the walls. Isometric tiles of 24 × 12 pixels.
   Walls behind the floor stand tall; walls that would hide floor are cut down to rubble.
-- **Soil** (`world.soil`, `generateSoil` in `world.js`, `drawSoil` in `static.js`): fields grow only on soil, a few
-  patches of dark, crumbly earth in open ground: 8 to 14 on the cave of 168 × 168 (9–15 came out on eleven caves),
-  each 9–30 tiles, never on a mushroom bed, a stalagmite or beside water. A patch holds a handful of fields, and one
-  field feeds one tent, so the soil sets how big a settlement can grow, and finding it is a reason to explore.
-  It is a layer over the floor, not a tile of its own: walking, building and light treat it as floor, and it
-  follows from the seed, so saves don't store it. The first fire always has room for a field on soil within 4.5
-  tiles; where no patch lies that close, a small one (about ten tiles, with a solid 3 × 3 core) is laid down in
-  the most open ground 3–4 tiles away: enough for the first tent, not for a town. The starting base keeps off soil
-  unless nothing else fits; on 30 caves every base kept a lit field spot on soil in the tent's range (one cave had
-  put its two stockpiles on its only patch). Drawn like the shore: soil blended between tile centres plus
+- **Soil** (`world.soil`, `generateSoil` in `world.js`, `drawSoil` in `static.js`): fields grow only on soil: a few
+  plots of dark, crumbly earth in open ground, 4 to 6 on the cave of 168 × 168 (`SOIL_PATCHES`), ovals with a
+  rough edge (`SOIL_RADII`), 23–39 tiles with room for 4 to 8 fields each, at least 32 tiles apart where that can
+  be had (`SOIL_APART`), and only where most of the oval is open ground. Never on a mushroom bed, a stalagmite or
+  beside water; crumbs of fewer than 8 tiles that the rough edge cuts off are dropped. One field feeds one tent, so
+  the soil sets how big a settlement can grow and where one is worth founding, and finding it is a reason to
+  explore. Until December 2026 there were 8 to 14 small patches of 1 to 5 fields: a camp could be founded beside
+  almost any of them, which made sprawl easy, and there was no room for farming to grow into. It is a layer over
+  the floor, not a tile of its own: walking, building and light treat it as floor, and it follows from the seed, so
+  saves don't store it. Nothing promises soil near the start (the first fire once always had a small patch beside
+  it): the game begins with an exploration party, and finding a plot to found the first camp by is its first task
+  (8–42 tiles from the start on eleven caves; its lantern lasts for about 140 tiles of walking). The starting base
+  keeps off soil unless nothing else fits. Drawn like the shore: soil blended between tile centres plus
   noise fixed to the world, dithered into the floor, in two shades with crumbs and clods; in the dark it shows as a
   darker blob.
 - **Magma vents** (`world.vents`, `generateVents` in `world.js`, December 2026): one to three cracks in the floor
@@ -256,7 +259,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   gives nothing back. A new fire still starts full.
 - **Exploration parties** (`parties.js`, December 2026): a donkey carrying provisions, three people, and one of them
   holding a lantern on a pole. The game starts with one and nothing built, where the first fire would have stood
-  (generate() still picks that spot, by mushroom beds with soil near) and chosen, so the first click sends it.
+  (generate() still picks that spot, by mushroom beds; soil may be far) and chosen, so the first click sends it.
+  The opening hint says that fields need soil and to lead the party to some.
   A settlement equips more with the Party tool (8): 20 stalks and 10 potatoes, set out from a lit tile in its range.
   Click a party to choose it (or let go of it), click a tile to send it there: it finds its own way, through the dark
   as through the light, at 0.6 tiles a second (a lurker hunts at 1). Enter founds a camp where it stands
@@ -274,7 +278,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   it has left; the chosen one's tile and where it goes are outlined. Drawn as a light gray donkey with a dark outline
   (the lantern turns anything mid-toned the floor's brown) and a pack, a person on its far side, one behind and the
   leader in front with the lantern, glowing while it burns. The hint says when the lurkers took a party, and when
-  nothing is left. On ten caves a party founds its camp where the game starts it; the camp holds 10 minutes on its
+  nothing is left. A camp holds 10 minutes on the party's
   potatoes, so the first field is the first job (the starting base had 15).
 - **Trading posts** (`caravans.js`, December 2026): a stall of planks under an awning striped red and cream, 2 × 2,
   6 stalks, one to a settlement ("Camp 1 has its trading post already"). Each is named when it is built: a box in
@@ -523,6 +527,10 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   Soil (December 2026): the check's field now goes on soil, and never where it would cut the tent's walk so
   that a stockpile fell out of range (on one cave the brightest soil did, the tent never ate, and the
   lurkers got the potatoes). With that, all ten bases hold 30 minutes with one field, everyone fed.
+  Larger, fewer plots (December 2026): soil is no longer promised at the start, so the check moves the first fire
+  before it builds, as a player leads the party: to open ground by mushroom beds with room for two fields on soil
+  within 3.5 tiles, the nearest such spot to the start (`fireBySoil`). All ten bases hold 30 minutes, everyone fed;
+  two light only one bed (3.3–3.4 stalks a minute) and keep their fire at 0.8.
   With food (10 seeds, 30 minutes): left alone, every tent is abandoned after 19 minutes (15 potatoes, then
   three hungry minutes). With one field, tents whose fire lasts are fed (24–36 potatoes dug, 30 eaten); where the
   fire dies, the crop withers with it and the tent is abandoned after 23–27 minutes. The first check placed the
