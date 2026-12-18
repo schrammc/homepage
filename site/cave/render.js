@@ -2,11 +2,11 @@
 // map, then the glowing things (flames, embers, fungus, eyes), crops and people are added on top, then what the
 // cursor shows. Also the camera and the view's size.
 
-import { world, MAP, PILE_SIZE, hash, keyOf, tileOf, fires } from './world.js?v=ASSET_VERSION';
+import { world, MAP, PILE_SIZE, TENT_LENGTH, TENT_DEPTH, hash, keyOf, tileOf, fires } from './world.js?v=ASSET_VERSION';
 import { WORKING, FORGE_CREW, canWork } from './people.js?v=ASSET_VERSION';
 import { standing } from './lurkers.js?v=ASSET_VERSION';
 import { updateExplored } from './explored.js?v=ASSET_VERSION';
-import { lightAt, updateFrameLight, frameLight, fireStrength, SAMPLES, MARGIN, GRID } from './light.js?v=ASSET_VERSION';
+import { lightAt, LIGHT_TO_WORK_IN, updateFrameLight, frameLight, fireStrength, SAMPLES, MARGIN, GRID } from './light.js?v=ASSET_VERSION';
 import { ventPixels, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, FORGE_MOUTH, BRAZIER_BOWL } from './static.js?v=ASSET_VERSION';
 
 // The picture's size in game pixels: as much as fills the window at PIXEL_SIZE (set in fitToWindow)
@@ -328,6 +328,10 @@ export function render(now, overlay, between, drawOver) {
       if (forge !== undefined && world.objects.get(forge)?.type === 'forge') { const [fi, fj] = tileOf(forge); return { depth: depthOf(fi + 1, fj + 1), draw: () => drawForgeGlow(forge, now) }; }
       return { depth: depthOf(i, j), draw: () => drawVent(i, j, now) };
     }),
+    ...[...world.objects].filter(([, object]) => object.type === 'tent').map(([key, tent]) => {
+      const [i, j] = tileOf(key);
+      return { depth: depthOf(i + TENT_LENGTH - 1, j + TENT_DEPTH - 1), draw: () => drawCandle(i, j, tent, now) };
+    }),
     ...world.people.map(person => {
       // People move in steps; drawing them part of the way along keeps their walk smooth
       const i = person.fromI + (person.i - person.fromI) * between, j = person.fromJ + (person.j - person.fromJ) * between;
@@ -490,6 +494,52 @@ function drawFlames(fire, now) {
     const ey = sy - rows.length - life * 26 * strength;
     put(ex, ey, k % 3 ? ember : emberBright, 1 - life, depth);
   }
+}
+
+// A candle inside each tent, seen through its door: only for the eye, it lights nothing the rules see. In the dark
+// (or once the tent is abandoned) it burns down over a minute, gutters red and goes out; back in the light it is lit
+// again within a few seconds. Kept per tent and moved on with cave time, so it waits while the game is paused.
+const CANDLE_GOES_OUT_SECONDS = 60, CANDLE_LIGHTS_SECONDS = 3;
+const candleWarm = rgb('#ffa847'), candleCore = rgb('#ffe7a3'), candleEmber = rgb('#a8401c');
+const candles = new WeakMap();
+function candleLevel(i, j, tent) {
+  const burning = !tent.abandoned && lightAt(i + TENT_LENGTH / 2, j + TENT_DEPTH / 2) >= LIGHT_TO_WORK_IN;
+  let candle = candles.get(tent);
+  if (!candle) { candle = { level: burning ? 1 : 0, at: world.time }; candles.set(tent, candle); }
+  const seconds = Math.max(0, world.time - candle.at) / 1000;
+  candle.at = world.time;
+  candle.level = burning ? Math.min(1, candle.level + seconds / CANDLE_LIGHTS_SECONDS) : Math.max(0, candle.level - seconds / CANDLE_GOES_OUT_SECONDS);
+  return candle.level;
+}
+
+function drawCandle(i, j, tent, now) {
+  const level = candleLevel(i, j, tent);
+  if (level <= 0) return;
+  // The door as drawTent in static.js shapes it: a triangle in the tent's end
+  const ti = i + 0.15, tj = j + 0.2, length = TENT_LENGTH - 0.3, depth = TENT_DEPTH - 0.4, middle = tj + depth / 2;
+  const corners = [iso(ti + length, tj + depth * 0.3), iso(ti + length, middle, 24 * 0.62), iso(ti + length, tj + depth * 0.7)]
+    .map(([x, y]) => [x - camera.x, y - camera.y]);
+  const xs = corners.map(([x]) => x), ys = corners.map(([, y]) => y);
+  const left = Math.floor(Math.min(...xs)), right = Math.ceil(Math.max(...xs)), top = Math.floor(Math.min(...ys)), bottom = Math.ceil(Math.max(...ys));
+  if (right < 0 || left > VIEW_W || bottom < 0 || top > VIEW_H) return;
+  const layer = depthOf(i + TENT_LENGTH - 1, j + TENT_DEPTH - 1);
+  // A small flicker, and the colour cooling to a red ember as it burns down
+  const flicker = reducedMotion ? 1 : 0.85 + 0.15 * Math.sin(now * 0.011 + i * 3.1 + j) * Math.sin(now * 0.0047 + j);
+  const strength = Math.min(1, level * 1.6) * flicker, color = level < 0.35 ? candleEmber : candleWarm;
+  const side = ([ax, ay], [bx, by], x, y) => (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+  const [a, b, c] = corners, turn = Math.sign(side(a, b, ...c));
+  for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) {
+    const px = x + 0.5, py = y + 0.5;
+    if (side(a, b, px, py) * turn < 0 || side(b, c, px, py) * turn < 0 || side(c, a, px, py) * turn < 0) continue;
+    // Brightest low down, where the candle stands, fading up into the peak; dithered into whole steps
+    const height = (bottom - y) / Math.max(1, bottom - top);
+    const shade = Math.floor((1 - 0.75 * height) * strength * 4 + bayer[(y & 3) * 4 + (x & 3)]) / 4;
+    if (shade > 0) put(x, y, color, Math.min(1, shade) * 0.85, layer);
+  }
+  // The flame itself, a speck at the foot of the door, and a faint warmth on the ground before it
+  const fx = Math.round((a[0] + c[0]) / 2), fy = Math.round((a[1] + c[1]) / 2) - 1;
+  if (level >= 0.35) { put(fx, fy, candleCore, strength, layer); put(fx, fy - 1, candleWarm, strength * 0.8, layer); }
+  glow(fx + 2, fy + 2, candleWarm, 5, 0.25 * strength, layer);
 }
 
 // A lurker: a low, black, four-legged shape, 8 x 5, facing the way it goes. In the dark only its eyes show,

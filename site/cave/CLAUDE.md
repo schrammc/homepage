@@ -369,6 +369,13 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   the stalks wither over 15 s; in between the two thresholds they hold. State per patch in `world.fungus`
   (`green`, `stalks` from 0 to 1, 1 is ripe), ready for harvesting. No grass grows on a mushroom bed, and the
   stalks are a cooler green than grass, which the warm light turns olive, so they stand out.
+- **Tent candles** (December 2026, only for the eye): a candle burns inside every tent, seen through its door as a
+  warm glow, brightest low down where the candle stands, with a speck of flame and a faint warmth on the ground in
+  front, flickering a little (not with reduced motion). It lights nothing the rules see. In the dark (the tent's
+  centre below 0.2) or once the tent is abandoned it burns down over a minute (`CANDLE_GOES_OUT_SECONDS`), the last
+  third as a dim red ember, and goes out; back in the light it is lit again within 3 s. Drawn per frame after the
+  light pass (`drawCandle` in `render.js`), so it glows in a dark camp; its level is kept per tent in the renderer and
+  moved on with cave time, so it waits while the game is paused and isn't saved.
 - **People:** each lit tent sends out a person every 8–16 seconds, up to three. They wander to open, lit spots
   near their tent (at most 8 tiles' walk), pause, move on, and walk home and go inside when it gets dark.
 - **Work:** everyone is a worker for now, with this priority list (the stockpile adds to it, see below):
