@@ -1,6 +1,6 @@
 // Newcomers: people come in from the dark to a camp that has a free bed and food to spare, and leave it again when
 // the food runs out or their tent is taken down with no other bed free. A camp grows by food and room, not by
-// building people: a tent is three beds, nothing more.
+// building people: a campground is three beds, nothing more.
 //
 // Someone coming appears in the dark, COMES_FROM steps out from the camp's light (in the unknown where it can), with a
 // small lantern (NEWCOMER_LIGHT in light.js), and walks to the free bed, which is kept for them meanwhile. Someone leaving walks out into the dark

@@ -6,8 +6,12 @@
 // ground under one is lit, it runs for the dark, across the light if it has to. Those too far from any light to sense it roam the dark on their own, and
 // one that wanders close enough comes to look.
 //
+// Packs of them stalk and strike caravans travelling in the dark, and newcomers walking in or out (see the Caravans
+// section below).
+//
 // They walk by flow fields shared by all of them (see paths.js): toward the edge of the light, toward the
-// buildings left in the dark, and, for one caught in the light, back to the dark. They are worked out again every
+// buildings left in the dark, and, while there is a reason, back to the dark for one caught in the light, to a party
+// whose lantern went out, and out from the camps' light, where newcomers are safe. They are worked out again every
 // couple of seconds, as the light moves.
 
 import { world, MAP, FLOOR, GOODS, keyOf, tileOf, footprint, walkable, rebuildOccupancy, redrawObject } from './world.js?v=ASSET_VERSION';

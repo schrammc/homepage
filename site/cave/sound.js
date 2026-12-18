@@ -1,10 +1,10 @@
 // The cave's sound, made in code with the Web Audio API, so there are no files: fires crackle as loud as
-// they burn, lurkers at the edge of the light snarl now and then, building thuds. Everything is placed by
+// they burn, lurkers at the edge of the light growl now and then and snarl at what they raid, building thuds. Everything is placed by
 // where it is on screen (louder near the middle, panned left or right), so what is heard is what is seen,
 // and sound tells what the eye might miss: a crackle growing quiet, a snarl at the edge of the light.
 //
 // Sound is on by default, but browsers only allow it after a click or a key, so it starts with the first
-// one. M or the button top left turns it off, and the choice is remembered. It stops in a hidden tab.
+// one. M or Settings in the menu turns it off, and the choice is remembered. It stops in a hidden tab.
 
 import { world, fires, seededRandom } from './world.js?v=ASSET_VERSION';
 import { fireStrength } from './light.js?v=ASSET_VERSION';

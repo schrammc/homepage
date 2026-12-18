@@ -67,7 +67,7 @@ export function saveGame(extra = {}) {
 }
 
 // Puts a saved game back, from what saveGame gave (after JSON.parse). Throws, leaving the world as it was, if
-// the save isn't one, is newer than this game, or was made for a cave of another size. Returns its `extra`.
+// the save isn't one, is of another version than this game, or was made for a cave of another size. Returns its `extra`.
 export function loadGame(saved) {
   if (!saved || saved.format !== SAVE_FORMAT) throw new Error('This is not a saved game.');
   if (saved.version > SAVE_VERSION) throw new Error('This game was saved by a newer version.');

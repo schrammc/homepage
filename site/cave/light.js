@@ -5,7 +5,7 @@
 // The renderer reads a finer grid, four samples per tile, with the fires' flicker,
 // recomputed every frame and sampled per pixel. Both come from the same falloff, so what
 // the player sees is what the rules decide. Rock casts shadows into both: a fire lights a point only if
-// the straight line from the fire to it doesn't cross a wall.
+// the straight line from the fire to it doesn't cross tall rock; in shadow it gets a little bounced light (IN_SHADOW).
 
 import { world, MAP, WALL, FIELD_SIZE, fires, keyOf } from './world.js?v=ASSET_VERSION';
 
@@ -47,7 +47,7 @@ const FLAME_LIFT = 1 / 3;
 // ---------- Shadows ----------
 
 // Rock cut down so the floor behind it can be seen (4–7 px) is lower than the flames and casts no shadow;
-// rock standing at full height (30 px and more) does
+// rock from this height up does (walls standing at full height are 30 px and more)
 const CASTS_SHADOW_FROM = 20;
 // A shadow isn't black: light bounces off the rock around it. A share small enough that nothing grows or
 // gets built in it (BUILD_NEEDS_LIGHT 0.2 and more is needed for that), so the rules still see the dark.
@@ -100,7 +100,7 @@ function sightFrom(fire) {
   return sight;
 }
 
-// Everything that gives light: the fires, the parties' and caravans' lanterns and the vents. Each with its tile (for what it can see), its
+// Everything that gives light: the fires and braziers, the parties', caravans' and newcomers' lanterns and the vents. Each with its tile (for what it can see), its
 // radius, its flicker's phase and where its light centres for the picture: the flames burn a little above the
 // ground, so their light centres slightly behind the fire's tile; a party walks anywhere, and its lantern is held up.
 function lightSources() {

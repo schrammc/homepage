@@ -1,6 +1,6 @@
 // Exploration parties: a donkey carrying provisions, three people and a lantern. A settlement equips one (20 stalks,
 // 10 potatoes and three of its people), and the player walks it through the dark and founds a new settlement where it stands: a fire,
-// a tent and two stockpiles, stocked with what the party carried (simulation.js, foundCamp). The game starts
+// a campground and two stockpiles, stocked with what the party carried (simulation.js, foundCamp). The game starts
 // with one.
 //
 // The party is an exception to the rule that the player only lays down infrastructure and assigns roles: it is

@@ -32,7 +32,7 @@ This file and `tools/` are excluded from the deploy.
   and the stick cursor.
 - `tools/check.js` – snapshot and performance checks, see below.
 
-Only static.js and render.js touch pixels (and hud.js, the HUD's); the simulation reports which tiles changed and the loop hands them over.
+Only static.js and render.js touch pixels (and hud.js and title.js, the HUD's and the menu's); the simulation reports which tiles changed and the loop hands them over.
 
 ## The idea
 
@@ -95,7 +95,7 @@ settlement. Settlements are meant to stay small and apart, and something has to 
 2. ~~Pathfinding~~ (done).
 3. ~~Permanent residents~~ (done, December 2026: a campground has three beds, each held by one person with their own
    looks, who goes inside and comes out again as the same person; roles are still to come).
-4. ~~Worker jobs~~ (done, still with people who come and go; step 3 is still open).
+4. ~~Worker jobs~~ (done).
 5. Tuning with a fast-forward check: the check exists (`balance`, see Checking changes); the tuning doesn't yet.
 6. Costs, to be adjusted (decided, not designed yet):
    - A new fire starts full, so 2 stalks buy about 4 minutes of light, while 2 stalks fed to a fire are only
@@ -199,8 +199,9 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - **Simulation:** fixed steps of 100 ms (ten a second), independent of the display's frame rate; grass every
   tenth step. Its random numbers are seeded from the cave. People are drawn interpolated between their last
   two positions, so they walk smoothly at 30 fps.
-- **Light:** every fire lights the area around it (and every exploration party's lantern and travelling caravan's, a smaller light, and every magma vent) with an inverse-fourth falloff over about 4.5 tiles, with a
-  slight flicker. One field in world coordinates: the rules read a steady value per tile (`lightAt`, recomputed
+- **Light:** every fire and brazier lights the area around it (and every exploration party's lantern, travelling
+  caravan's and newcomer's, each a smaller light, and every magma vent) with an inverse-fourth falloff over about 4.5
+  tiles, with a slight flicker. Tall rock blocks it: what lies behind rock is in shadow (see Shadows). One field in world coordinates: the rules read a steady value per tile (`lightAt`, recomputed
   when the light changes, `world.lightChanges`), the renderer a grid of four samples per tile with flicker, recomputed each frame for
   the part of the cave on screen (`visibleSamples`) and interpolated per pixel. Render cost per pixel doesn't depend on the number of fires (about 7 ms a frame with
   about ninety fires in the check on the cave of 56 × 56; it was about 60 ms with fifty before the light grid).
@@ -236,7 +237,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   pointed tops and diamond feet, angular bowls, hairlines; in gold, a gradient from pale to bronze, a light top
   rim, a dark outline and a drop shadow. The title scales with the window (about half its width) and a band of
   light crosses it every eight seconds (not with reduced motion). The buttons are dark stone slabs with a
-  bronze edge and cut corners; hovering New game lights the edge gold. Edges darkened with a dithered vignette.
+  bronze edge and cut corners; hovering one lights the edge gold. Edges darkened with a dithered vignette.
   The menu is the one place for what isn't building: Escape in a game opens it over the game, paused (dimmed, the
   simulation stopped; flicker and sound go on) with Resume first; Escape or Resume goes back. Settings holds the
   sound (Sound: on / off) and Back. Enter chooses the first enabled button (New game on the start screen, Resume
@@ -298,7 +299,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   holding a lantern on a pole. The game starts with one and nothing built, where the first fire would have stood
   (generate() still picks that spot, by mushroom beds; soil may be far) and chosen, so the first click sends it.
   The opening hint says that fields need soil and to lead the party to some.
-  A settlement equips more with the Party tool (7): 20 stalks, 10 potatoes and three of its people (`takeResidents`,
+  A settlement equips more with the Party tool (6): 20 stalks, 10 potatoes and three of its people (`takeResidents`,
   the last beds first; refused while it has fewer than three living there), set out from a lit tile in its range. The
   game's first party is three people from nowhere.
   Click a party to choose it (or let go of it), click a tile to send it there: it finds its own way, through the dark
@@ -341,7 +342,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   a route, not steered. Every 5 s at home it looks (`plan`): it sets out only if there is something to carry one way
   or the other. A camp gives up to 20 of a kind (`STACK`), never so much that it keeps fewer than 10 (`KEEPS`), and
   never more than the other end has room for (its stockpiles for that kind). Only stalks and potatoes are kept
-  back (`KEEPS` per kind); iron, swords and tools go as they come. It loads what it takes
+  back (`KEEPS` per kind); coal, iron, swords and tools go as they come. It loads what it takes
   there from its own stores (nearest to its post first), walks at a party's pace (0.6 tiles a second) through the
   dark as through the light, unloads into the other camp's stores (nearest to that post first), loads what it brings
   back by the same rules, and unloads at home. So it carries two kinds on one tour, one each way. What doesn't fit
@@ -443,7 +444,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   new job should follow the same rule: count what is on its way.
 - **Stockpile** (December 2026; before, woodpiles held stalks and larders potatoes, and every new kind of goods
   would have needed a building and a button of its own): 2 × 2, free, holds up to 15 (`PILE_HOLDS`) of one kind of
-  goods, `holds`: stalks, potatoes, iron, swords or tools (`GOODS`). A pennant on its back post shows the kind it takes (green for
+  goods, `holds`: stalks, potatoes, coal, iron, swords or tools (`GOODS`). A pennant on its back post shows the kind it takes (green for
   stalks, tan for potatoes); stalks are stacked like logs (5, 4, 3, 2, 1), potatoes heaped 3 × 3, 2 × 2 and 2, so
   the fill shows without hovering. Clicking one opens its menu: the trading post's menu with one value, Stores,
   and a line on what it holds. It opens by itself when a pile is built. Switched to another kind while it still
@@ -462,7 +463,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   both: over a magma vent (the pointer within a tile of one) it places a forge snapped over the vent (`ironTarget` in
   `main.js`; `roomFor(target, true)` allows the vent under it), anywhere else a mine, which needs a tile of ore
   right beside its footprint (`besideVein`; beside coal it digs coal, see Coal). Both 2 × 2, a mine 8 stalks, a forge 12, built in the light like
-  anything else. The goods are iron, swords and tools (`GOODS`); a stockpile can be set to store any of them, and a
+  anything else. The goods are coal, iron, swords and tools (`GOODS`); a stockpile can be set to store any of them, and a
   caravan carries any of them.
   A mine digs only while its whole crew of three stands at it (`MINE_CREW`), a forge works only with its crew of two
   (`FORGE_CREW`): a mine gives an iron bar every 20 s of crew work and holds up to 10 (`MINE_HOLDS`); a forge turns 2
@@ -517,7 +518,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   with it), in eight directions but never squeezing diagonally between two blocked tiles, plus what stands right
   beside those tiles (fires, stockpiles, tents, fields are worked from beside). A vent's glow that joins a camp's
   light is the camp's, so a forge at a vent belongs to the camp whose light reaches it. Everyone in a camp reaches
-  everything in it; a settlement with no living tent has no range. A 2 × 2 object counts if any of its tiles is in
+  everything in it; a settlement with no campground has no range. A 2 × 2 object counts if any of its tiles is in
   range (`footprintInRange`). Everything uses it: work, stockpiles, fields, eating, building, and the outlines,
   which are exactly the rule.
   It is worked out again when objects change or the edge of the lit ground moves anywhere (`placeLitVersion`: the
@@ -530,8 +531,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   two hops at most. They were taken out: they added reach without light, against the idea that light is the
   territory, so the player had two maps to read (where it is lit, where the range reaches); they made sprawl cheap,
   3 stalks once against a fire's fuel for as long as it burns; and their rule couldn't be guessed by looking. Saves
-  from before lose their markers. Before the walk, the range was a circle of 9 tiles around the tent, which reached
-  through rock. The balance check came out the same each time.
+  from before lost their markers. Before the walk, the range was a circle of 9 tiles around the tent, which reached
+  through rock; that is long gone. The balance check came out the same each time.
 - **Ghosts:** whatever part of a person, tent, fire pit or stockpile is covered by a wall or by another object in
   front is drawn as a gray fill with a white outline, so nothing built or working disappears behind rock. Objects
   record their depth per pixel when the static layer is built (`objectDepth`); a pixel is hidden where the depth
@@ -547,7 +548,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   it takes 0.5 ms (4 ms at worst), five times less than before.
 - **Flow fields** (`walkingDistances` from many goals at once, followed with `downhill`): one field, about 4 ms on
   a cave of 168 × 168, leads any number of walkers to the nearest goal. The lurkers walk by two, so that each
-  doesn't search the whole cave on its own; the stress check's stand-ins for hostiles use one too.
+  doesn't search the whole cave on its own (and by more while there is a reason: see Lurkers and Caravan raids); the
+  stress check's stand-ins for hostiles use one too.
 - **Lurkers** (`lurkers.js`): four-legged creatures, black with glowing red eyes, one per 300 open tiles and at
   least three, placed at the start anywhere in the dark, at least 10 steps from the light. They never step on
   ground lit 0.2 or more (the light people work in). One caught in the light (a fire built beside it) runs for
@@ -565,8 +567,10 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   field, trading post, mine, forge), until it falls: 180 s for one lurker at a tent or forge, 150 at a mine, 120 at a fire pit or trading post, 90 at a stockpile,
   60 at a field; two take half as long. A fallen building is gone, with what it held and, for a campground,
   the people asleep inside (anyone still out finds another bed or leaves). The light is the only defence: nothing fights them, they can't die, and gnawing isn't repaired.
-  They walk by two flow fields shared by all: to the edge of the light (within 15 steps of it) and to the
-  buildings in the dark, worked out again every 2 s and whenever objects change. Drawn as an 8 × 5 silhouette
+  They walk by flow fields shared by all: to the edge of the light (within 15 steps of it) and to the buildings in
+  the dark, worked out again every 2 s and whenever objects change; while there is a reason, also out of the light
+  for one caught in it, to a party whose lantern went out, and from the place light for newcomers' safe ground
+  (see Caravan raids). Drawn as an 8 × 5 silhouette
   facing the way it walks, legs moving, head dipping while it feeds; in the dark only the eyes show, at the
   edge of the light the body does too. Hidden behind walls, without a ghost (it isn't the player's). Inspecting
   a gnawed building says how far it is gone. They replaced the watchers, eyes that only watched. On a base
@@ -622,28 +626,22 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   removing scrapes and thuds softly. It has its own random numbers, so the seeded snapshots stay the same.
   Sounds are checked by recording the page's output in Playwright (a tap on the destination) and looking at
   a spectrogram; how they sound in the end is a matter for ears.
-- **Saving** (`save.js`, not yet reachable in the game; since December 2026 only a save of the current version loads,
-  as saves aren't kept anywhere yet, so the steps that brought older saves up to date went; version 12 has the beds,
-  people's beds and the newcomers): `saveGame(extra)` turns the game into a plain object for
-  JSON, `loadGame(saved)` puts it back and returns `extra` (for what belongs with a game but isn't the world's,
-  like the camera). The cave follows from the seed, so a save holds only what changes: the clock, the
-  simulation's random state (`seededRandom` can give and take its state), the grass (base64 of the typed
-  arrays), each mushroom bed's green and stalks, the objects in their order, the people (a person's bed as its
-  index), the lurkers, the tally and what has been seen (version 2; a version 1 save loads with nothing seen,
-  and what is lit is seen again at once), and each object's settlement (version 3; an older save puts everything
-  in settlement 1), and the exploration parties (version 4; none before), and the caravans (version 5; none before), and the posts' names and the caravans' routes (version 6; a post
-  from before is called "Camp 1 post", a caravan keeps what it carried and waits for a route), and one stockpile
-  for both kinds of goods (version 7; a woodpile becomes a stockpile of stalks, a larder one of potatoes), and iron,
-  swords and tools in stockpiles and on caravans, with mines and forges (version 8), and no markers (version 9: a
-  save from before loses them), and coal in stockpiles, mines and caravans, with what a mine yields (version 10;
-  mines from before dig iron; the upgrade also adds the tally's mined and smithed, which version 8 forgot), and the
-  caravans' health, what they set out with and when they may be struck again, with the lurkers' calm and the tally's
-  counts of strikes (version 11; caravans from before are whole); about 235 KB, nearly all of it grass. Derived things (occupancy, light, ranges, the static layer)
-  are worked out again. A save names its format (`dark-cave`) and version; a change that old saves can't be
-  read into raises `SAVE_VERSION` and adds an upgrade step. A save that isn't one, is newer, or is for another
-  cave size is refused before anything is touched. The lurkers work out their fields on a clock of cave time
-  (every 2 s, half a second off the grass's whole seconds, so the two don't add up in one step) so a loaded
-  game goes on step for step like the one saved.
+- **Saving** (`save.js`, not yet reachable in the game): `saveGame(extra)` turns the game into a plain object for
+  JSON, `loadGame(saved)` puts it back and returns `extra` (for what belongs with a game but isn't the world's, like
+  the camera). The cave follows from the seed (rock, heights, mushroom beds, soil, vents, ore and coal), so a save
+  holds only what changes: the clock, the simulation's random state (`seededRandom` can give and take its state),
+  the grass (base64 of the typed arrays), each mushroom bed's green and stalks, the objects in their order (with
+  their settlement, a campground's beds, what a stockpile, mine or forge holds), the people (a person's bed as its
+  index), the exploration parties, the caravans (routes, goods, health), the newcomers and when the next is due,
+  the lurkers (their calm included), the tally and what has been seen; about 235 KB, nearly all of it grass. Derived
+  things (occupancy, light, ranges, the lurkers' fields, the static layer) are worked out again. A save names its
+  format (`dark-cave`) and version (`SAVE_VERSION`, 12). Since December 2026 only a save of the current version loads:
+  saves aren't kept anywhere yet, so a change to the state raises `SAVE_VERSION` without steps to bring older saves
+  up to date (until then there were such steps, from version 1 to 11). A save that isn't one, is of another
+  version, or is for another cave size is refused before anything is touched ("This game was saved by an older
+  version, which this one can't read."). The lurkers work out their fields on a clock of cave time (every 2 s, half a
+  second off the grass's whole seconds, so the two don't add up in one step) so a loaded game goes on step for step
+  like the one saved.
 - **Cursor:** a little wooden stick over the cave, its whittled tip the hotspot; drawn in `hud.js` at two sizes
   (`image-set`, sharp on high-density screens) and handed to the stylesheet as `--stick-cursor`.
 - Camera: drag with the mouse, or arrow keys / WASD.

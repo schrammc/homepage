@@ -75,5 +75,6 @@ is exactly one animation loop, including after switching tabs back and forth.
 - Only his own poems. Don't use other people's translations unless they're clearly public domain or openly licensed.
 - One full-screen scene per poem, the poem revealed letter by letter in Cormorant Garamond (`haiku-reveal.js`,
   lines in `data-lines` separated by `|`), no visible cursor, no italics.
-- Scenes share one pixel-art language (see the snow page, `haiku-snow-scene.js`), phone-first.
+- Scenes share one pixel-art language (see the snow page, `/haiku/in-golden-streetlight/` with `haiku-snow-scene.js`),
+  phone-first.
   Each season is a kigo; the summer poem (`/haiku/under-a-far-moon/`) may be redone as a pixel scene to match.

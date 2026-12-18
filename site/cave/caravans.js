@@ -1,6 +1,6 @@
 // Caravans: two people, a donkey and a lantern, at home at a trading post. A post starts with one and can have up
 // to CARAVANS_PER_POST. The player gives each caravan a route in the post's menu: the post it goes to, the goods it
-// takes there and the goods it brings back (stalks, potatoes or nothing, each way). Beyond that it isn't steered: it
+// takes there and the goods it brings back (nothing or one of the goods, each way). Beyond that it isn't steered: it
 // is a role in the frame of the post.
 //
 // Its rules, checked every LOOK_EVERY while it rests beside its post:
