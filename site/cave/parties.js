@@ -1,6 +1,6 @@
 // Exploration parties: a donkey carrying provisions, three people and a lantern. A settlement equips one (20 stalks
 // and 10 potatoes), and the player walks it through the dark and founds a new settlement where it stands: a fire,
-// a tent, a woodpile and a larder, stocked with what the party carried (simulation.js, foundCamp). The game starts
+// a tent and two stockpiles, stocked with what the party carried (simulation.js, foundCamp). The game starts
 // with one.
 //
 // The party is an exception to the rule that the player only lays down infrastructure and assigns roles: it is
@@ -16,7 +16,7 @@ import { findPath, waypoints } from './paths.js?v=ASSET_VERSION';
 
 export const PARTY_LIGHT_SECONDS = 240;  // as long as a fire burns
 export const PARTY_SPEED = 0.0006;             // tiles per millisecond: a donkey's pace, slower than a lurker on the hunt
-// What the party carries into its new settlement: 14 stalks for the woodpile and 10 potatoes for the larder. The
+// What the party carries into its new settlement: 14 stalks for one stockpile and 10 potatoes for the other. The
 // other 6 of the 20 stalks it costs are the tent (4) and the fire (2).
 export const PARTY_SUPPLIES = { stalks: 14, potatoes: 10 };
 

@@ -6,9 +6,13 @@ export const MAP = 168;
 export const WALL = 1, FLOOR = 0, WATER = 2;
 export const TENT_LENGTH = 3, TENT_DEPTH = 2;  // tiles along i and along j
 export const FIRE_BURNS_SECONDS = 240;         // from full to out, unless someone feeds it
-export const PILE_SIZE = 2, PILE_HOLDS = 15;   // a woodpile covers 2 x 2 tiles and holds 15 stalks
-// Fields and larders cover 2 x 2 tiles as well; a larder holds 15 potatoes
-export const FIELD_SIZE = 2, LARDER_SIZE = 2, LARDER_HOLDS = 15;
+// A stockpile covers 2 x 2 tiles and holds 15 of one kind of goods, the kind the player chose for it
+export const PILE_SIZE = 2, PILE_HOLDS = 15;
+// What a stockpile can hold. Until December 2026 there were woodpiles for stalks and larders for potatoes; one
+// building with a choice keeps the build tools from growing by one for every new kind of goods.
+export const GOODS = ['stalks', 'potatoes'];
+// Fields cover 2 x 2 tiles as well
+export const FIELD_SIZE = 2;
 // A trading post covers 2 x 2 tiles, one to a settlement, with its caravan (caravans.js)
 export const POST_SIZE = 2;
 
@@ -75,7 +79,7 @@ export const world = {
   // range, which only needs the objects, is too dear to work out that often.
   objectChanges: 0,
   lightChanges: 0,
-  // Footprints ({ i, j, length, depth }) whose look in the static layer changed (a woodpile's stock, an object
+  // Footprints ({ i, j, length, depth }) whose look in the static layer changed (a stockpile's stock, an object
   // built or removed), for the renderer to redraw
   redraw: [],
   people: [],
@@ -87,7 +91,7 @@ export const world = {
   caravans: [],
   time: 0,          // milliseconds of simulation so far
   // Where the stalks went, for the balance check: harvested, burned in fires, wasted (fed to a fire past full),
-  // stored in and fetched from woodpiles, carried inside a tent by someone going home; and the food:
+  // stored in and fetched from stockpiles, carried inside a tent by someone going home; and the food:
   // potatoes dug and eaten, tents abandoned; potatoes the lurkers ate, buildings they brought down and parties they took
   tally: null,
   // The simulation's own random numbers, seeded with the cave, so the same cave and the
@@ -99,30 +103,35 @@ export const keyOf = (i, j) => i * MAP + j;
 
 // A fire with a full load of fuel, from 0 (out) to 1 (full)
 export const newFire = () => ({ type: 'fire', phase: Math.random() * 100, fuel: 1 });
-// An empty woodpile
-export const newPile = () => ({ type: 'pile', stalks: 0 });
+// An empty stockpile for `holds` (stalks or potatoes). It keeps a count of each kind: normally only the one it
+// holds, but after the player switches it to another kind, what it held before stays until workers have cleared it.
+export const newPile = (holds = 'stalks') => ({ type: 'pile', holds, stalks: 0, potatoes: 0 });
+// Whether a stockpile takes goods of a kind: it holds that kind, and nothing of another kind is left in it
+export const accepts = (object, kind) => object.type === 'pile' && object.holds === kind && GOODS.every(other => other === kind || !object[other]);
+// The room in a stockpile for goods of a kind: none unless it takes them
+export const roomIn = (object, kind) => (accepts(object, kind) ? PILE_HOLDS - object[kind] : 0);
+// Goods of another kind than the pile holds, waiting to be cleared out, or null
+export const toClear = object => (object.type === 'pile' ? GOODS.find(kind => kind !== object.holds && object[kind] > 0) ?? null : null);
 // A field, bare until a worker plants it: `growth` runs from 0 (just planted) to 1 (ripe)
 export const newField = () => ({ type: 'field', crop: 'potato', planted: false, growth: 0, stage: 0 });
 // A marker: a pole with a lantern that stretches the working range of the tents that reach it
 export const newMarker = () => ({ type: 'marker', phase: Math.random() * 100 });
-// An empty larder, the food store
-export const newLarder = () => ({ type: 'larder', potatoes: 0 });
 // A trading post: a stall under an awning, home to one caravan (caravans.js)
 export const newPost = () => ({ type: 'post' });
-// A tent eats once a minute from a larder near it; `hungrySince` is when it last found none (null while fed)
+// A tent eats once a minute from a stockpile of potatoes near it; `hungrySince` is when it last found none (null while fed)
 export const newTent = (variant, nextSpawn) => ({ type: 'tent', variant, nextSpawn, nextMeal: world.time + 60000, hungrySince: null, abandoned: false });
 export const tileOf = key => [Math.floor(key / MAP), key % MAP];
 
-// What building costs, in stalks taken from the woodpiles. Removing gives nothing back.
-export const COSTS = { fire: 2, tent: 4, pile: 0, field: 2, larder: 0, marker: 3, party: 20, post: 6 };
-// What costs potatoes as well, taken from the larders: an exploration party's provisions
+// What building costs, in stalks taken from the stockpiles. Removing gives nothing back.
+export const COSTS = { fire: 2, tent: 4, pile: 0, field: 2, marker: 3, party: 20, post: 6 };
+// What costs potatoes as well, taken from the stockpiles: an exploration party's provisions
 export const FOOD_COSTS = { party: 10 };
 
 // ---------- Settlements ----------
 //
 // Every object belongs to a settlement (`object.settlement`, a number). Settlements stay apart: each has its own
-// stock (its woodpiles and larders), its people work within its own range (range.js), and its tents eat from its
-// own larders. A new settlement is founded, never grown into: building takes the settlement whose range covers
+// stock (its stockpiles), its people work within its own range (range.js), and its tents eat from its
+// own stockpiles. A new settlement is founded, never grown into: building takes the settlement whose range covers
 // the spot (see settlementCovering in range.js).
 export const newSettlementId = () => {
   let highest = 0;
@@ -130,26 +139,26 @@ export const newSettlementId = () => {
   return highest + 1;
 };
 
-// The stalks in a settlement's woodpiles: what it has to build with
+// The stalks in a settlement's stockpiles: what it has to build with
 export const stock = settlement => {
   let stalks = 0;
   for (const object of world.objects.values()) if (object.type === 'pile' && object.settlement === settlement) stalks += object.stalks;
   return stalks;
 };
 
-// The potatoes in a settlement's larders
+// The potatoes in a settlement's stockpiles
 export const food = settlement => {
   let potatoes = 0;
-  for (const object of world.objects.values()) if (object.type === 'larder' && object.settlement === settlement) potatoes += object.potatoes;
+  for (const object of world.objects.values()) if (object.type === 'pile' && object.settlement === settlement) potatoes += object.potatoes;
   return potatoes;
 };
 
-// Take stalks for building at (i, j) from a settlement's woodpiles, the nearest first; or potatoes from its
-// larders (an exploration party takes provisions)
-const STORES = { stalks: 'pile', potatoes: 'larder' };
+// Take stalks for building at (i, j) from a settlement's stockpiles, the nearest first (and those that are being cleared of them before
+// all others); or potatoes (an exploration party takes provisions)
+// Piles that no longer hold the kind (switched to another) give first: they are to be cleared anyway
 export function pay(amount, i, j, settlement, kind = 'stalks') {
-  const stores = [...world.objects].filter(([, object]) => object.type === STORES[kind] && object.settlement === settlement && object[kind] > 0)
-    .map(([key, store]) => { const [si, sj] = tileOf(key); return { key, store, distance: Math.hypot(si - i, sj - j) }; })
+  const stores = [...world.objects].filter(([, object]) => object.type === 'pile' && object.settlement === settlement && object[kind] > 0)
+    .map(([key, store]) => { const [si, sj] = tileOf(key); return { key, store, distance: Math.hypot(si - i, sj - j) + (store.holds === kind ? 0 : -1000) }; })
     .sort((a, b) => a.distance - b.distance);
   for (const { key, store } of stores) {
     if (amount === 0) break;
@@ -159,7 +168,7 @@ export function pay(amount, i, j, settlement, kind = 'stalks') {
   }
 }
 
-const SIZES = { tent: [TENT_LENGTH, TENT_DEPTH], pile: [PILE_SIZE, PILE_SIZE], field: [FIELD_SIZE, FIELD_SIZE], larder: [LARDER_SIZE, LARDER_SIZE], post: [POST_SIZE, POST_SIZE] };
+const SIZES = { tent: [TENT_LENGTH, TENT_DEPTH], pile: [PILE_SIZE, PILE_SIZE], field: [FIELD_SIZE, FIELD_SIZE], post: [POST_SIZE, POST_SIZE] };
 export const footprint = object => SIZES[object.type] ?? [1, 1];
 
 // Ask the renderer to redraw the tiles under an object, after something about its look changed

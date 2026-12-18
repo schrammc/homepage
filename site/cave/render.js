@@ -188,7 +188,7 @@ function glow(x, y, color, radius, strength, depth) {
 }
 
 // Whatever stands behind a wall or in front of nothing visible: hidden parts of people, tents, fire pits and
-// woodpiles are filled in gray and outlined in white, so nothing the player built or relies on disappears.
+// stockpiles are filled in gray and outlined in white, so nothing the player built or relies on disappears.
 // The outline goes on the pixels just outside the hidden part, never over a visible part of an entity.
 const ghostFill = rgb('#8c8898'), ghostLine = rgb('#f2f0f6');
 function drawGhosts() {
@@ -448,8 +448,8 @@ function drawBar(centre, top, share, color) {
   }
 }
 
-// The same kind of bar above a 2 x 2 object: how full a woodpile (stalk green) or a larder (potato brown)
-// is, or how far a field has grown
+// The same kind of bar above a 2 x 2 object: how full a stockpile is (stalk green
+// for stalks, potato brown for potatoes), or how far a field has grown
 const barColors = { stalks: stalkColors[2], potatoes: potatoLight, crop: rgb('#6a9a3e'), hunger: invalidColor };
 function drawStockBar({ i, j, share, kind, above = 18 }) {
   const [x, y] = iso(i + PILE_SIZE / 2, j + PILE_SIZE / 2);

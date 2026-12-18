@@ -2,8 +2,8 @@
 // light and cost stalks; this wants a grown settlement at once). Used by tools/check.js in Node and in the
 // browser, so both measure the same settlement.
 //
-// Fires every 7 tiles outward from the middle of the cave, each with a starting base (tent, half-full woodpile,
-// full larder), until there are `tents` tents; then a field for every tent, in the best light within its range.
+// Fires every 7 tiles outward from the middle of the cave, each with a starting base (tent, half-full stockpile
+// of stalks, a full one of potatoes), until there are `tents` tents; then a field for every tent, in the best light within its range.
 
 export function buildColony({ world, MAP, keyOf, roomFor, newFire, newField, rebuildOccupancy, buildStartingBase, inWorkRange, fieldLight, FIELD_SIZE }, tents) {
   const spots = [];

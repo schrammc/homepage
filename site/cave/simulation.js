@@ -1,11 +1,11 @@
 // What happens on its own: fires burn down, grass, mushrooms and crops grow in the light, and tents eat from
-// the larders. The people, who come out of lit tents and work, are in people.js; how far they go, in range.js.
+// the stockpiles. The people, who come out of lit tents and work, are in people.js; how far they go, in range.js.
 //
 // The simulation advances in fixed steps of STEP milliseconds, whatever the display's
 // frame rate, so rules and their numbers behave the same on every machine and a game
 // can be paused, sped up or replayed. The renderer interpolates between steps.
 
-import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, LARDER_SIZE, LARDER_HOLDS, CROPS, hash, keyOf, tileOf, footprint, walkable, roomFor, rebuildOccupancy, redrawObject, newFire, newPile, newLarder, newTent, newSettlementId } from './world.js?v=ASSET_VERSION';
+import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, CROPS, hash, keyOf, tileOf, footprint, walkable, roomFor, rebuildOccupancy, redrawObject, newFire, newPile, newTent, newSettlementId } from './world.js?v=ASSET_VERSION';
 import { lightAt, lit, litToBuild, fireStrength, fieldLight, GRASS_GROWS_ABOVE, GRASS_DIES_BELOW, LIGHT_TO_WORK_IN } from './light.js?v=ASSET_VERSION';
 import { footprintInRange, coveredByAnother } from './range.js?v=ASSET_VERSION';
 import { updatePeople, doorSpots } from './people.js?v=ASSET_VERSION';
@@ -113,22 +113,23 @@ function updateFields(seconds) {
   }
 }
 
-// ---------- Eating: every tent eats a potato a minute from a larder near it ----------
+// ---------- Eating: every tent eats a potato a minute from a stockpile near it ----------
 
 export const EAT_EVERY = 60000;      // milliseconds between meals
 // How long a tent goes on without food before its people give up and leave for good: long enough to see it
 // coming and build a field, as trouble should build slowly
 export const STARVES_AFTER = 180000;
 
-// The key of the nearest larder of the tent's settlement within its range that has a potato, or null
+// The key of the nearest stockpile of the tent's settlement within its range that has a potato, or null (a pile
+// switched to another kind still feeds the tents while it holds potatoes)
 function larderFor(tentKey) {
   const [ti, tj] = tileOf(tentKey), settlement = world.objects.get(tentKey).settlement;
   let best = null, bestDistance = Infinity;
   for (const [key, object] of world.objects) {
-    if (object.type !== 'larder' || object.potatoes === 0 || object.settlement !== settlement) continue;
-    const [i, j] = tileOf(key), ci = i + LARDER_SIZE / 2 - 0.5, cj = j + LARDER_SIZE / 2 - 0.5;
+    if (object.type !== 'pile' || object.potatoes === 0 || object.settlement !== settlement) continue;
+    const [i, j] = tileOf(key), ci = i + PILE_SIZE / 2 - 0.5, cj = j + PILE_SIZE / 2 - 0.5;
     const distance = Math.hypot(ci - ti, cj - tj);
-    if (footprintInRange(tentKey, i, j, LARDER_SIZE, LARDER_SIZE) && distance < bestDistance) { best = key; bestDistance = distance; }
+    if (footprintInRange(tentKey, i, j, PILE_SIZE, PILE_SIZE) && distance < bestDistance) { best = key; bestDistance = distance; }
   }
   return best;
 }
@@ -142,7 +143,7 @@ function feedTents() {
       world.tally.eaten++;
       tent.nextMeal = world.time + EAT_EVERY;
       tent.hungrySince = null;
-      redrawObject(larder);  // the larder is drawn into the static layer
+      redrawObject(larder);  // the stockpile is drawn into the static layer
       continue;
     }
     // Hungry: try again every step, and give up after a while
@@ -158,12 +159,12 @@ function feedTents() {
 
 // ---------- The start ----------
 
-// The starting base: the fire generate() placed, a tent in its light, a half-full woodpile and a full larder
+// The starting base: the fire generate() placed, a tent in its light, a half-full stockpile of stalks and a full one of potatoes
 // (food for a quarter of an hour, time enough to build a field), everything else has to be paid for. Each goes where the most tiles around it stay open, so the base doesn't close a
 // passage, and about three tiles from the fire. An exploration party founds its camp the same way, with what it
-// carried in the woodpile and the larder (`supplies`). Returns the keys of the tent, woodpile and larder (null for
+// carried in the two stockpiles (`supplies`). Returns the keys of the tent and the stockpiles of stalks and potatoes (null for
 // any that found no room).
-export function buildStartingBase(fireI, fireJ, supplies = { stalks: Math.floor(PILE_HOLDS / 2), potatoes: LARDER_HOLDS }) {
+export function buildStartingBase(fireI, fireJ, supplies = { stalks: Math.floor(PILE_HOLDS / 2), potatoes: PILE_HOLDS }) {
   // A settlement of its own, the fire's if it has one already
   const fire = world.objects.get(keyOf(fireI, fireJ));
   const settlement = fire.settlement ??= newSettlementId();
@@ -234,13 +235,13 @@ export function buildStartingBase(fireI, fireJ, supplies = { stalks: Math.floor(
   const pile = place(PILE_SIZE, PILE_SIZE, inRange);
   if (pile) {
     built.pile = keyOf(pile.i, pile.j);
-    world.objects.set(built.pile, { ...newPile(), stalks: supplies.stalks, settlement });
+    world.objects.set(built.pile, { ...newPile('stalks'), stalks: supplies.stalks, settlement });
     rebuildOccupancy();
   }
-  const larder = place(LARDER_SIZE, LARDER_SIZE, inRange);
+  const larder = place(PILE_SIZE, PILE_SIZE, inRange);
   if (larder) {
     built.larder = keyOf(larder.i, larder.j);
-    world.objects.set(built.larder, { ...newLarder(), potatoes: supplies.potatoes, settlement });
+    world.objects.set(built.larder, { ...newPile('potatoes'), potatoes: supplies.potatoes, settlement });
     rebuildOccupancy();
   }
   return built;
@@ -266,8 +267,8 @@ function campFireSpot(partyI, partyJ) {
   return best;
 }
 
-// The party founds a settlement of its own where it stands: a fire, a tent, a woodpile with its 14 stalks and a
-// larder with its 10 potatoes, placed as the starting base is. The party is gone into it. Returns null once done,
+// The party founds a settlement of its own where it stands: a fire, a tent, a stockpile with its 14 stalks and
+// another with its 10 potatoes, placed as the starting base is. The party is gone into it. Returns null once done,
 // or why it can't, changing nothing: 'dark' (its lantern is out, and it stands in no other light), 'room' (no room
 // for the whole camp in the light), or 'near' and the settlement it would be too close to, as settlements stay
 // apart: nothing of the new camp may stand within another settlement's range.

@@ -2,7 +2,7 @@
 // for raised things, and redrawn only where something changes (redrawAreas) or grass grows (repaintTiles).
 // The frame (render.js) copies the visible part of it each frame and lights it.
 
-import { world, MAP, WALL, WATER, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, LARDER_SIZE, POST_SIZE, hash, keyOf, tileOf, footprint } from './world.js?v=ASSET_VERSION';
+import { world, MAP, WALL, WATER, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, POST_SIZE, hash, keyOf, tileOf, footprint } from './world.js?v=ASSET_VERSION';
 
 export const HALF_W = 12, HALF_H = 6;          // tiles are 24 x 12 pixels
 export const OX = MAP * HALF_W + 24, OY = 110;  // where tile (0, 0) sits in the static buffer
@@ -13,7 +13,7 @@ export const staticBuffer = new Uint32Array(SW * SH);
 // Glowing things are drawn on top later and use it to hide behind walls and tents.
 export const depthBuffer = new Uint16Array(SW * SH);
 let drawingDepth = 0;
-// For every static pixel an object (tent, fire pit, woodpile) drew: its depth, 0 for none. Where the depth buffer
+// For every static pixel an object (tent, fire pit, stockpile) drew: its depth, 0 for none. Where the depth buffer
 // ends up further forward than that, a wall or another object covers it, and the frame shows a ghost there.
 export const objectDepth = new Uint16Array(SW * SH);
 let drawingObject = false;
@@ -95,7 +95,7 @@ const canvasColors = ['#8c7656', '#7a6f5b', '#86604c', '#7d7a62'].map(rgb);
 const sackBody = rgb('#b08a5a'), sackShade = rgb('#7a5a38');
 const pitStone = rgb('#6b6670'), log = rgb('#5c3a22'), logDark = rgb('#4a2e1c');
 const grassStem = rgb('#5d7a37'), grassBlade = rgb('#789a44'), grassTip = rgb('#9cba58'), moss = rgb('#566b3a');
-// Mushroom stalks, from the root up to the tip, and the bud of a ripe one: in woodpiles here, growing and
+// Mushroom stalks, from the root up to the tip, and the bud of a ripe one: in stockpiles here, growing and
 // carried in the frame. A cooler green than the grass, which the warm firelight turns olive, so they stand out.
 export const stalkColors = ['#2f6a3c', '#3f8a4c', '#5aaa5e'].map(rgb), ripeBud = rgb('#f2ecc8'), ripeBudShadow = rgb('#c8bf92');
 
@@ -354,20 +354,31 @@ function drawTent(i, j, variant, abandoned) {
   }
 }
 
-// A woodpile: a dark bed with a post at each corner, and one bundle of stalks for each stalk it holds,
-// stacked like logs in a triangle of 5, 4, 3, 2 and 1, bottom first and back to front, so how full it is
-// shows at a glance
+// A stockpile: a dark bed with a post at each corner and a pennant on the back one, green for stalks and pale
+// brown for potatoes, so what it takes shows even when it is empty. Stalks lie on it in bundles, stacked like logs
+// in a triangle of 5, 4, 3, 2 and 1; potatoes in a heap of 3 x 3, 2 x 2 and 2; bottom first and back to front, so
+// how full it is shows at a glance. (Until December 2026 these were two buildings, woodpile and larder.)
 const pileGround = rgb('#33291f'), bundleShadow = rgb('#1f3a26');
 const PILE_EDGE = 0.15, PILE_INNER = PILE_SIZE - 2 * PILE_EDGE, BUNDLE_LENGTH = 1.1, BUNDLE_SPACING = 0.27, LAYER_HEIGHT = 3;
 // Where each bundle lies: across the bed (in tiles from its back edge) and its layer
 const pileSlots = [5, 4, 3, 2, 1].flatMap((count, layer) =>
   Array.from({ length: count }, (_, k) => [PILE_INNER / 2 + (k - (count - 1) / 2) * BUNDLE_SPACING, layer])).slice(0, PILE_HOLDS);
 
-function drawPile(i, j, stalks) {
+const pennantColors = { stalks: [rgb('#5aaa5e'), rgb('#3f8a4c')], potatoes: [rgb('#d8c4a0'), rgb('#a89c88')] };
+function drawStockpile(i, j, pile) {
   const bi = i + PILE_EDGE, bj = j + PILE_EDGE;
   polygon([iso(bi, bj), iso(bi + PILE_INNER, bj), iso(bi + PILE_INNER, bj + PILE_INNER), iso(bi, bj + PILE_INNER)], pileGround);
-  const post = (a, b) => { const [x, y] = iso(bi + a, bj + b); for (let h = 0; h < 6; h++) dot(x, y - h, h === 5 ? log : logDark); };
-  post(0, 0); post(PILE_INNER, 0); post(0, PILE_INNER);
+  const post = (a, b, height = 6) => { const [x, y] = iso(bi + a, bj + b); for (let h = 0; h < height; h++) dot(x, y - h, h === height - 1 ? log : logDark); };
+  post(0, 0, 11); post(PILE_INNER, 0); post(0, PILE_INNER);
+  // The pennant, flying from the top of the back post
+  const [px, py] = iso(bi, bj), [light, dark] = pennantColors[pile.holds];
+  for (let k = 0; k < 4; k++) for (let h = 0; h <= (3 - k) >> 1; h++) dot(px + 1 + k, py - 10 + h + (k >> 1), k === 3 || h ? dark : light);
+  if (pile.potatoes) drawPotatoes(bi, bj, pile.potatoes);
+  else drawBundles(bi, bj, pile.stalks);
+  post(PILE_INNER, PILE_INNER);
+}
+
+function drawBundles(bi, bj, stalks) {
   const start = (PILE_INNER - BUNDLE_LENGTH) / 2;
   for (const [across, layer] of pileSlots.slice(0, stalks)) {
     // A bundle lies along i: a dark underside, a lighter top, and the buds at its front end
@@ -380,7 +391,6 @@ function drawPile(i, j, stalks) {
       dot(x, y - 1, t === steps ? ripeBud : t === steps - 1 ? ripeBudShadow : stalkColors[t % 4 === 1 ? 2 : 1]);
     }
   }
-  post(PILE_INNER, PILE_INNER);
 }
 
 // A field: dark, dug soil in furrows along i. The crop on it is drawn each frame (drawCrop), as it grows.
@@ -403,21 +413,17 @@ function drawField(i, j) {
 // Where the plants stand on a field: on every other furrow, three to a row
 export const cropSpots = [1, 3].flatMap(k => [0.25, 0.5, 0.75].map(along => [FIELD_EDGE + along * (FIELD_SIZE - 2 * FIELD_EDGE), FIELD_EDGE + (k + 0.5) * (FIELD_SIZE - 2 * FIELD_EDGE) / FURROWS]))
   .concat([[FIELD_EDGE + 0.375 * (FIELD_SIZE - 2 * FIELD_EDGE), FIELD_EDGE + 4.5 * (FIELD_SIZE - 2 * FIELD_EDGE) / FURROWS], [FIELD_EDGE + 0.625 * (FIELD_SIZE - 2 * FIELD_EDGE), FIELD_EDGE + 4.5 * (FIELD_SIZE - 2 * FIELD_EDGE) / FURROWS]]);
-// A larder: a bed of planks with a post at each corner and the potatoes heaped on it, 3 x 3, then 2 x 2,
-// then two on top, so how full it is shows at a glance
-const larderGround = rgb('#3d2c1e'), potatoDark = rgb('#645a4a');
+// Potatoes heaped on a stockpile
+const potatoDark = rgb('#645a4a');
 export const potatoLight = rgb('#a89c88');
-const LARDER_EDGE = 0.15, LARDER_INNER = LARDER_SIZE - 2 * LARDER_EDGE, POTATO_SPACING = 0.36, POTATO_HEIGHT = 3;
+const POTATO_SPACING = 0.36, POTATO_HEIGHT = 3;
 const potatoSlots = [
   ...[-1, 0, 1].flatMap(a => [-1, 0, 1].map(b => [a, b, 0])),
   ...[-0.5, 0.5].flatMap(a => [-0.5, 0.5].map(b => [a, b, 1])),
   [-0.25, 0, 2], [0.25, 0, 2],
 ];
-function drawLarder(i, j, potatoes) {
-  const bi = i + LARDER_EDGE, bj = j + LARDER_EDGE, middle = LARDER_INNER / 2;
-  polygon([iso(bi, bj), iso(bi + LARDER_INNER, bj), iso(bi + LARDER_INNER, bj + LARDER_INNER), iso(bi, bj + LARDER_INNER)], larderGround);
-  const post = (a, b) => { const [x, y] = iso(bi + a, bj + b); for (let h = 0; h < 5; h++) dot(x, y - h, h === 4 ? log : logDark); };
-  post(0, 0); post(LARDER_INNER, 0); post(0, LARDER_INNER);
+function drawPotatoes(bi, bj, potatoes) {
+  const middle = PILE_INNER / 2;
   // Back to front within each layer, bottom layer first
   const shown = potatoSlots.slice(0, potatoes).sort((p, q) => p[2] - q[2] || (p[0] + p[1]) - (q[0] + q[1]));
   for (const [a, b, layer] of shown) {
@@ -425,7 +431,6 @@ function drawLarder(i, j, potatoes) {
     dot(x - 1, y, potatoDark); dot(x, y, potatoDark); dot(x + 1, y, potatoDark);
     dot(x - 1, y - 1, potatoLight); dot(x, y - 1, potatoLight); dot(x + 1, y - 1, potatoDark);
   }
-  post(LARDER_INNER, LARDER_INNER);
 }
 
 // A trading post: a counter of planks with goods on it, under an awning striped red and cream on four poles,
@@ -527,8 +532,7 @@ function drawTile(i, j, drawAt) {
   drawingObject = true;
   if (object.type === 'tent') drawTent(ai, aj, object.variant, object.abandoned);
   if (object.type === 'fire') drawFirePit(ai, aj);
-  if (object.type === 'pile') drawPile(ai, aj, object.stalks);
-  if (object.type === 'larder') drawLarder(ai, aj, object.potatoes);
+  if (object.type === 'pile') drawStockpile(ai, aj, object);
   if (object.type === 'marker') drawMarker(ai, aj);
   if (object.type === 'post') drawPost(ai, aj);
   drawingObject = false;

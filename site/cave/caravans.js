@@ -5,8 +5,8 @@
 //
 // Its rules, checked every LOOK_EVERY while it rests beside its post:
 // - It goes only if there is something to carry, one way or the other. A camp gives up to STACK of a kind, but
-//   never so much that it keeps fewer than KEEPS, and never more than the other end has room for (woodpiles for
-//   stalks, larders for potatoes). With nothing to carry either way it stays at home.
+//   never so much that it keeps fewer than KEEPS, and never more than the other end has room for (the stockpiles
+//   that hold that kind). With nothing to carry either way it stays at home.
 // - It loads what it takes there from its own camp's stores, nearest to its post first, and walks.
 // - There it puts the goods into that camp's stores, nearest to that post first, loads what it brings back by the
 //   same rules, and walks home, where it unloads into its own stores.
@@ -15,16 +15,14 @@
 // travels and never runs out, so the lurkers keep away; at home it is put out. If its post is taken away the
 // caravan goes with it; if the post it is going to is, it turns back.
 
-import { world, PILE_HOLDS, LARDER_HOLDS, POST_SIZE, tileOf, walkable, pay, redrawObject } from './world.js?v=ASSET_VERSION';
+import { world, GOODS, POST_SIZE, tileOf, walkable, pay, redrawObject, roomIn } from './world.js?v=ASSET_VERSION';
 import { findPath, waypoints } from './paths.js?v=ASSET_VERSION';
 import { PARTY_SPEED } from './parties.js?v=ASSET_VERSION';
 
 export const STACK = 20, KEEPS = 10, CARAVANS_PER_POST = 2;
 // A post comes with one caravan; another costs this much, from the post's own camp
 export const CARAVAN_COSTS = { stalks: 10, potatoes: 10 };
-// What a caravan can carry, and where each kind is kept
-export const GOODS = ['stalks', 'potatoes'];
-const STORES = { stalks: { type: 'pile', holds: PILE_HOLDS }, potatoes: { type: 'larder', holds: LARDER_HOLDS } };
+export { GOODS };
 const LOOK_EVERY = 5000;
 
 const hairColors = ['#3b2a22', '#6b4a2a', '#2a2a2e', '#8a6a3a'];
@@ -68,20 +66,20 @@ export const postOf = settlement => {
 
 // ---------- A settlement's stores, of either kind ----------
 
-const storesOf = (settlement, kind) => [...world.objects].filter(([, object]) => object.type === STORES[kind].type && object.settlement === settlement);
-export const held = (settlement, kind) => storesOf(settlement, kind).reduce((sum, [, store]) => sum + store[kind], 0);
-export const room = (settlement, kind) => storesOf(settlement, kind).reduce((sum, [, store]) => sum + STORES[kind].holds - store[kind], 0);
+const storesOf = settlement => [...world.objects].filter(([, object]) => object.type === 'pile' && object.settlement === settlement);
+export const held = (settlement, kind) => storesOf(settlement).reduce((sum, [, store]) => sum + store[kind], 0);
+export const room = (settlement, kind) => storesOf(settlement).reduce((sum, [, store]) => sum + roomIn(store, kind), 0);
 // What a camp gives of a kind: up to a stack, keeping its reserve
 const spare = (settlement, kind) => Math.max(0, held(settlement, kind) - KEEPS);
 
 // Put `amount` into a settlement's stores of the kind, nearest to (i, j) first; returns what didn't fit
 function store(settlement, kind, amount, i, j) {
-  const stores = storesOf(settlement, kind)
+  const stores = storesOf(settlement)
     .map(([key, object]) => { const [si, sj] = tileOf(key); return { key, object, distance: Math.hypot(si - i, sj - j) }; })
     .sort((a, b) => a.distance - b.distance);
   for (const { key, object } of stores) {
     if (!amount) break;
-    const put = Math.min(amount, STORES[kind].holds - object[kind]);
+    const put = Math.min(amount, roomIn(object, kind));
     if (!put) continue;
     object[kind] += put; amount -= put;
     redrawObject(key);

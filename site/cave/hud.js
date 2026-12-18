@@ -83,20 +83,20 @@ const icons = {
   },
   pile: {
     rows: [
-      '............',
-      '............',
-      '.....GB.....',
-      '.....gg.....',
-      '...GB..GB...',
-      '...gg..gg...',
-      '.GB..GB..GB.',
-      '.gg..gg..gg.',
-      'pp.pp..pp.pp',
+      '.sff........',
+      '.sfff.......',
+      '.sf.........',
+      '.s..GB......',
+      '.s..gg......',
+      '.sGB..LLl...',
+      '.sgg.LLlld..',
+      'GB..GBLlldd.',
+      'gg..gglldd..',
       'pppppppppppp',
-      '............',
+      'p..........p',
       '............',
     ],
-    colors: { G: '#5aaa5e', g: '#2f6a3c', B: '#f2ecc8', p: '#33291f' },
+    colors: { G: '#5aaa5e', g: '#2f6a3c', B: '#f2ecc8', p: '#33291f', s: '#6b4428', f: '#5aaa5e', L: '#d8c4a0', l: '#a89c88', d: '#645a4a' },
   },
   field: {
     rows: [
@@ -114,23 +114,6 @@ const icons = {
       'ffffffffffff',
     ],
     colors: { G: '#6a9a3e', g: '#3f6a2c', r: '#4a3829', f: '#2a1f17' },
-  },
-  larder: {
-    rows: [
-      '............',
-      '............',
-      '.....ll.....',
-      '....lLLd....',
-      '...ldd.ll...',
-      '..lLLdlLLd..',
-      '..ldd.ldd...',
-      '.lLLdlLLdll.',
-      '.lddlldd.LLd',
-      'pppppppppppp',
-      'p..........p',
-      '............',
-    ],
-    colors: { l: '#8a7456', L: '#c4ad88', d: '#5e4a34', p: '#4a2e1c' },
   },
   marker: {
     rows: [
@@ -297,12 +280,11 @@ function wrap(sentence, limit) {
 
 export const TOOLS = [
   { tool: 'fire', label: 'Fire', key: '1' }, { tool: 'tent', label: 'Tent', key: '2' },
-  { tool: 'pile', label: 'Wood', key: '3' }, { tool: 'field', label: 'Field', key: '4' },
-  { tool: 'larder', label: 'Larder', key: '5' }, { tool: 'marker', label: 'Marker', key: '6' },
-  { tool: 'remove', label: 'Remove', key: '7' }, { tool: 'party', label: 'Party', key: '8' },
-  { tool: 'post', label: 'Trade', key: '9' },
+  { tool: 'pile', label: 'Pile', key: '3' }, { tool: 'field', label: 'Field', key: '4' },
+  { tool: 'marker', label: 'Marker', key: '5' }, { tool: 'remove', label: 'Remove', key: '6' },
+  { tool: 'party', label: 'Party', key: '7' }, { tool: 'post', label: 'Trade', key: '8' },
 ];
-// Narrow enough for nine buttons, the stock and the last column (Inspect over the speed) in a window 1400 pixels
+// Narrow enough for eight buttons (nine until one stockpile replaced woodpile and larder), the stock and the last column (Inspect over the speed) in a window 1400 pixels
 // wide (700 game pixels): the stock stands in two rows, each a small icon and its number
 const BUTTON = { w: 27 * UI, h: 28 * UI }, GAP = 2 * UI, PAD = 3 * UI, STOCK_W = 34 * UI;
 const LAST_W = (textWidth('F') + Math.max(textWidth('Inspect'), textWidth('Speed 2x')) + 11) * UI, HALF_H = (BUTTON.h - GAP) / 2;
@@ -389,7 +371,7 @@ export function drawHud(frame, viewWidth, viewHeight, state) {
     const cost = state.costs[button.tool];
     if (cost !== undefined) {
       const costText = String(cost);
-      // A party's cost shows in stalks; red as well when the larders are short of its potatoes
+      // A party's cost shows in stalks; red as well when the stockpiles are short of its potatoes
       const affordable = state.stock >= cost && state.food >= (state.foodCosts?.[button.tool] ?? 0);
       text(costText, button.x + button.w - (3 + textWidth(costText)) * UI, button.y + 3 * UI, affordable ? colors.stalks : colors.short);
     }
@@ -398,51 +380,52 @@ export function drawHud(frame, viewWidth, viewHeight, state) {
   }
 }
 
-// ---------- A trading post's menu ----------
+// ---------- The menu of a trading post or a stockpile ----------
 //
-// Opened by clicking a post: its name (Rename), and for each caravan what it is doing and its route, as three values
-// that change with a click (the post it goes to, what it takes there, what it brings back), and a button for another
-// caravan. `model`, from main.js: { name, subtitle, caravans: [{ title, status, to, there, back }], canAdd, addLabel,
-// canAfford (else the add button's text is red) }.
-// One layout for drawing and clicking, like the HUD's.
+// Opened by clicking the building. A name (with Rename, for a post) and X, then blocks: for each caravan of a post,
+// or for a stockpile, a title, what it is doing, and values that change with a click (a caravan's route, what a
+// pile stores); and an add button, for another caravan. `model`, from main.js: { name, subtitle, rename,
+// blocks: [{ title, status, rows: [{ action, label, value }] }], add: { label, short } or null }, `short` for an
+// add button whose cost the camp can't pay (its text red). One layout for drawing and clicking, like the HUD's.
 
 const MENU = { x: 6, y: 24, pad: 5, column: 150, gap: 8, row: 11, button: 9, labelW: 52, statusLines: 3 };
-// A caravan's part of the menu has a fixed height, so a status that grows a line never moves the buttons under the
-// pointer
-const CARAVAN_H = 8 + 7 * MENU.statusLines + 2 + 3 * MENU.row + 4;
+// A block has a fixed height for its rows, so a status that grows a line never moves the buttons under the pointer
+const blockHeight = rows => 8 + 7 * MENU.statusLines + 2 + rows * MENU.row + 4;
 
-// Two caravans side by side where the view is wide enough, else one above the other
+// Two blocks side by side where the view is wide enough, else one above the other
 function menuLayout(model, viewWidth) {
   const u = UI, x = MENU.x * u, left = x + MENU.pad * u;
+  const slots = model.blocks.length + (model.add ? 1 : 0);
   const twoWide = 2 * MENU.column + MENU.gap + 2 * MENU.pad + 2 * MENU.x;
-  const columns = viewWidth / u >= twoWide ? 2 : 1;
+  const columns = slots > 1 && viewWidth / u >= twoWide ? 2 : 1;
   const innerW = (columns * MENU.column + (columns - 1) * MENU.gap) * u, columnW = MENU.column * u;
+  const rowsAtMost = Math.max(1, ...model.blocks.map(block => block.rows.length)), height = blockHeight(rowsAtMost) * u;
   const items = [], texts = [];
   const top = MENU.y * u + MENU.pad * u;
   texts.push({ line: model.name, x: left, y: top, color: colors.text, size: 2 });
   const closeW = (textWidth('X') + 6) * u, renameW = (textWidth('Rename') + 6) * u;
   items.push({ menu: true, action: 'close', label: 'X', x: left + innerW - closeW, y: top, w: closeW, h: MENU.button * u });
-  items.push({ menu: true, action: 'rename', label: 'Rename', x: left + innerW - closeW - 2 * u - renameW, y: top, w: renameW, h: MENU.button * u });
+  if (model.rename) items.push({ menu: true, action: 'rename', label: 'Rename', x: left + innerW - closeW - 2 * u - renameW, y: top, w: renameW, h: MENU.button * u });
   texts.push({ line: model.subtitle, x: left, y: top + 13 * u, color: colors.dim });
   const blocksTop = top + 23 * u;
-  const slot = index => ({ x: left + (index % columns) * (columnW + MENU.gap * u), y: blocksTop + Math.floor(index / columns) * CARAVAN_H * u });
-  model.caravans.forEach((caravan, index) => {
-    const { x: cx, y: cy } = slot(index);
-    let y = cy;
-    texts.push({ line: caravan.title, x: cx, y, color: colors.chosen });
+  const slot = index => ({ x: left + (index % columns) * (columnW + MENU.gap * u), y: blocksTop + Math.floor(index / columns) * height });
+  model.blocks.forEach((block, index) => {
+    const { x: bx, y: by } = slot(index);
+    let y = by;
+    texts.push({ line: block.title, x: bx, y, color: colors.chosen });
     y += 8 * u;
-    wrap(caravan.status, MENU.column).slice(0, MENU.statusLines).forEach((line, k) => texts.push({ line, x: cx, y: y + k * 7 * u, color: colors.dim }));
+    wrap(block.status, MENU.column).slice(0, MENU.statusLines).forEach((line, k) => texts.push({ line, x: bx, y: y + k * 7 * u, color: colors.dim }));
     y += (7 * MENU.statusLines + 2) * u;
-    for (const [action, label] of [['to', 'Goes to'], ['there', 'Takes there'], ['back', 'Brings back']]) {
-      texts.push({ line: label, x: cx, y: y + 2 * u, color: colors.text });
-      items.push({ menu: true, action, index, label: `< ${caravan[action]} >`, x: cx + MENU.labelW * u, y, w: columnW - MENU.labelW * u, h: MENU.button * u });
+    for (const { action, label, value } of block.rows) {
+      texts.push({ line: label, x: bx, y: y + 2 * u, color: colors.text });
+      items.push({ menu: true, action, index, label: `< ${value} >`, x: bx + MENU.labelW * u, y, w: columnW - MENU.labelW * u, h: MENU.button * u });
       y += MENU.row * u;
     }
   });
-  let bottom = blocksTop + Math.ceil(model.caravans.length / columns) * CARAVAN_H * u;
-  if (model.canAdd) {
-    const { x: ax, y: ay } = slot(model.caravans.length);
-    items.push({ menu: true, action: 'add', label: model.addLabel, short: !model.canAfford, x: ax, y: ay, w: columnW, h: MENU.button * u });
+  let bottom = blocksTop + Math.ceil(model.blocks.length / columns) * height;
+  if (model.add) {
+    const { x: ax, y: ay } = slot(model.blocks.length);
+    items.push({ menu: true, action: 'add', label: model.add.label, short: model.add.short, x: ax, y: ay, w: columnW, h: MENU.button * u });
     bottom = Math.max(bottom, ay + MENU.row * u);
   }
   const panel = { x, y: MENU.y * u, w: innerW + 2 * MENU.pad * u, h: bottom - MENU.y * u + (MENU.pad - 4) * u };
@@ -450,13 +433,13 @@ function menuLayout(model, viewWidth) {
 }
 
 // What the menu has at (x, y): one of its buttons, { menu: true, panel: true } for the rest of it, or null
-export function postMenuAt(x, y, model, viewWidth) {
+export function objectMenuAt(x, y, model, viewWidth) {
   const { panel, items } = menuLayout(model, viewWidth);
   for (const item of items) if (inside(item, x, y)) return item;
   return inside(panel, x, y) ? { menu: true, panel: true } : null;
 }
 
-export function drawPostMenu(frame, viewWidth, viewHeight, model, hovered) {
+export function drawObjectMenu(frame, viewWidth, viewHeight, model, hovered) {
   out = frame; width = viewWidth; height = viewHeight;
   const { panel, items, texts } = menuLayout(model, viewWidth);
   block(panel.x, panel.y, panel.w, panel.h, colors.panel, 0.92);

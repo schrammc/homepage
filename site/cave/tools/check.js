@@ -144,7 +144,7 @@ async function snapshots(directory) {
   await take('3-after-40s');
 
   // Remove the first fire, let the dark come back, and pan the camera with the keyboard
-  await page.keyboard.press('7');
+  await page.keyboard.press('6');
   await page.mouse.click(middle[0], middle[1]);
   await page.keyboard.down('ArrowLeft');
   await page.clock.runFor(400);
@@ -240,7 +240,7 @@ async function measurePerformance() {
 }
 
 // The simulation alone, in Node: no browser, no frames, so half an hour of game time takes a second or two.
-// Every cave starts with its base (fire, tent, half-full woodpile) and nobody builds anything.
+// Every cave starts with its base (fire, tent, half-full stockpile of stalks) and nobody builds anything.
 const BALANCE_SEEDS = [424242, 99, 7, 1, 2, 3, 4, 5, 6, 8];
 async function balance(withField, minutes, seeds) {
   // With the same ?v suffix as the modules use among themselves, so each is loaded once
@@ -285,9 +285,9 @@ async function balance(withField, minutes, seeds) {
       if (light <= bestLight) continue;
       const key = keyOf(i, j);
       world.objects.set(key, { ...newField(), settlement: 1 }); rebuildOccupancy();
-      // A field also blocks the walk the range is made of: the woodpile and larder must stay within it
+      // A field also blocks the walk the range is made of: the stockpiles must stay within it
       const closesPassage = reachable(startI, startJ) < before - FIELD_SIZE * FIELD_SIZE
-        || [...world.objects].some(([store, object]) => (object.type === 'pile' || object.type === 'larder')
+        || [...world.objects].some(([store, object]) => object.type === 'pile'
           && !footprintInRange(tentKey, Math.floor(store / MAP), store % MAP, 2, 2));
       world.objects.delete(key); rebuildOccupancy();
       if (!closesPassage) { bestLight = light; best = target; }
@@ -299,7 +299,7 @@ async function balance(withField, minutes, seeds) {
   console.log(`${minutes} minutes of game time per cave, ${withField ? 'one field added at the start' : 'nothing built'}. A fire burns ${burnsPerMinute.toFixed(1)} stalks a minute.`);
   console.log('Beds: lit beds in the tent\'s range after one minute, and what they give together in stalks a minute.');
   console.log('Fuel: lowest, average and last; then every five minutes. Stalks: totals over the whole run.\n');
-  console.log('Food: potatoes in the larders at the start and end, dug, eaten, and when the tent was abandoned.\n');
+  console.log('Food: potatoes in the stockpiles at the start and end, dug, eaten, and when the tent was abandoned.\n');
   console.log('seed      beds  stalks/min   fuel low  avg  end   every 5 min                      stock      harvested burned wasted stored fetched inside');
   const started = Date.now();
   for (const seed of seeds) {
@@ -456,14 +456,14 @@ async function stressFrames(mapSize) {
     let started = performance.now();
     layer.buildStatic();
     const build = performance.now() - started;
-    // Redrawing around every woodpile, one at a time, as the loop does when their stock changes
+    // Redrawing around every stockpile, one at a time, as the loop does when their stock changes
     const piles = [...world.objects].filter(([, object]) => object.type === 'pile').map(([key]) => key);
     started = performance.now();
     for (const key of piles) { worldModule.redrawObject(key); layer.redrawAreas(world.redraw.splice(0)); }
     return { redraws, build, redraw: (performance.now() - started) / piles.length, people: world.people.length };
   }, [STRESS_TENTS, keepFiresBurning.toString()]);
   console.log(`Browser: ${report.people} people after three minutes; the static layer takes ${report.build.toFixed(1)} ms to build in full,`
-    + ` ${report.redraw.toFixed(2)} ms to redraw around a woodpile; ${report.redraws} redraws asked for in the third minute`);
+    + ` ${report.redraw.toFixed(2)} ms to redraw around a stockpile; ${report.redraws} redraws asked for in the third minute`);
   // Centred on the colony, where the fires and people are
   await page.mouse.move(0, 0);
   await page.evaluate(() => { window.renderTimes = []; });
@@ -526,7 +526,7 @@ async function roundtrip(seeds, minutes) {
       rebuildOccupancy();
       world.caravans.push(newCaravan(keyOf(best.i, best.j)));
     }
-    // Routes both ways, for goods the camps have beyond their reserve at the start: the first camp (a full larder)
+    // Routes both ways, for goods the camps have beyond their reserve at the start: the first camp (a full stockpile of potatoes)
     // sends potatoes and fetches stalks, the second (14 stalks) sends stalks
     const [first, second] = world.caravans;
     if (first && second) {

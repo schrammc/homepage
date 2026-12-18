@@ -1,6 +1,6 @@
 // Lurkers: four-legged creatures of the dark, black, with glowing red eyes. They never set foot on lit ground
 // (LIGHT_TO_WORK_IN, the light people work in). They come up to the edge of the light, lurk there a while and
-// withdraw again. Where a light has gone out they eat the potatoes in the larders left in the dark, and gnaw at
+// withdraw again. Where a light has gone out they eat the potatoes in the stockpiles left in the dark, and gnaw at
 // whatever else was built there until it falls, and an exploration party whose lantern has gone out in the dark is
 // theirs. Nothing fights them: light is the only defence, and once the
 // ground under one is lit, it runs for the dark, across the light if it has to. Those too far from any light to sense it roam the dark on their own, and
@@ -32,7 +32,7 @@ const SCENTS_PREY_WITHIN = 25;
 const CATCHES_WITHIN = 0.8;
 const EATS_EVERY = 4000;               // milliseconds per potato, per lurker
 // Seconds one lurker takes to bring a building down; two take half as long
-const TOUGHNESS = { tent: 180, fire: 120, pile: 90, larder: 120, field: 60, marker: 60, post: 120 };
+const TOUGHNESS = { tent: 180, fire: 120, pile: 90, field: 60, marker: 60, post: 120 };
 const FIELDS_EVERY = 2000;             // milliseconds of game time between new flow fields
 
 // How far from the light a lurker senses it, in steps (the lurkers' way to it is worked out that far): one further
@@ -172,7 +172,7 @@ function feed(lurker, delta) {
   if (!object) return false;
   const [i, j] = tileOf(key), [length, depth] = footprint(object);
   if (!inDark(i, j, length, depth)) return false;
-  if (object.type === 'larder' && object.potatoes > 0) {
+  if (object.type === 'pile' && object.potatoes > 0) {
     if (world.time >= lurker.nextBite) {
       object.potatoes--;
       world.tally.lurkersAte++;

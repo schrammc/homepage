@@ -1,9 +1,9 @@
 // The people: up to three per tent, who come out while it is lit, work for the tent and go home in the dark.
 // Everyone is a worker for now, with one short priority list (chooseTask): deliver what you carry, harvest
-// stalks for the fires, fetch from a woodpile, dig up and plant the fields, harvest for the woodpile, wander.
+// stalks for the fires, fetch from a stockpile, dig up and plant the fields, harvest for a stockpile, wander.
 // Where they may go is the tent's range (range.js).
 
-import { world, TENT_LENGTH, TENT_DEPTH, PILE_HOLDS, LARDER_HOLDS, CROPS, keyOf, tileOf, footprint, walkable, redrawObject, fires } from './world.js?v=ASSET_VERSION';
+import { world, TENT_LENGTH, TENT_DEPTH, CROPS, keyOf, tileOf, footprint, walkable, redrawObject, fires, roomIn, toClear } from './world.js?v=ASSET_VERSION';
 import { lightAt, lit, fieldLight, LIGHT_TO_WORK_IN, GRASS_GROWS_ABOVE } from './light.js?v=ASSET_VERSION';
 import { findPath, waypoints } from './paths.js?v=ASSET_VERSION';
 import { inWorkRange, footprintInRange } from './range.js?v=ASSET_VERSION';
@@ -78,9 +78,9 @@ function pathLength(person) {
 export const FUEL_PER_STALK = 0.1;
 const FIRE_WANTS_FUEL_BELOW = 0.9;
 // A fire at full reach (above half) with a reserve: when every fire near a tent is this well fed, stalks go
-// to a woodpile, and only below it are stalks fetched back from one
+// to a stockpile, and only below it are stalks fetched back from one
 const WELL_FED = 0.75;
-const FETCH_AT_ONCE = 4;          // stalks taken from a woodpile in one go, at most
+const FETCH_AT_ONCE = 4;          // stalks taken from a stockpile in one go, at most
 const HARVEST_MILLISECONDS = 1500, FEED_MILLISECONDS = 800, STORE_MILLISECONDS = 800, FIELD_MILLISECONDS = 2500;
 
 const nearTent = (person, i, j) => inWorkRange(person.tent, i, j);
@@ -121,12 +121,12 @@ function firesToFeed(person) {
 }
 
 // Whether every fire of the settlement in range burns at full reach with fuel to spare, counting what is on its way:
-// then stalks go to a woodpile
+// then stalks go to a stockpile
 function allFiresWellFed(person) {
   return settlementFires(person).every(fire => fire.expected >= WELL_FED);
 }
 
-// The objects of a type (woodpiles, larders, fields) of the person's settlement that its range reaches, any tile
+// The objects of a type (stockpiles, fields) of the person's settlement that its range reaches, any tile
 // of them, and for which wanted(object, i, j) holds: { key, i, j, length, depth, object }
 function placesNear(person, type, wanted = () => true) {
   const found = [], settlement = settlementOfPerson(person);
@@ -137,22 +137,22 @@ function placesNear(person, type, wanted = () => true) {
   }
   return found;
 }
-// What others are already carrying to a woodpile or a larder, or are on the way to take from it: a store that will
+// What others are already carrying to a stockpile, or are on the way to take from it: a store that will
 // be full (or empty) once they are done isn't one more worker's goal
 function onTheWay(person, key) {
   let bringing = 0, taking = 0;
   for (const other of world.people) {
     if (other === person || other.store !== key) continue;
     if (other.task === 'store' || other.task === 'storing') bringing += other.carrying;
-    if (other.task === 'fetch' || other.task === 'fetching') taking += FETCH_AT_ONCE;
+    if (other.task === 'fetch' || other.task === 'fetching' || other.task === 'clear' || other.task === 'clearing') taking += FETCH_AT_ONCE;
   }
   return { bringing, taking };
 }
-// Room left in a store once what is carried there has arrived, and what is left in a woodpile once those on the
-// way to it have taken theirs
-const roomLeft = (person, store, i, j) => (store.type === 'pile' ? PILE_HOLDS - store.stalks : LARDER_HOLDS - store.potatoes) - onTheWay(person, keyOf(i, j)).bringing;
-const stalksLeft = (person, pile, i, j) => pile.stalks - onTheWay(person, keyOf(i, j)).taking;
-const hasRoom = person => (store, i, j) => roomLeft(person, store, i, j) > 0;
+// Room left in a stockpile for goods of a kind once what is carried there has arrived (none if it doesn't take
+// them), and what is left of a kind in a pile once those on the way to it have taken theirs
+const roomLeft = (person, store, i, j, kind) => roomIn(store, kind) - onTheWay(person, keyOf(i, j)).bringing;
+const left = (person, pile, i, j, kind) => pile[kind] - onTheWay(person, keyOf(i, j)).taking;
+const hasRoom = (person, kind) => (store, i, j) => roomLeft(person, store, i, j, kind) > 0;
 
 // How many of what others of the settlement are about to harvest (stalks) or dig up (potatoes) will need a place
 function aboutTo(person, tasks, amountOf) {
@@ -161,12 +161,13 @@ function aboutTo(person, tasks, amountOf) {
   for (const other of world.people) if (other !== person && tasks.includes(other.task) && settlementOfPerson(other) === settlement) amount += amountOf(other);
   return amount;
 }
-// The room left in the settlement's stores of a type within reach, once what is carried there and what others are
-// about to bring in has arrived
-function storeRoomAfterOthers(person, type) {
-  const room = placesNear(person, type).reduce((sum, place) => sum + Math.max(0, roomLeft(person, place.object, place.i, place.j)), 0);
-  const coming = type === 'pile' ? aboutTo(person, ['harvest', 'harvesting'], other => other.patch?.dots.length ?? 0)
-    : aboutTo(person, ['dig', 'digging'], () => CROPS.potato.harvest);
+// The room left for goods of a kind in the settlement's stockpiles within reach, once what is carried there and
+// what others are about to bring in (harvest, dig up or clear out of another pile) has arrived
+function storeRoomAfterOthers(person, kind) {
+  const room = placesNear(person, 'pile').reduce((sum, place) => sum + Math.max(0, roomLeft(person, place.object, place.i, place.j, kind)), 0);
+  const coming = (kind === 'stalks' ? aboutTo(person, ['harvest', 'harvesting'], other => other.patch?.dots.length ?? 0)
+    : aboutTo(person, ['dig', 'digging'], () => CROPS.potato.harvest))
+    + aboutTo(person, ['clear', 'clearing'], other => (toClear(world.objects.get(other.store) ?? {}) === kind ? FETCH_AT_ONCE : 0));
   return room - coming;
 }
 
@@ -185,12 +186,12 @@ function walkBeside(person, places) {
   return places.find(place => besideAny([place])(i, j)).key;
 }
 
-// Take what you carry somewhere: to the nearest woodpile with room when every fire near the tent is well
+// Take what you carry somewhere: to the nearest stockpile for stalks with room when every fire near the tent is well
 // fed, otherwise to the hungriest fire that can be reached in the light. A fire that is out can be fed too,
 // from the light of another one: a network of fires holds itself up.
 function deliver(person) {
-  const store = person.load === 'potatoes' ? walkBeside(person, placesNear(person, 'larder', hasRoom(person)))
-    : allFiresWellFed(person) ? walkBeside(person, placesNear(person, 'pile', hasRoom(person))) : null;
+  const store = person.load === 'potatoes' ? walkBeside(person, placesNear(person, 'pile', hasRoom(person, 'potatoes')))
+    : allFiresWellFed(person) ? walkBeside(person, placesNear(person, 'pile', hasRoom(person, 'stalks'))) : null;
   if (store !== null) { person.task = 'store'; person.store = store; return true; }
   if (person.load === 'potatoes') return false;
   for (const fire of firesToFeed(person)) {
@@ -200,9 +201,9 @@ function deliver(person) {
 }
 
 // Go to the nearest ripe, lit bed near the tent that nobody else is already on the way to: for the fires
-// when one near the tent wants fuel, otherwise for a woodpile there with room
+// when one near the tent wants fuel, otherwise for a stockpile there with room
 function harvest(person, forFires) {
-  const needed = forFires ? firesToFeed(person).some(fire => fire.expected < FIRE_WANTS_FUEL_BELOW) : storeRoomAfterOthers(person, 'pile') > 0;
+  const needed = forFires ? firesToFeed(person).some(fire => fire.expected < FIRE_WANTS_FUEL_BELOW) : storeRoomAfterOthers(person, 'stalks') > 0;
   if (!needed) return false;
   const taken = new Set(world.people.filter(other => other.task === 'harvest' || other.task === 'harvesting').map(other => other.patch));
   const ripe = new Map();
@@ -216,21 +217,33 @@ function harvest(person, forFires) {
   return true;
 }
 
-// Nothing ripe to harvest, but a fire near the tent has dropped below its reserve: fetch stalks from a woodpile
+// Nothing ripe to harvest, but a fire near the tent has dropped below its reserve: fetch stalks from a stockpile
 function fetchFromPile(person) {
   if (allFiresWellFed(person)) return false;
-  const store = walkBeside(person, placesNear(person, 'pile', (pile, i, j) => stalksLeft(person, pile, i, j) > 0));
+  const store = walkBeside(person, placesNear(person, 'pile', (pile, i, j) => left(person, pile, i, j, 'stalks') > 0));
   if (store === null) return false;
   person.task = 'fetch'; person.store = store;
+  return true;
+}
+
+// A stockpile switched to another kind still holds goods of the old one: carry them out, a few at a time, as long as
+// another pile in reach takes them (the delivery then finds it, like any other load)
+function clear(person) {
+  const store = walkBeside(person, placesNear(person, 'pile', (pile, i, j) => {
+    const kind = toClear(pile);
+    return kind !== null && left(person, pile, i, j, kind) > 0 && storeRoomAfterOthers(person, kind) > 0;
+  }));
+  if (store === null) return false;
+  person.task = 'clear'; person.store = store;
   return true;
 }
 
 // The fields someone is already on the way to or working on, to plant or to dig
 const fieldsTaken = () => new Set(world.people.filter(other => other.field !== undefined && other.field !== null).map(other => other.field));
 
-// A ripe field near the tent, when a larder there has room: dig up the crop and bring it in
+// A ripe field near the tent, when a stockpile for potatoes there has room: dig up the crop and bring it in
 function dig(person) {
-  if (storeRoomAfterOthers(person, 'larder') <= 0) return false;
+  if (storeRoomAfterOthers(person, 'potatoes') <= 0) return false;
   return goToField(person, field => field.planted && field.growth === 1, 'dig');
 }
 
@@ -249,7 +262,7 @@ function goToField(person, wanted, task) {
 }
 
 // The tasks in which someone stands and works for a moment, then finishWork does the work
-export const WORKING = new Set(['harvesting', 'feeding', 'storing', 'fetching', 'digging', 'planting']);
+export const WORKING = new Set(['harvesting', 'feeding', 'storing', 'fetching', 'clearing', 'digging', 'planting']);
 
 // Arrived and done waiting: the work itself
 function finishWork(person) {
@@ -262,7 +275,7 @@ function finishWork(person) {
   if (person.task === 'feeding') {
     const fire = world.objects.get(person.fire);
     if (fire?.type === 'fire') {
-      // Only what fits goes in; the rest stays in the arms for the next delivery, to another fire or a woodpile.
+      // Only what fits goes in; the rest stays in the arms for the next delivery, to another fire or a stockpile.
       // (Whole bundles used to go in, and 30-40 % of a surplus was lost overfilling fires.)
       const fits = Math.min(person.carrying, roomInFire(fire));
       world.tally.burned += fits;
@@ -279,37 +292,47 @@ function finishWork(person) {
     world.tally.dug += person.carrying;
   }
   if (field?.type === 'field' && person.task === 'planting' && !field.planted) { field.planted = true; field.growth = 0; }
-  // A woodpile or a larder, both drawn into the static layer, so redrawn when their stock changes
+  // A stockpile is drawn into the static layer, so redrawn when what it holds changes
   const store = world.objects.get(person.store);
-  if (store?.type === 'larder' && person.task === 'storing') {
-    const moved = Math.min(person.carrying, LARDER_HOLDS - store.potatoes);
-    store.potatoes += moved;
+  if (store?.type === 'pile' && person.task === 'storing') {
+    // What doesn't fit stays in the arms, for the next delivery
+    const kind = person.load, moved = Math.min(person.carrying, roomIn(store, kind));
+    store[kind] += moved;
     person.carrying -= moved;
+    if (kind === 'stalks') world.tally.stored += moved;
     redrawObject(person.store);
   }
-  if (store?.type === 'pile' && (person.task === 'storing' || person.task === 'fetching')) {
-    // What doesn't fit stays in the arms, for the next delivery
+  if (store?.type === 'pile' && person.task === 'fetching') {
     // Fetching takes only what the hungriest fire can take, or the rest would be carried back again
     const hungriest = firesToFeed(person)[0];
     const wanted = Math.min(FETCH_AT_ONCE, hungriest ? roomInFire({ fuel: hungriest.expected }) : 0);
-    const moved = person.task === 'storing' ? Math.min(person.carrying, PILE_HOLDS - store.stalks) : -Math.min(store.stalks, wanted);
-    store.stalks += moved;
-    person.carrying -= moved;
-    if (moved > 0) world.tally.stored += moved; else world.tally.fetched -= moved;
+    const moved = Math.min(store.stalks, wanted);
+    store.stalks -= moved;
+    person.carrying += moved;
+    world.tally.fetched += moved;
     if (person.carrying) person.load = 'stalks';
     redrawObject(person.store);
+  }
+  if (store?.type === 'pile' && person.task === 'clearing') {
+    const kind = toClear(store);
+    if (kind) {
+      const moved = Math.min(store[kind], FETCH_AT_ONCE);
+      store[kind] -= moved;
+      person.carrying = moved; person.load = kind;
+      redrawObject(person.store);
+    }
   }
   if (!person.carrying) person.load = null;
   person.task = null; person.patch = null; person.fire = null; person.store = null; person.field = null;
 }
 
 // Something to do, in this order: deliver what you carry; harvest stalks if a fire needs them; fetch from a
-// woodpile if a fire needs stalks and nothing is ripe; dig up a ripe field; plant a bare one; harvest stalks
-// for a woodpile with room; or else wander to a lit, open spot near the tent, at most a short walk away.
-// The fires come first, as without light nothing else works; then food; the woodpile last.
+// stockpile if a fire needs stalks and nothing is ripe; dig up a ripe field; plant a bare one; harvest stalks
+// for a stockpile with room; or else wander to a lit, open spot near the tent, at most a short walk away.
+// The fires come first, as without light nothing else works; then food; the stock of stalks last.
 function chooseTask(person) {
   if (person.carrying && deliver(person)) return;
-  if (!person.carrying && (harvest(person, true) || fetchFromPile(person) || dig(person) || plant(person) || harvest(person, false))) return;
+  if (!person.carrying && (harvest(person, true) || fetchFromPile(person) || dig(person) || plant(person) || clear(person) || harvest(person, false))) return;
   const [ti, tj] = tileOf(person.tent);
   for (let tries = 0; tries < 8; tries++) {
     const i = Math.floor(ti + 1 - 4 + world.random() * 9), j = Math.floor(tj + 0.5 - 4 + world.random() * 9);
@@ -329,6 +352,7 @@ function arrive(person) {
   if (person.task === 'feed') { person.task = 'feeding'; person.wait = FEED_MILLISECONDS; return true; }
   if (person.task === 'store') { person.task = 'storing'; person.wait = STORE_MILLISECONDS; return true; }
   if (person.task === 'fetch') { person.task = 'fetching'; person.wait = STORE_MILLISECONDS; return true; }
+  if (person.task === 'clear') { person.task = 'clearing'; person.wait = STORE_MILLISECONDS; return true; }
   if (person.task === 'dig') { person.task = 'digging'; person.wait = FIELD_MILLISECONDS; return true; }
   if (person.task === 'plant') { person.task = 'planting'; person.wait = FIELD_MILLISECONDS; return true; }
   person.task = null;

@@ -1,6 +1,6 @@
 // A settlement's range: where its people go to work. What they reach on foot from its tents, stretched by its
 // markers, shared by all its tents. Everything that asks whether something is near a tent asks here: work,
-// woodpiles, fields, larders, eating, building, and the inspect outline, which is exactly the rule.
+// stockpiles, fields, eating, building, and the inspect outline, which is exactly the rule.
 
 import { world, MAP, WALL, TENT_LENGTH, TENT_DEPTH, keyOf, tileOf } from './world.js?v=ASSET_VERSION';
 import { lightAt, LIGHT_TO_WORK_IN } from './light.js?v=ASSET_VERSION';
@@ -9,7 +9,7 @@ import { walkingDistances } from './paths.js?v=ASSET_VERSION';
 // The range is what a tent's people reach on foot: every tile within WORK_RANGE of walking from the tent
 // (one per step, √2 diagonally, around walls and objects but across fields, never squeezing diagonally between
 // two blocked tiles), plus what
-// stands right beside those tiles (fires, woodpiles, fields: you work them from beside). Rock cuts the range off
+// stands right beside those tiles (fires, stockpiles, fields: you work them from beside). Rock cuts the range off
 // where a circle would reach through it.
 //
 // A marker stretches it: a lit marker of the settlement within its range adds what is within MARKER_RANGE of
@@ -153,7 +153,7 @@ export function inWorkRange(tentKey, i, j) {
   return rangeOf(tentKey).tiles.has(keyOf(Math.floor(i), Math.floor(j)));
 }
 
-// Whether any tile of a footprint is within the range: a woodpile reached on one side counts
+// Whether any tile of a footprint is within the range: a stockpile reached on one side counts
 export function footprintInRange(tentKey, i, j, length, depth) {
   for (let a = 0; a < length; a++) for (let b = 0; b < depth; b++) if (inWorkRange(tentKey, i + a, j + b)) return true;
   return false;

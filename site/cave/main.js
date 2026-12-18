@@ -7,13 +7,13 @@
 // people.js and their range in range.js; the static layer is drawn in static.js and each
 // frame in render.js, the sound made in sound.js. It opens on the menu (title.js), which Escape brings back.
 
-import { world, TENT_LENGTH, TENT_DEPTH, PILE_HOLDS, LARDER_HOLDS, COSTS, FOOD_COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newLarder, newMarker, newTent, newPost, stock, food, pay, fieldOnSoil, walkable } from './world.js?v=ASSET_VERSION';
+import { world, TENT_LENGTH, TENT_DEPTH, PILE_HOLDS, COSTS, FOOD_COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newMarker, newTent, newPost, stock, food, pay, fieldOnSoil, walkable, toClear, redrawObject } from './world.js?v=ASSET_VERSION';
 import { lit, litToBuild, nearLight, fieldLight, GRASS_GROWS_ABOVE, FIRE_BEYOND_LIGHT } from './light.js?v=ASSET_VERSION';
 import { STEP, step, foundCamp, STARVES_AFTER } from './simulation.js?v=ASSET_VERSION';
 import { newParty, sendParty, partyAt, PARTY_LIGHT_SECONDS } from './parties.js?v=ASSET_VERSION';
 import { newCaravan, caravanAt, caravansOf, postOf, plan, suggestName, CARAVANS_PER_POST, CARAVAN_COSTS, GOODS, STACK, KEEPS, NAME_LONGEST } from './caravans.js?v=ASSET_VERSION';
 import { MARKER_RANGE, tentsServedBy, tentsAMarkerWouldServe, rangeTiles, markerReach, settlementCovering, settlementRangeTiles } from './range.js?v=ASSET_VERSION';
-import { useStickCursor, drawHud, hudAt, TOOLS, drawPostMenu, postMenuAt, drawNameBox } from './hud.js?v=ASSET_VERSION';
+import { useStickCursor, drawHud, hudAt, TOOLS, drawObjectMenu, objectMenuAt, drawNameBox } from './hud.js?v=ASSET_VERSION';
 import { buildStatic, redrawAreas, repaintTiles } from './static.js?v=ASSET_VERSION';
 import { drawMenu, menuAt, menuButtons } from './title.js?v=ASSET_VERSION';
 import { startSound, toggleSound, soundOn, updateSound, playBuild, playRemove } from './sound.js?v=ASSET_VERSION';
@@ -43,7 +43,7 @@ const CHOSEN_HINT = 'Click where the party should go. Enter founds a camp where 
 
 // What each tool builds
 const BUILD = {
-  fire: newFire, pile: newPile, field: newField, larder: newLarder, marker: newMarker, post: newPost,
+  fire: newFire, pile: newPile, field: newField, marker: newMarker, post: newPost,
   tent: () => newTent(Math.floor(Math.random() * 4), world.time + 2500),
 };
 
@@ -82,15 +82,15 @@ function canPlace(target) {
   return tool === 'tent' ? lit(target) : true;
 }
 
-const NAMES = { fire: 'A fire', tent: 'A tent', pile: 'A woodpile', field: 'A field', larder: 'A larder', marker: 'A marker', party: 'An exploration party', post: 'A trading post' };
+const NAMES = { fire: 'A fire', tent: 'A tent', pile: 'A stockpile', field: 'A field', marker: 'A marker', party: 'An exploration party', post: 'A trading post' };
 const costOf = name => `${NAMES[name]} costs ${COSTS[name] || 'nothing'}${COSTS[name] ? ' stalks' : ''}${FOOD_COSTS[name] ? ` and ${FOOD_COSTS[name]} potatoes` : ''}`;
 
 // Why a build can't go here, for the hint
 function whyNot(target) {
   const owner = ownerOf(target);
   if (owner === null) return 'Out of reach. You can only build within the range of a settlement, where its people walk to work.';
-  if (stock(owner) < COSTS[tool]) return `Not enough stalks. ${costOf(tool)}, and this settlement's woodpiles hold ${stock(owner)}.`;
-  if (!affords(owner, tool)) return `Not enough potatoes. ${costOf(tool)}, and this settlement's larders hold ${food(owner)}.`;
+  if (stock(owner) < COSTS[tool]) return `Not enough stalks. ${costOf(tool)}, and this settlement's stockpiles hold ${stock(owner)}.`;
+  if (!affords(owner, tool)) return `Not enough potatoes. ${costOf(tool)}, and this settlement's stockpiles hold ${food(owner)}.`;
   const room = target.length * target.depth === 1 ? 'a tile' : `${target.length} × ${target.depth} tiles`;
   if (!roomFor(target)) return `Not enough room here. This needs ${room} of open floor.`;
   if (tool === 'field' && !fieldOnSoil(target.i, target.j)) return 'Fields need soil: all four tiles on the dark, crumbly earth.';
@@ -103,8 +103,8 @@ function whyNot(target) {
 // What the hint line says once something is built
 const BUILT = {
   fire: 'A new fire. It burns four minutes unless workers feed it, and pushes the light outward.',
-  field: 'Workers plant a field near their tent once it is lit well enough to grow, and bring the potatoes to a larder.',
-  larder: 'Every tent eats a potato a minute from a larder within its range.',
+  field: 'Workers plant a field near their tent once it is lit well enough to grow, and bring the potatoes to a stockpile for potatoes.',
+  pile: 'A stockpile for stalks. Choose in its menu what it stores: stalks for building and the fires, or potatoes, which the tents eat.',
   post: 'A trading post, with a caravan. Click the post to give the caravan a route.',
   marker: `A marker within a tent's range stretches it by ${MARKER_RANGE} steps of walking from the marker, and a second marker within that by ${MARKER_RANGE} more, as long as both are lit.`,
 };
@@ -146,6 +146,8 @@ function useTool(tile) {
     world.caravans.push(newCaravan(key));
     startNaming(key, true);
   }
+  // A new stockpile's menu opens at once, to choose what it stores
+  if (tool === 'pile') objectMenu = keyOf(target.i, target.j);
   world.redraw.push(target);
 }
 
@@ -161,8 +163,9 @@ function clickWhileInspecting(tile) {
   if (!chosenParty) {
     // A trading post, or one of its caravans, opens the post's menu
     const anchor = world.occupied.get(keyOf(tile.i, tile.j)), caravan = caravanAt(tile.i, tile.j);
-    const post = caravan ? caravan.post : anchor !== undefined && world.objects.get(anchor).type === 'post' ? anchor : null;
-    if (post !== null) { postMenu = post; hint = 'Click a value to change it. Escape or X closes the menu.'; }
+    const type = anchor !== undefined ? world.objects.get(anchor).type : null;
+    const opened = caravan ? caravan.post : type === 'post' || type === 'pile' ? anchor : null;
+    if (opened !== null) { objectMenu = opened; hint = 'Click a value to change it. Escape or X closes the menu.'; }
     return;
   }
   if (chosenParty.light <= 0) hint = 'The party\'s lantern is out. It goes nowhere in the dark.';
@@ -177,12 +180,12 @@ function found() {
   if (!failed) {
     shownSettlement = null;
     chosenParty = null;
-    hint = 'A new camp: a fire, a tent, a woodpile with the 14 stalks the party carried and a larder with its 10 potatoes. Its people need a field on soil before the food runs out.';
+    hint = 'A new camp: a fire, a tent, a stockpile with the 14 stalks the party carried and another with its 10 potatoes. Its people need a field on soil before the food runs out.';
     return;
   }
   hint = {
     dark: 'The party\'s lantern is out. It can\'t found a camp in the dark.',
-    room: 'No room for a camp here: a fire, a tent, a woodpile and a larder need open ground around the party.',
+    room: 'No room for a camp here: a fire, a tent and two stockpiles need open ground around the party.',
     near: `Too close to Camp ${failed.settlement}. Settlements stay apart: take the party out of its range.`,
   }[failed.why];
 }
@@ -214,7 +217,7 @@ function caravanStatus(caravan) {
 const describeCaravan = caravan => `The caravan of ${postName(caravan.post)}: ${caravanStatus(caravan).replace(/^./, letter => letter.toLowerCase())}`;
 
 // The menu of the post the player clicked, or null; and the name being typed for a post, or null
-let postMenu = null, naming = null;
+let objectMenu = null, naming = null;
 
 function startNaming(key, isNew) {
   const name = world.objects.get(key).name ?? suggestName();
@@ -243,19 +246,40 @@ function typeName(event) {
 }
 
 const settlementName = key => `Camp ${world.objects.get(key).settlement}`;
+const goodsName = kind => (kind ? capital(GOOD_NAMES[kind]) : 'Nothing');
+
+// What a stockpile holds and does, for its menu and the hint
+function pileStatus(pile) {
+  const old = toClear(pile);
+  if (old) return `Still holds ${pile[old]} ${GOOD_NAMES[old]} from before. Workers carry them to another pile for ${GOOD_NAMES[old]}; then it takes ${GOOD_NAMES[pile.holds]}.`;
+  const use = pile.holds === 'potatoes' ? 'Tents within reach eat from it.' : 'Spare stalks go here; workers fetch them for the fires.';
+  return `${pile[pile.holds]} of ${PILE_HOLDS} ${GOOD_NAMES[pile.holds]}. ${use}`;
+}
+
+// The menu of a trading post or a stockpile, as hud.js draws it
 function menuModel(key) {
-  const post = world.objects.get(key);
+  const object = world.objects.get(key);
+  if (object.type === 'pile') {
+    return {
+      name: 'Stockpile', subtitle: `Of ${settlementName(key)}`, rename: false, add: null,
+      blocks: [{ title: 'What it stores', status: pileStatus(object), rows: [{ action: 'holds', label: 'Stores', value: goodsName(object.holds) }] }],
+    };
+  }
+  const caravans = caravansOf(key);
   return {
-    name: post.name, subtitle: `Trading post of ${settlementName(key)}`,
-    caravans: caravansOf(key).map((caravan, index) => ({
+    name: object.name, subtitle: `Trading post of ${settlementName(key)}`, rename: true,
+    blocks: caravans.map((caravan, index) => ({
       title: `Caravan ${index + 1}`, status: caravanStatus(caravan),
-      to: postName(caravan.route.to) ?? 'Nowhere',
-      there: caravan.route.there ? capital(GOOD_NAMES[caravan.route.there]) : 'Nothing',
-      back: caravan.route.back ? capital(GOOD_NAMES[caravan.route.back]) : 'Nothing',
+      rows: [
+        { action: 'to', label: 'Goes to', value: postName(caravan.route.to) ?? 'Nowhere' },
+        { action: 'there', label: 'Takes there', value: goodsName(caravan.route.there) },
+        { action: 'back', label: 'Brings back', value: goodsName(caravan.route.back) },
+      ],
     })),
-    canAdd: caravansOf(key).length < CARAVANS_PER_POST,
-    addLabel: `+ New caravan: ${CARAVAN_COSTS.stalks} stalks, ${CARAVAN_COSTS.potatoes} food`,
-    canAfford: stock(post.settlement) >= CARAVAN_COSTS.stalks && food(post.settlement) >= CARAVAN_COSTS.potatoes,
+    add: caravans.length < CARAVANS_PER_POST ? {
+      label: `+ New caravan: ${CARAVAN_COSTS.stalks} stalks, ${CARAVAN_COSTS.potatoes} food`,
+      short: stock(object.settlement) < CARAVAN_COSTS.stalks || food(object.settlement) < CARAVAN_COSTS.potatoes,
+    } : null,
   };
 }
 
@@ -265,8 +289,15 @@ const next = (choices, current, step) => choices[(choices.indexOf(current) + ste
 // A click on a value's left half steps back through the choices, on its right half forward, as its arrows say
 function useMenu(item, x) {
   const step = x < item.x + item.w / 2 ? -1 : 1;
-  const key = postMenu, caravan = caravansOf(key)[item.index];
-  if (item.action === 'close') postMenu = null;
+  const key = objectMenu, caravan = caravansOf(key)[item.index];
+  if (item.action === 'close') objectMenu = null;
+  // A stockpile switched to another kind: what it held before is cleared out by the workers
+  if (item.action === 'holds') {
+    const pile = world.objects.get(key);
+    pile.holds = next(GOODS, pile.holds, step);
+    redrawObject(key);
+    return;
+  }
   if (item.action === 'rename') startNaming(key, false);
   // Another caravan is paid for by the post's camp, from the stores nearest to the post
   if (item.action === 'add') {
@@ -297,7 +328,7 @@ function describeParty(party) {
 }
 
 // What the renderer draws over the cave for the cursor: the footprint the next click affects, and when
-// inspecting, a fire's fuel, the tiles a tent's workers look after, or how full a woodpile is
+// inspecting, a fire's fuel, the tiles a tent's workers look after, or how full a stockpile is
 function overlay() {
   // The chosen party is marked wherever the pointer is, with how much light it has left
   const partyShown = chosenParty && tool === 'inspect' ? { party: chosenParty, chosen: true } : null;
@@ -353,8 +384,11 @@ function overlay() {
   if (object.type === 'fire') shown.fuel = { i, j, fuel: object.fuel };
   if (object.type === 'tent') shown.range = rangeTiles(anchor);
   if (object.type === 'marker') shown.markerRange = markerReach(i, j);
-  if (object.type === 'pile') shown.stock = { i, j, share: object.stalks / PILE_HOLDS, kind: 'stalks' };
-  if (object.type === 'larder') shown.stock = { i, j, share: object.potatoes / LARDER_HOLDS, kind: 'potatoes' };
+  // The bar shows what lies in the pile, which while it is cleared is still the old kind
+  if (object.type === 'pile') {
+    const kind = toClear(object) ?? object.holds;
+    shown.stock = { i, j, share: object[kind] / PILE_HOLDS, kind };
+  }
   if (object.type === 'field' && object.planted) shown.stock = { i, j, share: object.growth, kind: 'crop', above: 12 };
   // A hungry tent: a red bar for the time it has left before its people leave
   if (object.type === 'tent' && object.hungrySince !== null && !object.abandoned) {
@@ -373,13 +407,12 @@ const minutes = milliseconds => {
 // What hovering an object tells about it, in the hint line
 function describe(object, i, j) {
   if (object.type === 'fire') return `A fire, ${Math.round(object.fuel * 100)} % fuel.`;
-  if (object.type === 'pile') return `A woodpile with ${object.stalks} of ${PILE_HOLDS} stalks.`;
+  if (object.type === 'pile') return `A stockpile for ${GOOD_NAMES[object.holds]}. ${pileStatus(object)} Click it to choose what it stores.`;
   if (object.type === 'marker') {
     const served = tentsServedBy(keyOf(i, j)).length;
     return served ? `A marker, stretching the range of ${served === 1 ? 'one tent' : `${served} tents`}.`
       : 'A marker no tent reaches: it has to stand lit within a tent\'s range, or within reach of a marker that does.';
   }
-  if (object.type === 'larder') return `A larder with ${object.potatoes} of ${LARDER_HOLDS} potatoes.`;
   if (object.type === 'field') {
     if (object.planted) return `Potatoes, ${object.growth === 1 ? 'ripe, to be dug up' : `${Math.floor(object.growth * 100)} % grown`}.`;
     return fieldLight(i, j) >= GRASS_GROWS_ABOVE ? 'A bare field, waiting for a worker to plant it.' : 'A bare field, too dark for anything to grow.';
@@ -389,8 +422,8 @@ function describe(object, i, j) {
     return `${object.name}, the trading post of Camp ${object.settlement}, with ${count === 1 ? 'one caravan' : `${count} caravans`}. Click it for its menu.`;
   }
   if (object.abandoned) return 'An abandoned tent. Its people went hungry for too long and left.';
-  if (object.hungrySince !== null) return `A hungry tent: no potatoes in a larder within its range. Its people leave in ${minutes(STARVES_AFTER - (world.time - object.hungrySince))}.`;
-  return `A tent. Its people eat again in ${minutes(object.nextMeal - world.time)}, from a larder within its range.`;
+  if (object.hungrySince !== null) return `A hungry tent: no potatoes in a stockpile within its range. Its people leave in ${minutes(STARVES_AFTER - (world.time - object.hungrySince))}.`;
+  return `A tent. Its people eat again in ${minutes(object.nextMeal - world.time)}, from a stockpile within its range.`;
 }
 
 const randomSeed = () => Math.floor(Math.random() * 2 ** 31);
@@ -401,7 +434,7 @@ const seedInAddress = Number.parseInt(new URLSearchParams(location.search).get('
 // mushroom beds with soil near, to found the first camp there or wherever the player finds better
 function newCave(caveSeed) {
   tool = 'inspect'; hint = START_HINT; hover = null; hudHover = null; shownSettlement = null;
-  postMenu = null; naming = null;
+  objectMenu = null; naming = null;
   const [i, j] = generate(caveSeed);
   world.objects.delete(keyOf(i, j));
   rebuildOccupancy();
@@ -484,20 +517,21 @@ function selectTool(name) {
   if (name === tool && name !== 'inspect') name = 'inspect';
   tool = name;
   chosenParty = null;
-  postMenu = null;
+  objectMenu = null;
   if (name === 'inspect') hint = 'Hover anything built to inspect it.';
-  if (name === 'remove') hint = 'Click anything built to take it away. Nothing comes back, and a woodpile or a larder loses what it holds.';
-  if (COSTS[name] !== undefined) hint = `${costOf(name)}, taken from the woodpiles. You can only build in the light.`;
-  if (name === 'fire') hint = `${costOf(name)}, taken from the woodpiles. A fire can stand up to ${FIRE_BEYOND_LIGHT} tiles beyond the light, within a settlement's range.`;
-  if (name === 'party') hint = `${costOf(name)}, taken from the woodpiles and larders. It sets out from the light within a settlement's range, to found a new camp away from the others.`;
+  if (name === 'remove') hint = 'Click anything built to take it away. Nothing comes back, and a stockpile loses what it holds.';
+  if (COSTS[name] !== undefined) hint = `${costOf(name)}, taken from the stockpiles. You can only build in the light.`;
+  if (name === 'fire') hint = `${costOf(name)}, taken from the stockpiles. A fire can stand up to ${FIRE_BEYOND_LIGHT} tiles beyond the light, within a settlement's range.`;
+  if (name === 'party') hint = `${costOf(name)}, taken from the stockpiles. It sets out from the light within a settlement's range, to found a new camp away from the others.`;
   if (name === 'post') hint = `${costOf(name)}, one to a settlement. Its caravans carry goods to other trading posts and back, on routes you give them.`;
+  if (name === 'pile') hint = `Free. Holds up to ${PILE_HOLDS} of one kind of goods, stalks or potatoes; its menu opens once it stands, to choose which.`;
   if (name === 'marker') hint = `${costOf(name)}. Lit within a tent's range, it stretches the range by ${MARKER_RANGE} steps of walking from itself; a second marker within that, ${MARKER_RANGE} more.`;
 }
 
 // The HUD lies over the cave: what is under the pointer there is the HUD's, not the cave's
 function hudUnder(event) {
   const { x, y } = viewAt(event.clientX, event.clientY);
-  return (postMenu !== null && postMenuAt(x, y, menuModel(postMenu), VIEW_W)) || hudAt(x, y, VIEW_W, VIEW_H);
+  return (objectMenu !== null && objectMenuAt(x, y, menuModel(objectMenu), VIEW_W)) || hudAt(x, y, VIEW_W, VIEW_H);
 }
 
 // While inspecting, the hint line tells about the hovered object
@@ -534,8 +568,8 @@ const drawGame = (pixels, width, height) => {
   followParties();
   const settlement = settlementShown();
   drawHud(pixels, width, height, { tool, stock: stock(settlement), food: food(settlement), settlement, costs: COSTS, foodCosts: FOOD_COSTS, hint: inspected ?? hint, fast, hovered: dragging ? null : hudHover });
-  if (postMenu !== null && world.objects.get(postMenu)?.type !== 'post') postMenu = null;
-  if (postMenu !== null) drawPostMenu(pixels, width, height, menuModel(postMenu), hudHover);
+  if (objectMenu !== null && !['post', 'pile'].includes(world.objects.get(objectMenu)?.type)) objectMenu = null;
+  if (objectMenu !== null) drawObjectMenu(pixels, width, height, menuModel(objectMenu), hudHover);
   if (naming) drawNameBox(pixels, width, height, { ...naming, now: performance.now() });
 };
 
@@ -599,7 +633,7 @@ addEventListener('keydown', event => {
     if (event.key === 'Escape') { if (page === 'settings') openMenu('main'); else if (inGame) resume(); }
     return;
   }
-  if (event.key === 'Escape') { if (postMenu !== null) postMenu = null; else openMenu('main'); return; }
+  if (event.key === 'Escape') { if (objectMenu !== null) objectMenu = null; else openMenu('main'); return; }
   if (event.key === 'Enter') found();
   if (event.key === 'q' || event.key === 'Q') selectTool('inspect');
   if (event.key === 'f' || event.key === 'F') toggleSpeed();
