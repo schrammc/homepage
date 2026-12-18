@@ -7,10 +7,11 @@
 // people.js and their range in range.js; the static layer is drawn in static.js and each
 // frame in render.js, the sound made in sound.js. It opens on the menu (title.js), which Escape brings back.
 
-import { world, TENT_LENGTH, TENT_DEPTH, PILE_HOLDS, LARDER_HOLDS, COSTS, FOOD_COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newLarder, newMarker, newTent, stock, food, pay, fieldOnSoil, walkable } from './world.js?v=ASSET_VERSION';
+import { world, TENT_LENGTH, TENT_DEPTH, PILE_HOLDS, LARDER_HOLDS, COSTS, FOOD_COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newLarder, newMarker, newTent, newPost, stock, food, pay, fieldOnSoil, walkable } from './world.js?v=ASSET_VERSION';
 import { lit, litToBuild, nearLight, fieldLight, GRASS_GROWS_ABOVE, FIRE_BEYOND_LIGHT } from './light.js?v=ASSET_VERSION';
 import { STEP, step, foundCamp, STARVES_AFTER } from './simulation.js?v=ASSET_VERSION';
 import { newParty, sendParty, partyAt, PARTY_LIGHT_SECONDS } from './parties.js?v=ASSET_VERSION';
+import { newCaravan, caravanAt, caravanOf, postOf, whyHome, CARRIES, KEEPS } from './caravans.js?v=ASSET_VERSION';
 import { MARKER_RANGE, tentsServedBy, tentsAMarkerWouldServe, rangeTiles, markerReach, settlementCovering, settlementRangeTiles } from './range.js?v=ASSET_VERSION';
 import { useStickCursor, drawHud, hudAt, TOOLS } from './hud.js?v=ASSET_VERSION';
 import { buildStatic, redrawAreas, repaintTiles } from './static.js?v=ASSET_VERSION';
@@ -42,7 +43,7 @@ const CHOSEN_HINT = 'Click where the party should go. Enter founds a camp where 
 
 // What each tool builds
 const BUILD = {
-  fire: newFire, pile: newPile, field: newField, larder: newLarder, marker: newMarker,
+  fire: newFire, pile: newPile, field: newField, larder: newLarder, marker: newMarker, post: newPost,
   tent: () => newTent(Math.floor(Math.random() * 4), world.time + 2500),
 };
 
@@ -77,10 +78,11 @@ function canPlace(target) {
   const owner = ownerOf(target);
   if (owner === null || !roomFor(target) || !litEnough(target) || !affords(owner, tool)) return false;
   if (tool === 'field' && !fieldOnSoil(target.i, target.j)) return false;
+  if (tool === 'post' && postOf(owner) !== null) return false;
   return tool === 'tent' ? lit(target) : true;
 }
 
-const NAMES = { fire: 'A fire', tent: 'A tent', pile: 'A woodpile', field: 'A field', larder: 'A larder', marker: 'A marker', party: 'An exploration party' };
+const NAMES = { fire: 'A fire', tent: 'A tent', pile: 'A woodpile', field: 'A field', larder: 'A larder', marker: 'A marker', party: 'An exploration party', post: 'A trading post' };
 const costOf = name => `${NAMES[name]} costs ${COSTS[name] || 'nothing'}${COSTS[name] ? ' stalks' : ''}${FOOD_COSTS[name] ? ` and ${FOOD_COSTS[name]} potatoes` : ''}`;
 
 // Why a build can't go here, for the hint
@@ -92,6 +94,7 @@ function whyNot(target) {
   const room = target.length * target.depth === 1 ? 'a tile' : `${target.length} × ${target.depth} tiles`;
   if (!roomFor(target)) return `Not enough room here. This needs ${room} of open floor.`;
   if (tool === 'field' && !fieldOnSoil(target.i, target.j)) return 'Fields need soil: all four tiles on the dark, crumbly earth.';
+  if (tool === 'post' && postOf(owner) !== null) return `Camp ${owner} has its trading post already. There is one to a settlement.`;
   if (tool === 'tent' && litToBuild(target)) return 'Too dark here. A tent needs to stand close to a fire.';
   if (tool === 'fire') return `Too far into the dark. A fire can stand at most ${FIRE_BEYOND_LIGHT} tiles beyond the light.`;
   return 'Too dark here. You can only build in the light.';
@@ -102,6 +105,7 @@ const BUILT = {
   fire: 'A new fire. It burns four minutes unless workers feed it, and pushes the light outward.',
   field: 'Workers plant a field near their tent once it is lit well enough to grow, and bring the potatoes to a larder.',
   larder: 'Every tent eats a potato a minute from a larder within its range.',
+  post: `A trading post, with its caravan. While the camp has no field, the caravan fetches up to ${CARRIES} potatoes at a time from the nearest other camp with a trading post and more than ${KEEPS} in its larders.`,
   marker: `A marker within a tent's range stretches it by ${MARKER_RANGE} steps of walking from the marker, and a second marker within that by ${MARKER_RANGE} more, as long as both are lit.`,
 };
 
@@ -136,6 +140,8 @@ function useTool(tile) {
     hint = BUILT[tool] ?? 'You can only build in the light.';
   }
   rebuildOccupancy();
+  // A trading post comes with its caravan, resting beside it once the post blocks its tiles
+  if (tool === 'post') world.caravans.push(newCaravan(keyOf(target.i, target.j)));
   world.redraw.push(target);
 }
 
@@ -169,6 +175,21 @@ function found() {
     room: 'No room for a camp here: a fire, a tent, a woodpile and a larder need open ground around the party.',
     near: `Too close to Camp ${failed.settlement}. Settlements stay apart: take the party out of its range.`,
   }[failed.why];
+}
+
+// What a caravan is doing, or why it stays at home
+function describeCaravan(caravan) {
+  const home = world.objects.get(caravan.post)?.settlement, cargo = caravan.carrying ? ` with ${caravan.carrying} potatoes` : '';
+  const name = `The caravan of Camp ${home}`;
+  if (caravan.state === 'out') return `${name} is on the way to Camp ${world.objects.get(caravan.target)?.settlement} for food.`;
+  if (caravan.state === 'back') return `${name} is on the way home${cargo}.`;
+  const reason = {
+    full: `It has ${caravan.carrying} potatoes that didn't fit into the larders, and waits for room.`,
+    field: 'The camp grows its own food.',
+    room: 'The larders are full, or there are none.',
+    nobody: `No other camp with a trading post has more than ${KEEPS} potatoes.`,
+  }[whyHome(caravan).why] ?? 'It is about to set out for food.';
+  return `${name} rests at home. ${reason}`;
 }
 
 const minutesLeft = party => minutes(party.light * PARTY_LIGHT_SECONDS * 1000);
@@ -213,6 +234,8 @@ function overlay() {
     return shown;
   }
   if (hoveredParty) return { party: { party: hoveredParty, chosen: false }, text: `${describeParty(hoveredParty)} Click it to choose it.` };
+  const hoveredCaravan = caravanAt(hover.i, hover.j);
+  if (hoveredCaravan) return { text: describeCaravan(hoveredCaravan) };
   const anchor = world.occupied?.get(keyOf(hover.i, hover.j));
   if (anchor === undefined) {
     // A vent is the cave's, not the player's, but worth a word once it has been seen
@@ -262,6 +285,10 @@ function describe(object, i, j) {
   if (object.type === 'field') {
     if (object.planted) return `Potatoes, ${object.growth === 1 ? 'ripe, to be dug up' : `${Math.floor(object.growth * 100)} % grown`}.`;
     return fieldLight(i, j) >= GRASS_GROWS_ABOVE ? 'A bare field, waiting for a worker to plant it.' : 'A bare field, too dark for anything to grow.';
+  }
+  if (object.type === 'post') {
+    const caravan = caravanOf(keyOf(i, j));
+    return `A trading post.${caravan ? ` ${describeCaravan(caravan)}` : ''}`;
   }
   if (object.abandoned) return 'An abandoned tent. Its people went hungry for too long and left.';
   if (object.hungrySince !== null) return `A hungry tent: no potatoes in a larder within its range. Its people leave in ${minutes(STARVES_AFTER - (world.time - object.hungrySince))}.`;
@@ -363,6 +390,7 @@ function selectTool(name) {
   if (COSTS[name] !== undefined) hint = `${costOf(name)}, taken from the woodpiles. You can only build in the light.`;
   if (name === 'fire') hint = `${costOf(name)}, taken from the woodpiles. A fire can stand up to ${FIRE_BEYOND_LIGHT} tiles beyond the light, within a settlement's range.`;
   if (name === 'party') hint = `${costOf(name)}, taken from the woodpiles and larders. It sets out from the light within a settlement's range, to found a new camp away from the others.`;
+  if (name === 'post') hint = `${costOf(name)}, one to a settlement. Its caravan fetches food from other camps with a trading post while this one has no field.`;
   if (name === 'marker') hint = `${costOf(name)}. Lit within a tent's range, it stretches the range by ${MARKER_RANGE} steps of walking from itself; a second marker within that, ${MARKER_RANGE} more.`;
 }
 

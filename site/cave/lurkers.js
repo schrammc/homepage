@@ -32,7 +32,7 @@ const SCENTS_PREY_WITHIN = 25;
 const CATCHES_WITHIN = 0.8;
 const EATS_EVERY = 4000;               // milliseconds per potato, per lurker
 // Seconds one lurker takes to bring a building down; two take half as long
-const TOUGHNESS = { tent: 180, fire: 120, pile: 90, larder: 120, field: 60, marker: 60 };
+const TOUGHNESS = { tent: 180, fire: 120, pile: 90, larder: 120, field: 60, marker: 60, post: 120 };
 const FIELDS_EVERY = 2000;             // milliseconds of game time between new flow fields
 
 // How far from the light a lurker senses it, in steps (the lurkers' way to it is worked out that far): one further
@@ -288,6 +288,12 @@ function updateLurker(lurker, delta) {
 // past the even seconds, where the grass grows: the two dearest things in a step don't fall on the same one.
 export const FIELDS_PHASE = 1500;
 const fieldsDue = time => Math.floor((time + FIELDS_EVERY - FIELDS_PHASE) / FIELDS_EVERY);
+
+// After loading a game: the fields from the loaded state at once, as of the moment it was saved. Left to the next
+// step, they would be worked out from the light one step later, and a caravan's lantern may have moved on by then.
+export function refreshFields() {
+  if (world.lurkers) updateFields();
+}
 
 export function updateLurkers(delta) {
   if (!world.lurkers) placeLurkers();

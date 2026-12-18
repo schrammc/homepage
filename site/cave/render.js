@@ -334,6 +334,11 @@ export function render(now, overlay, between, drawOver) {
       const i = party.fromI + (party.i - party.fromI) * between, j = party.fromJ + (party.j - party.fromJ) * between;
       return { depth: depthOf(Math.floor(i), Math.floor(j)) + 0.5, draw: () => drawParty(party, i, j, now) };
     }),
+    // A caravan is drawn like a party, with two people
+    ...world.caravans.map(caravan => {
+      const i = caravan.fromI + (caravan.i - caravan.fromI) * between, j = caravan.fromJ + (caravan.j - caravan.fromJ) * between;
+      return { depth: depthOf(Math.floor(i), Math.floor(j)) + 0.5, draw: () => drawParty(caravan, i, j, now) };
+    }),
     ...(world.lurkers ?? []).map(lurker => {
       const i = lurker.fromI + (lurker.i - lurker.fromI) * between, j = lurker.fromJ + (lurker.j - lurker.fromJ) * between;
       return { depth: depthOf(Math.floor(i), Math.floor(j)) + 0.5, draw: () => drawLurker(lurker, i, j, now) };
@@ -587,7 +592,7 @@ const poleColor = rgb('#6b4428');
 const offsetOnScreen = (dx, dy) => [(dx / HALF_W + dy / HALF_H) / 2, (dy / HALF_H - dx / HALF_W) / 2];
 
 // The party at (i, j): one person behind the donkey on its far side, the donkey, one behind it, and one in front
-// carrying the lantern on a pole, which glows while it burns
+// carrying the lantern on a pole, which glows while it burns. A caravan has two people: no one on the far side.
 function drawParty(party, i, j, now) {
   const [x, y] = iso(i, j);
   const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y), facing = party.facing;
@@ -595,7 +600,8 @@ function drawParty(party, i, j, now) {
   const walking = party.path.length > 0 && !reducedMotion;
   const person = index => ({ ...party.people[index], path: party.path, task: null, carrying: false });
   const at = (dx, dy) => { const [di, dj] = offsetOnScreen(dx * facing, dy); return [i + di, j + dj]; };
-  drawPerson(person(1), ...at(-1, -3), now);
+  const threeOfThem = party.people.length > 2;
+  if (threeOfThem) drawPerson(person(1), ...at(-1, -3), now);
   // The donkey, its pixels marked for the ghosts like a person's
   const shade = shadedByLight(lightAt(i - 0.5, j - 0.5));
   const depth = depthOf(Math.floor(i), Math.floor(j)) + 1;
@@ -614,7 +620,7 @@ function drawParty(party, i, j, now) {
   rows.forEach((row, r) => {
     for (let c = 0; c < row.length; c++) if (row[c] !== '.') draw(sx + (c - 5) * facing, sy - rows.length + r, shade(donkeyColors[row[c]]));
   });
-  drawPerson(person(2), ...at(-9, 1), now);
+  drawPerson(person(threeOfThem ? 2 : 1), ...at(-9, 1), now);
   // The leader, with the lantern held up on a pole in front
   const [leaderI, leaderJ] = at(7, 1);
   drawPerson(person(0), leaderI, leaderJ, now);

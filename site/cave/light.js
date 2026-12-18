@@ -91,7 +91,7 @@ function sightFrom(fire) {
   return sight;
 }
 
-// Everything that gives light: the fires and the parties' lanterns. Each with its tile (for what it can see), its
+// Everything that gives light: the fires, the parties' and caravans' lanterns and the vents. Each with its tile (for what it can see), its
 // radius, its flicker's phase and where its light centres for the picture: the flames burn a little above the
 // ground, so their light centres slightly behind the fire's tile; a party walks anywhere, and its lantern is held up.
 function lightSources() {
@@ -102,6 +102,10 @@ function lightSources() {
   for (const party of world.parties ?? []) {
     const radius = LIGHT_RADIUS_TILES * partyStrength(party);
     if (radius > 0) sources.push({ i: Math.floor(party.i), j: Math.floor(party.j), radius, phase: party.phase, centreI: party.i - FLAME_LIFT, centreJ: party.j - FLAME_LIFT });
+  }
+  // A caravan's lantern, while it travels: as bright as a party's with a full lantern, and it never burns down
+  for (const caravan of world.caravans ?? []) {
+    if (caravan.light > 0) sources.push({ i: Math.floor(caravan.i), j: Math.floor(caravan.j), radius: LIGHT_RADIUS_TILES * PARTY_LIGHT, phase: caravan.phase, centreI: caravan.i - FLAME_LIFT, centreJ: caravan.j - FLAME_LIFT });
   }
   for (const key of world.vents ?? []) {
     const i = Math.floor(key / MAP), j = key % MAP;

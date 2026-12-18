@@ -3,21 +3,22 @@
 // The cave itself (rock, wall heights, stalagmites, where the mushroom beds are) follows from the seed, so it isn't
 // stored: loading generates the cave from the seed again and then puts back everything that changes while the game
 // runs. That is the clock, the simulation's random numbers, the grass, the mushrooms, every object, the people,
-// the exploration parties, the lurkers, the tally, and what the player has seen of the cave. What is worked out from the state (occupancy, light, ranges, the lurkers' fields,
+// the exploration parties, the caravans, the lurkers, the tally, and what the player has seen of the cave. What is worked out from the state (occupancy, light, ranges, the lurkers' fields,
 // the static picture) isn't stored either; it is worked out again after loading.
 //
 // A loaded game goes on exactly as the saved one would have, step for step (`check.js roundtrip` checks this),
-// with one exception: the lurkers' fields are worked out again at once on loading, where the saved game would
+// with one exception: the lurkers' fields are worked out again from the loaded state, where the saved game would
 // have kept the old ones until their next time (every 2 s of cave time, see lurkers.js); the same, unless the
-// light changed since.
+// light changed since they were last worked out.
 //
 // Every save names its format and version. A change to the state that old saves can't simply be read into
 // raises SAVE_VERSION and adds a step to `upgrades` that turns a save of the version before into the new one.
 
 import { world, MAP, seededRandom, generate, rebuildOccupancy } from './world.js?v=ASSET_VERSION';
+import { refreshFields } from './lurkers.js?v=ASSET_VERSION';
 
 export const SAVE_FORMAT = 'dark-cave';
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 // upgrades[n] turns a save of version n into one of version n + 1
 const upgrades = {
@@ -28,6 +29,8 @@ const upgrades = {
   2: data => ({ ...data, version: 3, objects: data.objects.map(([key, object]) => [key, { ...object, settlement: object.settlement ?? 1 }]) }),
   // Version 4 has exploration parties (parties.js). There were none before.
   3: data => ({ ...data, version: 4, parties: [] }),
+  // Version 5 has trading posts and their caravans (caravans.js). There were none before.
+  4: data => ({ ...data, version: 5, caravans: [] }),
 };
 
 // Typed arrays go in as base64 of their bytes: exact, and far shorter than a list of numbers
@@ -67,6 +70,7 @@ export function saveGame(extra = {}) {
     // A person's mushroom bed is a reference to the patch; stored as its place in the list
     people: world.people.map(person => ({ ...copy({ ...person, patch: null }), patch: person.patch ? patchIndex.get(person.patch) : null })),
     parties: copy(world.parties),
+    caravans: copy(world.caravans),
     lurkers: world.lurkers ? copy(world.lurkers) : null,
     extra: copy(extra),
   };
@@ -99,9 +103,11 @@ export function loadGame(saved) {
   world.objects = new Map(data.objects.map(([key, object]) => [key, copy(object)]));
   world.people = data.people.map(person => ({ ...copy(person), patch: person.patch === null ? null : world.fungus[person.patch] }));
   world.parties = copy(data.parties);
+  world.caravans = copy(data.caravans);
   world.lurkers = data.lurkers ? copy(data.lurkers) : null;
   world.redraw = [];
   // Counts up rather than back to the saved numbers: everything cached for the game before must be thrown away
   rebuildOccupancy();
+  refreshFields();
   return data.extra ?? {};
 }

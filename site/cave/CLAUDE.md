@@ -15,6 +15,7 @@ This file and `tools/` are excluded from the deploy.
 - `explored.js` – what the player has seen of the cave: the fog over the unknown.
 - `parties.js` – exploration parties: a donkey, three people and a lantern, walked through the dark to found a
   settlement.
+- `caravans.js` – trading posts' caravans: two people, a donkey and a lantern, fetching food from other settlements.
 - `lurkers.js` – the creatures of the dark: lurking at the edge of the light, raiding what is left in the dark.
 - `paths.js` – finding the way: A* on the tile grid, straightened into waypoints; walking distances and flow fields.
 - `tools/colony.js` – a grown colony for the stress check.
@@ -54,7 +55,7 @@ Exceptions are made on purpose and named here; there will probably be others. **
 settlement. Settlements are meant to stay small and apart, and something has to carry a new one out into the dark.
 
 - **Infrastructure** is everything built or taken away: fires (light is what you build), tents, woodpiles, fields,
-  larders, markers, later guard posts, trading posts. Building costs stalks and is only possible in the light. Removing a fire is a decision too.
+  larders, markers, trading posts, later guard posts. Building costs stalks and is only possible in the light. Removing a fire is a decision too.
 - **Roles:** people start as workers and harvest (stalks now, food later). The player can give them other roles
   (soldier, trader, …). Soldiers and traders don't get commands either: you assign them and build the frame they
   act in, such as a guard post at the dark edge or a trading post.
@@ -171,7 +172,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - **Simulation:** fixed steps of 100 ms (ten a second), independent of the display's frame rate; grass every
   tenth step. Its random numbers are seeded from the cave. People are drawn interpolated between their last
   two positions, so they walk smoothly at 30 fps.
-- **Light:** every fire lights the area around it (and every exploration party's lantern, a smaller light, and every magma vent) with an inverse-fourth falloff over about 4.5 tiles, with a
+- **Light:** every fire lights the area around it (and every exploration party's lantern and travelling caravan's, a smaller light, and every magma vent) with an inverse-fourth falloff over about 4.5 tiles, with a
   slight flicker. One field in world coordinates: the rules read a steady value per tile (`lightAt`, recomputed
   when the light changes, `world.lightChanges`), the renderer a grid of four samples per tile with flicker, recomputed each frame for
   the part of the cave on screen (`visibleSamples`) and interpolated per pixel. Render cost per pixel doesn't depend on the number of fires (about 7 ms a frame with
@@ -216,9 +217,10 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   address, if there is one; New game after that a random cave. Until December 2026 New cave and the sound sat as
   two buttons at the top left of the HUD, and Escape went back to inspecting (now Q alone).
 - **HUD:** drawn into the canvas, in pixels twice the cave's (`UI`), so the whole tab is the game. Along the
-  bottom the stalk and food stock and a button for each thing to build, Fire (1), Tent (2), Woodpile (3, labelled
+  bottom the stalk and food stock (two rows, a small icon and the number each) and a button for each thing to build, Fire (1), Tent (2), Woodpile (3, labelled
   Wood to fit), Field (4), Larder (5), Marker (6), Remove (7), Party (8, an exploration party; the buttons were
-  narrowed from 30 to 27 HUD pixels for it), with
+  narrowed from 30 to 27 HUD pixels for it), Trade (9, a trading post; the stock went from side by side to two rows
+  for it, so nine buttons fit a window 1400 pixels wide), with
   icon, key and cost (green, red when the stock is short; the party's 20 also when the larders are short), then a column of two half-height buttons: Inspect (Q)
   over the speed (F, "Speed 1x" or "Speed 2x", lit turquoise while fast). At 2x the simulation takes twice the
   steps per frame (at most five in one, as a gap of more than 250 ms isn't made up for); the camera keeps its
@@ -248,8 +250,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   by `newSettlementId`) by exploration parties; they never grow together, even where their ranges touch. Abandoning a tent counts as an
   object change, as it shrinks the range. On the stress colony each starting base is its own settlement; the step
   time stayed the same (median 0.20 ms, 99th percentile 1.8 ms).
-- **Costs:** a fire costs 2 stalks, a tent 4, a field 2, a marker 3, a woodpile and a larder nothing, an exploration
-  party 20 stalks and 10 potatoes (`COSTS`, `FOOD_COSTS`, potatoes from the settlement's larders, nearest first). They are taken at once from the
+- **Costs:** a fire costs 2 stalks, a tent 4, a field 2, a marker 3, a trading post 6, a woodpile and a larder nothing,
+  an exploration party 20 stalks and 10 potatoes (`COSTS`, `FOOD_COSTS`, potatoes from the settlement's larders, nearest first). They are taken at once from the
   settlement's woodpiles, nearest to the build first; its piles together are its stock, shown in the HUD. Removing
   gives nothing back. A new fire still starts full.
 - **Exploration parties** (`parties.js`, December 2026): a donkey carrying provisions, three people, and one of them
@@ -274,6 +276,23 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   leader in front with the lantern, glowing while it burns. The hint says when the lurkers took a party, and when
   nothing is left. On ten caves a party founds its camp where the game starts it; the camp holds 10 minutes on its
   potatoes, so the first field is the first job (the starting base had 15).
+- **Trading posts** (`caravans.js`, December 2026): a stall of planks under an awning striped red and cream, 2 × 2,
+  6 stalks, one to a settlement ("Camp 1 has its trading post already"). Each comes with a caravan of two people, a
+  donkey and a lantern, which rests beside it (`newCaravan`, in front of the stall where there is room) and is a role
+  in the post's frame, not steered. Every 5 s at home with nothing on the donkey it looks (`whyHome`): if its
+  settlement has no field and room in its larders, it walks to the nearest other settlement that has a trading post
+  and more than 10 potatoes (`KEEPS`), takes up to 6 (`CARRIES`), never leaving that settlement fewer than 10 nor
+  more than its own larders can take (`pay` from the other's larders, nearest to its post first), and walks back,
+  at a party's pace (0.6 tiles a second), through the dark as through the light. At home the potatoes go into the
+  larders, nearest to the post first; what doesn't fit stays on the donkey, and it doesn't set out again while it
+  carries anything. Its lantern burns only while it travels (a party's full light, `lightSources`), and never runs
+  out, so the lurkers keep away from it; nothing hunts a caravan. Removing a post (or lurkers bringing it down)
+  takes its caravan with it; a caravan whose goal is taken away turns back. Drawn like an exploration party with
+  two people. Hovering a post or its caravan says what it is doing or why it stays at home (it grows its own food,
+  the larders are full, no other camp with a post has more than 10). `world.tally.traded` counts the potatoes
+  carried. On three caves with two camps 30 tiles apart, a caravan trip there and back took 90–260 s.
+  The rules are as asked, and two settlements without a field, both with a post, fetch from each other in turn
+  while either has more than 10.
 - **Starting base** (now how a party lays out its camp, and what the balance, roundtrip and stress checks start
   from): one fire in open ground towards the middle and beside mushroom beds (up to three beds
   within 4 tiles weigh as much as the most open ground; without that, the cave of 168 × 168 put 6 of 10 first fires
@@ -407,7 +426,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   fire at a time. A building is in the
   dark when none of its tiles is lit 0.2; any lurker within 25 steps then goes for it: it eats the potatoes in a
   larder (one every 4 s each), then gnaws at the building, whatever it is (fire pit, tent, woodpile, larder,
-  field, marker), until it falls: 180 s for one lurker at a tent, 120 at a fire pit or larder, 90 at a woodpile,
+  field, marker, trading post), until it falls: 180 s for one lurker at a tent, 120 at a fire pit, larder or trading post, 90 at a woodpile,
   60 at a field or marker; two take half as long. A fallen building is gone, with what it held and, for a tent,
   its people. The light is the only defence: nothing fights them, they can't die, and gnawing isn't repaired.
   They walk by two flow fields shared by all: to the edge of the light (within 15 steps of it) and to the
@@ -440,7 +459,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   arrays), each mushroom bed's green and stalks, the objects in their order, the people (a person's bed as its
   index), the lurkers, the tally and what has been seen (version 2; a version 1 save loads with nothing seen,
   and what is lit is seen again at once), and each object's settlement (version 3; an older save puts everything
-  in settlement 1), and the exploration parties (version 4; none before); about 235 KB, nearly all of it grass. Derived things (occupancy, light, ranges, the static layer)
+  in settlement 1), and the exploration parties (version 4; none before), and the caravans (version 5; none before); about 235 KB, nearly all of it grass. Derived things (occupancy, light, ranges, the static layer)
   are worked out again. A save names its format (`dark-cave`) and version; a change that old saves can't be
   read into raises `SAVE_VERSION` and adds an upgrade step. A save that isn't one, is newer, or is for another
   cave size is refused before anything is touched. The lurkers work out their fields on a clock of cave time
@@ -501,7 +520,10 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - `node site/cave/tools/check.js roundtrip` saves five games after 4 minutes, plays each on for 4 more, then plays
   another cave, loads the save and plays the same 4 minutes: both must end the same, down to every number (they
   do, a lost base included; leaving out the random state is caught). Each game also sends an exploration party into
-  the dark, whose lantern goes out as the game is saved, so the lurkers hunt it across the save. Also checks that broken, newer and
+  the dark, whose lantern goes out as the game is saved, so the lurkers hunt it across the save, and founds a second camp about
+  30 tiles away with a trading post in each, so the caravans trade across it. On loading, the lurkers' fields are
+  worked out from the loaded state at once (`refreshFields`): left to the next step, a caravan's lantern had moved on
+  and one cave of five came out different. Also checks that broken, newer and
   wrong-size saves are refused and leave the world alone.
 - `node site/cave/tools/check.js performance` measures render time with one fire and with a fire on every fourth
   tile (placed directly, as the build tools only work in the light), and checks that there is exactly one

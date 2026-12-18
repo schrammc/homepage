@@ -2,7 +2,7 @@
 // for raised things, and redrawn only where something changes (redrawAreas) or grass grows (repaintTiles).
 // The frame (render.js) copies the visible part of it each frame and lights it.
 
-import { world, MAP, WALL, WATER, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, LARDER_SIZE, hash, keyOf, tileOf, footprint } from './world.js?v=ASSET_VERSION';
+import { world, MAP, WALL, WATER, TENT_LENGTH, TENT_DEPTH, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, LARDER_SIZE, POST_SIZE, hash, keyOf, tileOf, footprint } from './world.js?v=ASSET_VERSION';
 
 export const HALF_W = 12, HALF_H = 6;          // tiles are 24 x 12 pixels
 export const OX = MAP * HALF_W + 24, OY = 110;  // where tile (0, 0) sits in the static buffer
@@ -92,6 +92,7 @@ const shoreMud = rgb('#36312b'), bankShadow = rgb('#101e27');
 const soilEarth = rgb('#3b2c21'), soilDark = rgb('#33261c'), soilCrumb = rgb('#56402d'), soilClod = rgb('#271c14');
 const spireLight = rgb('#57525d'), spireDark = rgb('#45414b');
 const canvasColors = ['#8c7656', '#7a6f5b', '#86604c', '#7d7a62'].map(rgb);
+const sackBody = rgb('#b08a5a'), sackShade = rgb('#7a5a38');
 const pitStone = rgb('#6b6670'), log = rgb('#5c3a22'), logDark = rgb('#4a2e1c');
 const grassStem = rgb('#5d7a37'), grassBlade = rgb('#789a44'), grassTip = rgb('#9cba58'), moss = rgb('#566b3a');
 // Mushroom stalks, from the root up to the tip, and the bud of a ripe one: in woodpiles here, growing and
@@ -427,6 +428,52 @@ function drawLarder(i, j, potatoes) {
   post(LARDER_INNER, LARDER_INNER);
 }
 
+// A trading post: a counter of planks with goods on it, under an awning striped red and cream on four poles,
+// sloping down towards the front, with a fringe along its front edges
+const plankTop = rgb('#7a5a3a'), plankLeft = rgb('#5c3a22'), plankRight = rgb('#4a2e1c');
+const awningRed = rgb('#9a3a2c'), awningCream = rgb('#d8c8a0'), crate = rgb('#8a6a42'), crateDark = rgb('#5c4428');
+const POST_EDGE = 0.25, POST_INNER = POST_SIZE - 2 * POST_EDGE, COUNTER_HEIGHT = 6, AWNING_BACK = 19, AWNING_DROP = 3, STRIPES = 6;
+function drawPost(i, j) {
+  const a0 = i + POST_EDGE, b0 = j + POST_EDGE, n = POST_INNER, h = COUNTER_HEIGHT;
+  const pole = (a, b, from) => { const [x, y] = iso(a0 + a, b0 + b); const top = AWNING_BACK - AWNING_DROP * (a + b) / n; for (let z = from; z < top; z++) dot(x, y - z, z % 6 === 3 ? logDark : log); };
+  pole(0, 0, h); pole(n, 0, h); pole(0, n, h);
+  // The counter
+  polygon([iso(a0, b0 + n, h), iso(a0 + n, b0 + n, h), iso(a0 + n, b0 + n, 0), iso(a0, b0 + n, 0)], plankLeft);
+  polygon([iso(a0 + n, b0, h), iso(a0 + n, b0 + n, h), iso(a0 + n, b0 + n, 0), iso(a0 + n, b0, 0)], plankRight);
+  polygon([iso(a0, b0, h), iso(a0 + n, b0, h), iso(a0 + n, b0 + n, h), iso(a0, b0 + n, h)], plankTop);
+  for (let k = 1; k < 3; k++) {
+    const [x0, y0] = iso(a0, b0 + n, h * k / 3), [x1] = iso(a0 + n, b0 + n, h * k / 3);
+    for (let x = Math.ceil(x0); x < x1; x++) dot(x, y0 + (x - x0) / 2, plankRight);
+  }
+  // Goods: a crate and two sacks
+  const [cx, cy] = iso(a0 + n * 0.3, b0 + n * 0.35, h);
+  for (let dx = -2; dx <= 2; dx++) for (let dy = -4; dy <= 0; dy++) dot(cx + dx, cy + dy, dy === -4 || dx === 2 ? crateDark : crate);
+  for (const [u, v] of [[0.7, 0.5], [0.55, 0.75]]) {
+    const [sx, sy] = iso(a0 + n * u, b0 + n * v, h);
+    for (const [dx, dy, color] of [[-1, 0, sackShade], [0, 0, sackShade], [1, 0, sackShade], [-1, -1, sackBody], [0, -1, sackBody], [1, -1, sackShade], [0, -2, sackBody]]) dot(sx + dx, sy + dy, color);
+  }
+  pole(n, n, 0);
+  // The awning, a little wider than the poles, in stripes running down its slope
+  const over = 0.12, z = (u, v) => AWNING_BACK - AWNING_DROP * ((u - a0) + (v - b0)) / n;
+  const u0 = a0 - over, u1 = a0 + n + over, v0 = b0 - over, v1 = b0 + n + over;
+  for (let k = 0; k < STRIPES; k++) {
+    const ua = u0 + (u1 - u0) * k / STRIPES, ub = u0 + (u1 - u0) * (k + 1) / STRIPES;
+    polygon([iso(ua, v0, z(ua, v0)), iso(ub, v0, z(ub, v0)), iso(ub, v1, z(ub, v1)), iso(ua, v1, z(ua, v1))], k % 2 ? awningCream : awningRed);
+  }
+  // The fringe: scallops hanging from both front edges
+  const fringe = (fromU, fromV, toU, toV) => {
+    const [x0] = iso(fromU, fromV), [x1] = iso(toU, toV), steps = Math.round(Math.abs(x1 - x0));
+    for (let t = 0; t <= steps; t++) {
+      const u = fromU + (toU - fromU) * t / steps, v = fromV + (toV - fromV) * t / steps, [x, y] = iso(u, v, z(u, v));
+      const stripe = Math.min(STRIPES - 1, Math.floor((u - u0) / (u1 - u0) * STRIPES));
+      dot(x, y + 1, shade(stripe % 2 ? awningCream : awningRed, 0.8));
+      if (t % 3 === 1) dot(x, y + 2, shade(stripe % 2 ? awningCream : awningRed, 0.7));
+    }
+  };
+  fringe(u0, v1, u1, v1);
+  fringe(u1, v0, u1, v1);
+}
+
 // A marker: a pole with an arm at the top, on which the lantern hangs (drawn each frame, see drawLantern)
 export const MARKER_HEIGHT = 18;
 function drawMarker(i, j) {
@@ -483,6 +530,7 @@ function drawTile(i, j, drawAt) {
   if (object.type === 'pile') drawPile(ai, aj, object.stalks);
   if (object.type === 'larder') drawLarder(ai, aj, object.potatoes);
   if (object.type === 'marker') drawMarker(ai, aj);
+  if (object.type === 'post') drawPost(ai, aj);
   drawingObject = false;
   // A field lies flat: no ghost, nothing hides behind it. Its depth is 1 rather than 0 so that grass
   // repainted around it (which only touches depth 0, bare floor) leaves it alone.

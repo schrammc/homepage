@@ -166,6 +166,23 @@ const icons = {
     ],
     colors: { a: '#2a2630', Y: '#ffd27a', s: '#6b4428', b: '#7d7064', h: '#7d7064', m: '#b3a898', e: '#4a4038', t: '#4a4038', p: '#5e4024', P: '#a07a48', l: '#4a4038' },
   },
+  post: {
+    rows: [
+      '............',
+      '.rrccrrccrr.',
+      'rrccrrccrrcc',
+      'r.c.r.c.r.c.',
+      '.p........p.',
+      '.p........p.',
+      '.p.kk..s..p.',
+      '.p.kK.sSs.p.',
+      'tttttttttttt',
+      'dddddddddddd',
+      'd.d.d.d.d.d.',
+      '............',
+    ],
+    colors: { r: '#9a3a2c', c: '#d8c8a0', p: '#6b4428', k: '#8a6a42', K: '#5c4428', s: '#b08a5a', S: '#7a5a38', t: '#7a5a3a', d: '#4a2e1c' },
+  },
   remove: {
     rows: [
       '............',
@@ -283,11 +300,22 @@ export const TOOLS = [
   { tool: 'pile', label: 'Wood', key: '3' }, { tool: 'field', label: 'Field', key: '4' },
   { tool: 'larder', label: 'Larder', key: '5' }, { tool: 'marker', label: 'Marker', key: '6' },
   { tool: 'remove', label: 'Remove', key: '7' }, { tool: 'party', label: 'Party', key: '8' },
+  { tool: 'post', label: 'Trade', key: '9' },
 ];
-// Narrow enough for eight buttons and the last column (Inspect over the speed) in a window 1400 pixels wide
-// (700 game pixels)
-const BUTTON = { w: 27 * UI, h: 28 * UI }, GAP = 2 * UI, PAD = 3 * UI, STOCK_W = 56 * UI;
-const LAST_W = (textWidth('F') + Math.max(textWidth('Inspect'), textWidth('Speed 2x')) + 14) * UI, HALF_H = (BUTTON.h - GAP) / 2;
+// Narrow enough for nine buttons, the stock and the last column (Inspect over the speed) in a window 1400 pixels
+// wide (700 game pixels): the stock stands in two rows, each a small icon and its number
+const BUTTON = { w: 27 * UI, h: 28 * UI }, GAP = 2 * UI, PAD = 3 * UI, STOCK_W = 34 * UI;
+const LAST_W = (textWidth('F') + Math.max(textWidth('Inspect'), textWidth('Speed 2x')) + 11) * UI, HALF_H = (BUTTON.h - GAP) / 2;
+
+// The small icons beside the stock: a stalk with its bud, and a potato
+const stockIcons = {
+  stalks: { rows: ['...bb..', '...bb..', '...s...', '.lls...', '..ls.l.', '...sll.', '...s...'], colors: { b: rgb('#f2ecc8'), s: rgb('#3f8a4c'), l: rgb('#5aaa5e') } },
+  potatoes: { rows: ['.......', '..LLl..', '.LLlll.', 'LlllldD', '.lldddD', '..dDD..', '.......'], colors: { L: rgb('#d8c4a0'), l: rgb('#a89c88'), d: rgb('#7a6e5c'), D: rgb('#4e4538') } },
+};
+function stockIcon(name, x, y) {
+  const { rows, colors: palette } = stockIcons[name];
+  rows.forEach((row, gy) => [...row].forEach((letter, gx) => { if (letter !== '.') block(x + gx * UI, y + gy * UI, UI, UI, palette[letter]); }));
+}
 
 // Every place on the HUD that answers a click, plus the panel itself, in game pixels
 function layout(viewWidth, viewHeight) {
@@ -339,11 +367,11 @@ export function drawHud(frame, viewWidth, viewHeight, state) {
   // The panel: the stock, then a button per tool
   block(panel.x, panel.y, panel.w, panel.h, colors.panel, 0.88);
   frameAround(panel.x, panel.y, panel.w, panel.h, colors.edge);
-  const stockX = panel.x + PAD + 4 * UI;
-  text('Stalks', stockX, panel.y + PAD + 5 * UI, colors.dim);
-  text(String(state.stock), stockX, panel.y + PAD + 13 * UI, colors.stalks, 2);
-  text('Food', stockX + 31 * UI, panel.y + PAD + 5 * UI, colors.dim);
-  text(String(state.food), stockX + 31 * UI, panel.y + PAD + 13 * UI, state.food ? colors.potatoes : colors.short, 2);
+  const stockX = panel.x + PAD + 3 * UI;
+  stockIcon('stalks', stockX, panel.y + PAD + 3 * UI);
+  text(String(state.stock), stockX + 9 * UI, panel.y + PAD + 3 * UI, colors.stalks, 2);
+  stockIcon('potatoes', stockX, panel.y + PAD + 16 * UI);
+  text(String(state.food), stockX + 9 * UI, panel.y + PAD + 16 * UI, state.food ? colors.potatoes : colors.short, 2);
 
   for (const button of buttons) {
     // The speed is lit like a chosen tool while the game runs at twice its pace
@@ -353,8 +381,8 @@ export function drawHud(frame, viewWidth, viewHeight, state) {
     const labelColor = chosen ? colors.chosen : colors.text;
     if (button.tool === 'inspect' || button.action === 'speed') {
       const middle = button.y + Math.round((button.h - 5 * UI) / 2 / UI) * UI;
-      text(button.key, button.x + 5 * UI, middle, colors.dim);
-      text(button.label ?? (state.fast ? 'Speed 2x' : 'Speed 1x'), button.x + (5 + textWidth(button.key) + 4) * UI, middle, labelColor);
+      text(button.key, button.x + 4 * UI, middle, colors.dim);
+      text(button.label ?? (state.fast ? 'Speed 2x' : 'Speed 1x'), button.x + (4 + textWidth(button.key) + 3) * UI, middle, labelColor);
       continue;
     }
     text(button.key, button.x + 3 * UI, button.y + 3 * UI, colors.dim);

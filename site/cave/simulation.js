@@ -11,6 +11,7 @@ import { footprintInRange, coveredByAnother } from './range.js?v=ASSET_VERSION';
 import { updatePeople, doorSpots } from './people.js?v=ASSET_VERSION';
 import { updateLurkers } from './lurkers.js?v=ASSET_VERSION';
 import { updateParties, PARTY_SUPPLIES } from './parties.js?v=ASSET_VERSION';
+import { updateCaravans } from './caravans.js?v=ASSET_VERSION';
 
 export const STEP = 100;               // milliseconds: ten steps a second
 const GRASS_EVERY = 10;                // steps: grass grows once a second
@@ -22,6 +23,7 @@ export function step() {
   world.time += STEP;
   burnFires(STEP / 1000);
   updateParties(STEP);
+  updateCaravans(STEP);
   updatePeople(STEP);
   updateLurkers(STEP);
   updateMushrooms(STEP / 1000);

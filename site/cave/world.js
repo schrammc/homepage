@@ -9,6 +9,8 @@ export const FIRE_BURNS_SECONDS = 240;         // from full to out, unless someo
 export const PILE_SIZE = 2, PILE_HOLDS = 15;   // a woodpile covers 2 x 2 tiles and holds 15 stalks
 // Fields and larders cover 2 x 2 tiles as well; a larder holds 15 potatoes
 export const FIELD_SIZE = 2, LARDER_SIZE = 2, LARDER_HOLDS = 15;
+// A trading post covers 2 x 2 tiles, one to a settlement, with its caravan (caravans.js)
+export const POST_SIZE = 2;
 
 // What can grow on a field: seconds from planting to ripe in the light, and what one harvest gives.
 // Only potatoes for now; a field is planted with its `crop`, so other crops can follow.
@@ -80,6 +82,9 @@ export const world = {
   // Exploration parties (parties.js): a donkey, three people and a lantern, steered through the dark to found a
   // settlement. Not objects: they walk, and stand on nothing.
   parties: [],
+  // Caravans (caravans.js): two people, a donkey and a lantern, one to each trading post, fetching food from other
+  // settlements. Not objects either.
+  caravans: [],
   time: 0,          // milliseconds of simulation so far
   // Where the stalks went, for the balance check: harvested, burned in fires, wasted (fed to a fire past full),
   // stored in and fetched from woodpiles, carried inside a tent by someone going home; and the food:
@@ -102,12 +107,14 @@ export const newField = () => ({ type: 'field', crop: 'potato', planted: false, 
 export const newMarker = () => ({ type: 'marker', phase: Math.random() * 100 });
 // An empty larder, the food store
 export const newLarder = () => ({ type: 'larder', potatoes: 0 });
+// A trading post: a stall under an awning, home to one caravan (caravans.js)
+export const newPost = () => ({ type: 'post' });
 // A tent eats once a minute from a larder near it; `hungrySince` is when it last found none (null while fed)
 export const newTent = (variant, nextSpawn) => ({ type: 'tent', variant, nextSpawn, nextMeal: world.time + 60000, hungrySince: null, abandoned: false });
 export const tileOf = key => [Math.floor(key / MAP), key % MAP];
 
 // What building costs, in stalks taken from the woodpiles. Removing gives nothing back.
-export const COSTS = { fire: 2, tent: 4, pile: 0, field: 2, larder: 0, marker: 3, party: 20 };
+export const COSTS = { fire: 2, tent: 4, pile: 0, field: 2, larder: 0, marker: 3, party: 20, post: 6 };
 // What costs potatoes as well, taken from the larders: an exploration party's provisions
 export const FOOD_COSTS = { party: 10 };
 
@@ -152,7 +159,7 @@ export function pay(amount, i, j, settlement, kind = 'stalks') {
   }
 }
 
-const SIZES = { tent: [TENT_LENGTH, TENT_DEPTH], pile: [PILE_SIZE, PILE_SIZE], field: [FIELD_SIZE, FIELD_SIZE], larder: [LARDER_SIZE, LARDER_SIZE] };
+const SIZES = { tent: [TENT_LENGTH, TENT_DEPTH], pile: [PILE_SIZE, PILE_SIZE], field: [FIELD_SIZE, FIELD_SIZE], larder: [LARDER_SIZE, LARDER_SIZE], post: [POST_SIZE, POST_SIZE] };
 export const footprint = object => SIZES[object.type] ?? [1, 1];
 
 // Ask the renderer to redraw the tiles under an object, after something about its look changed
@@ -208,7 +215,7 @@ export function roomFor(target) {
 export function generate(seed) {
   world.seed = seed;
   world.time = 0;
-  world.tally = { harvested: 0, burned: 0, wasted: 0, stored: 0, fetched: 0, carriedInside: 0, dug: 0, eaten: 0, abandoned: 0, lurkersAte: 0, destroyed: 0, partiesLost: 0 };
+  world.tally = { harvested: 0, burned: 0, wasted: 0, stored: 0, fetched: 0, carriedInside: 0, dug: 0, eaten: 0, abandoned: 0, lurkersAte: 0, destroyed: 0, partiesLost: 0, traded: 0 };
   world.random = seededRandom(seed ^ 0x5EED);
   const random = seededRandom(seed);
   for (let attempt = 0; attempt < 20; attempt++) {
@@ -288,6 +295,7 @@ export function generate(seed) {
   world.objects = new Map();
   world.people = [];
   world.parties = [];
+  world.caravans = [];
   world.lurkers = null;
   world.redraw = [];
   const BEDS_NEAR_START = 4, bedsNear = new Uint8Array(MAP * MAP);

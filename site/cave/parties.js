@@ -15,7 +15,7 @@ import { partyStrength } from './light.js?v=ASSET_VERSION';
 import { findPath, waypoints } from './paths.js?v=ASSET_VERSION';
 
 export const PARTY_LIGHT_SECONDS = 240;  // as long as a fire burns
-const PARTY_SPEED = 0.0006;              // tiles per millisecond: a donkey's pace, slower than a lurker on the hunt
+export const PARTY_SPEED = 0.0006;             // tiles per millisecond: a donkey's pace, slower than a lurker on the hunt
 // What the party carries into its new settlement: 14 stalks for the woodpile and 10 potatoes for the larder. The
 // other 6 of the 20 stalks it costs are the tent (4) and the fire (2).
 export const PARTY_SUPPLIES = { stalks: 14, potatoes: 10 };

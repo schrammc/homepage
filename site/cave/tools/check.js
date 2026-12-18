@@ -480,8 +480,10 @@ async function stressFrames(mapSize) {
 // Saved just after the lurkers worked out their fields (see save.js).
 async function roundtrip(seeds, minutes) {
   const load = name => import(`${pathToFileURL(path.join(SITE, 'cave', name)).href}?v=ASSET_VERSION`);
-  const { world, generate } = await load('world.js');
-  const { step, buildStartingBase } = await load('simulation.js');
+  const { world, generate, keyOf, tileOf, walkable, roomFor, rebuildOccupancy, newPost } = await load('world.js');
+  const { step, buildStartingBase, foundCamp } = await load('simulation.js');
+  const { litToBuild } = await load('light.js');
+  const { newCaravan } = await load('caravans.js');
   const { saveGame, loadGame } = await load('save.js');
   const { FIELDS_PHASE } = await load('lurkers.js');
   const { newParty, sendParty } = await load('parties.js');
@@ -501,6 +503,29 @@ async function roundtrip(seeds, minutes) {
   for (const seed of seeds) {
     const [i, j] = generate(seed);
     buildStartingBase(i, j);
+    // A second camp some 30 tiles away, founded by a party, and a trading post in each, so the caravans trade
+    // across the save
+    found: for (let r = 28; r < 60; r += 2) for (let a = 0; a < 24; a++) {
+      const ci = Math.round(i + r * Math.cos(a / 12 * Math.PI)), cj = Math.round(j + r * Math.sin(a / 12 * Math.PI));
+      if (!walkable(ci, cj)) continue;
+      const founder = newParty(ci, cj);
+      world.parties.push(founder);
+      step();
+      if (!foundCamp(founder)) break found;
+      world.parties.splice(world.parties.indexOf(founder), 1);
+    }
+    for (const [tent, object] of [...world.objects].filter(([, object]) => object.type === 'tent')) {
+      const [ti, tj] = tileOf(tent);
+      let best = null;
+      for (let a = -6; a <= 6; a++) for (let b = -6; b <= 6; b++) {
+        const target = { i: ti + a, j: tj + b, length: 2, depth: 2 }, distance = Math.hypot(a, b);
+        if (distance > 2 && roomFor(target) && litToBuild(target) && (!best || distance < best.distance)) best = { ...target, distance };
+      }
+      if (!best) continue;
+      world.objects.set(keyOf(best.i, best.j), { ...newPost(), settlement: object.settlement });
+      rebuildOccupancy();
+      world.caravans.push(newCaravan(keyOf(best.i, best.j)));
+    }
     // An exploration party sent off into the dark: its lantern goes out as the game is saved, so the lurkers hunt it
     // in the minutes played after
     const party = newParty(i, j);
@@ -510,7 +535,7 @@ async function roundtrip(seeds, minutes) {
     const saved = snapshot();
     run(steps);
     const played = snapshot();
-    const summary = `${world.people.length} people, ${world.lurkers.length} lurkers, ${world.objects.size} objects, ${world.tally.destroyed} lost, ${world.tally.partiesLost} parties lost`;
+    const summary = `${world.people.length} people, ${world.lurkers.length} lurkers, ${world.objects.size} objects, ${world.tally.destroyed} lost, ${world.tally.partiesLost} parties lost, ${world.caravans.length} caravans (${world.caravans.map(caravan => caravan.state).join(', ')}), ${world.tally.traded} potatoes traded`;
     generate(seed + 1); run(300);
     const extra = loadGame(JSON.parse(saved));
     run(steps);
