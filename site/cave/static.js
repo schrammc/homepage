@@ -83,6 +83,7 @@ const stoneTop = rgb('#5b5662'), stoneLeft = rgb('#3d3943'), stoneRight = rgb('#
 const floorColor = rgb('#4d4741'), floorAlt = rgb('#454039'), pebble = rgb('#6a645c');
 const waterDeep = rgb('#142a37'), waterShallow = rgb('#2a4a57'), waterGlint = rgb('#365a69');
 const shoreMud = rgb('#36312b'), bankShadow = rgb('#101e27');
+const soilEarth = rgb('#3b2c21'), soilDark = rgb('#33261c'), soilCrumb = rgb('#56402d'), soilClod = rgb('#271c14');
 const spireLight = rgb('#57525d'), spireDark = rgb('#45414b');
 const canvasColors = ['#8c7656', '#7a6f5b', '#86604c', '#7d7a62'].map(rgb);
 const pitStone = rgb('#6b6670'), log = rgb('#5c3a22'), logDark = rgb('#4a2e1c');
@@ -191,13 +192,53 @@ function drawShore(i, j, floor) {
   }
 }
 
+// ---------- Soil ----------
+//
+// Drawn like the shore: how much like soil each point looks, blended smoothly between the tiles' centres with a
+// little noise fixed to the world, so a patch has a round, wandering edge, dithered into the floor around it.
+// Dark, crumbly earth in two shades, with lighter crumbs and dark clods on it.
+const isSoil = (i, j) => i >= 0 && j >= 0 && i < MAP && j < MAP && world.soil?.[keyOf(i, j)] ? 1 : 0;
+function nearSoil(i, j) {
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (isSoil(i + a, j + b)) return true;
+  return false;
+}
+function soilness(u, v) {
+  const fu = u - 0.5, fv = v - 0.5, i = Math.floor(fu), j = Math.floor(fv);
+  const across = smoothstep(fu - i), down = smoothstep(fv - j);
+  const back = isSoil(i, j) * (1 - across) + isSoil(i + 1, j) * across;
+  const front = isSoil(i, j + 1) * (1 - across) + isSoil(i + 1, j + 1) * across;
+  return back * (1 - down) + front * down + (hash(Math.floor(u * 3), Math.floor(v * 3), 91) - 0.5) * 0.22;
+}
+const SOIL_EDGE = 0.5, SOIL_FADE = 0.36;
+function drawSoil(i, j, floor) {
+  const [left] = iso(i, j + 1), [right] = iso(i + 1, j), [, top] = iso(i, j), [, bottom] = iso(i + 1, j + 1);
+  for (let y = Math.floor(top); y < Math.ceil(bottom); y++) for (let x = Math.floor(left); x < Math.ceil(right); x++) {
+    const [u, v] = floorAt(x, y);
+    if (Math.floor(u) !== i || Math.floor(v) !== j) continue;
+    const amount = soilness(u, v), threshold = BAYER[(y & 3) * 4 + (x & 3)];
+    let color = floor;
+    if (amount >= SOIL_EDGE) color = hash(Math.floor(u * 4), Math.floor(v * 4), 92) < 0.3 ? soilDark : soilEarth;
+    else if (amount > SOIL_FADE + (SOIL_EDGE - SOIL_FADE) * threshold) color = soilDark;
+    dot(x, y, color);
+  }
+  if (!isSoil(i, j)) return;
+  for (let k = 0; k < 4; k++) {
+    const u = i + 0.15 + hash(i, j, 93 + k) * 0.7, v = j + 0.15 + hash(i, j, 97 + k) * 0.7;
+    if (soilness(u, v) < SOIL_EDGE + 0.1) continue;
+    const [x, y] = iso(u, v);
+    if (k < 2) dot(x, y, soilCrumb);
+    else { dot(x, y, soilClod); dot(x + 1, y, soilClod); }
+  }
+}
+
 function drawFloor(i, j) {
   const floor = hash(i, j, world.seed + 12) < 0.35 ? floorAlt : floorColor;
   if (nearWater(i, j)) drawShore(i, j, floor);
+  else if (nearSoil(i, j)) drawSoil(i, j, floor);
   else polygon([iso(i, j), iso(i + 1, j), iso(i + 1, j + 1), iso(i, j + 1)], floor);
-  if (world.tiles[i][j] !== WATER && hash(i, j, world.seed + 13) < 0.3) {
+  if (world.tiles[i][j] !== WATER && !isSoil(i, j) && hash(i, j, world.seed + 13) < 0.3) {
     const u = i + hash(i, j, 14), v = j + hash(i, j, 15);
-    if (dry(u, v)) dot(...iso(u, v), pebble);
+    if (dry(u, v) && !(nearSoil(i, j) && soilness(u, v) >= SOIL_FADE)) dot(...iso(u, v), pebble);
   }
 }
 

@@ -119,6 +119,18 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - **Map:** 168 × 168 tiles (`MAP`; it was 56 × 56 until December 2026), cellular automaton (46 % rock, five
   smoothing passes, only the largest cavern kept, about 60 % floor), one or two ponds per 56 × 56 tiles, stalagmites and glowing fungus near the walls. Isometric tiles of 24 × 12 pixels.
   Walls behind the floor stand tall; walls that would hide floor are cut down to rubble.
+- **Soil** (`world.soil`, `generateSoil` in `world.js`, `drawSoil` in `static.js`): fields grow only on soil, a few
+  patches of dark, crumbly earth in open ground: 8 to 14 on the cave of 168 × 168 (9–15 came out on eleven caves),
+  each 9–30 tiles, never on a mushroom bed, a stalagmite or beside water. A patch holds a handful of fields, and one
+  field feeds one tent, so the soil sets how big a settlement can grow, and finding it is a reason to explore.
+  It is a layer over the floor, not a tile of its own: walking, building and light treat it as floor, and it
+  follows from the seed, so saves don't store it. The first fire always has room for a field on soil within 4.5
+  tiles; where no patch lies that close, a small one (about ten tiles, with a solid 3 × 3 core) is laid down in
+  the most open ground 3–4 tiles away: enough for the first tent, not for a town. The starting base keeps off soil
+  unless nothing else fits; on 30 caves every base kept a lit field spot on soil in the tent's range (one cave had
+  put its woodpile and larder on its only patch). Drawn like the shore: soil blended between tile centres plus
+  noise fixed to the world, dithered into the floor, in two shades with crumbs and clods; in the dark it shows as a
+  darker blob.
 - **Ponds** (`drawShore` in `static.js`): water is a tile rule, but the tiles at a pond are drawn pixel by pixel
   from how wet each point looks: the tiles' water blended smoothly between their centres (rounding the corners)
   plus a little noise fixed to the world, so the shore is round and wanders instead of a staircase of diamonds.
@@ -242,7 +254,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   (`FETCH_AT_ONCE`), from the pile. Workers use
   a pile whose centre is within the tent's range and that has a lit tile beside it. The pile is part of the
   static buffer and redrawn there when its contents change.
-- **Fields:** 2 × 2 tiles of dug soil in furrows, with a `crop` (only `potato` so far, see `CROPS`, so other crops
+- **Fields:** 2 × 2 tiles of dug soil in furrows, only where all four tiles are soil, with a `crop` (only `potato` so far, see `CROPS`, so other crops
   can follow). A worker plants a bare field (2.5 s) once it is lit for growing (0.35, as grass); seed potatoes come
   from the last harvest, so replanting is free. The crop grows over 120 s in the light, holds in the half-light,
   and withers back over 30 s in the dark; once gone the field is bare again. Drawn per frame on top of the soil,

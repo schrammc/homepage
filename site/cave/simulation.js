@@ -191,13 +191,19 @@ export function buildStartingBase(fireI, fireJ) {
     }
     return false;
   };
+  // Soil is kept free for fields: anything else goes on it only where nothing else fits
+  const soilUnder = target => {
+    let tiles = 0;
+    for (let a = 0; a < target.length; a++) for (let b = 0; b < target.depth; b++) tiles += world.soil[keyOf(target.i + a, target.j + b)];
+    return tiles;
+  };
   const place = (length, depth, fits) => {
     let best = null, bestScore = -Infinity;
     for (let i = fireI - 7; i <= fireI + 7; i++) for (let j = fireJ - 7; j <= fireJ + 7; j++) {
       const target = { i, j, length, depth };
       if (!roomFor(target) || !litToBuild(target) || !fits(target) || besideBed(target)) continue;
       const fromFire = Math.hypot(i + (length - 1) / 2 - fireI, j + (depth - 1) / 2 - fireJ);
-      const score = openAround(target) - 2 * Math.abs(fromFire - 3);
+      const score = openAround(target) - 2 * Math.abs(fromFire - 3) - 20 * soilUnder(target);
       if (score > bestScore) { bestScore = score; best = target; }
     }
     return best;

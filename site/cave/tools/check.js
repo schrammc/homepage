@@ -240,7 +240,7 @@ const BALANCE_SEEDS = [424242, 99, 7, 1, 2, 3, 4, 5, 6, 8];
 async function balance(withField, minutes, seeds) {
   // With the same ?v suffix as the modules use among themselves, so each is loaded once
   const load = name => import(`${pathToFileURL(path.join(SITE, 'cave', name)).href}?v=ASSET_VERSION`);
-  const { world, MAP, generate, fires, stock, food, keyOf, roomFor, rebuildOccupancy, newField, FIELD_SIZE } = await load('world.js');
+  const { world, MAP, generate, fires, stock, food, keyOf, roomFor, rebuildOccupancy, newField, FIELD_SIZE, fieldOnSoil } = await load('world.js');
   const { step, buildStartingBase, bedYield } = await load('simulation.js');
   const { inWorkRange } = await load('range.js'), { FUEL_PER_STALK } = await load('people.js');
   // How many lit, walkable tiles can be reached from (i, j): a field that lowers it by more than its own
@@ -260,7 +260,7 @@ async function balance(withField, minutes, seeds) {
     }
     return seen.size;
   };
-  // One field where the light is best, within the tent's range and closing no passage, as a player might
+  // One field on soil where the light is best, within the tent's range and closing no passage, as a player might
   // place it first
   const addField = tentKey => {
     // Counted from a tile beside the tent, where its people come out (not from the fire, which isn't walkable
@@ -275,7 +275,7 @@ async function balance(withField, minutes, seeds) {
     let best = null, bestLight = 0.35;
     for (let i = 1; i < MAP - 1; i++) for (let j = 1; j < MAP - 1; j++) {
       const target = { i, j, length: FIELD_SIZE, depth: FIELD_SIZE };
-      if (!roomFor(target) || !inWorkRange(tentKey, i + 0.5, j + 0.5)) continue;
+      if (!roomFor(target) || !fieldOnSoil(i, j) || !inWorkRange(tentKey, i + 0.5, j + 0.5)) continue;
       const light = fieldLight(i, j);
       if (light <= bestLight) continue;
       const key = keyOf(i, j);

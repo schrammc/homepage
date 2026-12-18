@@ -56,6 +56,8 @@ export const world = {
   // and the visible stage (0 to 4) it was last drawn at
   grass: null,
   grassStage: null,
+  // 1 for every floor tile of soil, where fields grow (from the seed, like the rock)
+  soil: null,
   // How much of each tile the player has seen, 0 to 255 (explored.js)
   seen: null,
   // Counters that derived things check to know when to update: objectChanges counts changes to which objects
@@ -247,6 +249,7 @@ export function generate(seed) {
     else if (byWall && hash(i, j, seed + 4) < 0.1) fungus.push({ i, j, dots: Array.from({ length: 3 + Math.floor(hash(i, j, seed + 5) * 3) }, (_, k) => [hash(i, k, seed + 6), hash(j, k, seed + 7)]), green: 0, stalks: 0 });
   }
   world.mushroomTiles = new Set(fungus.map(patch => keyOf(patch.i, patch.j)));
+  generateSoil(random, seed);
 
   // Start with one fire in open ground towards the middle, beside mushroom beds, so the first fire can be fed:
   // up to three beds within BEDS_NEAR_START tiles weigh as much as the most open ground. Without them a big cave
@@ -270,7 +273,79 @@ export function generate(seed) {
     const score = Math.hypot(i - MAP / 2, j - MAP / 2) * 0.25 - open * 0.4 - Math.min(bedsNear[keyOf(i, j)], 3) * 3;
     if (score < bestScore) { bestScore = score; start = [i, j]; }
   }
+  soilNearStart(start[0], start[1]);
   world.objects.set(keyOf(start[0], start[1]), newFire());
   rebuildOccupancy();
   return start;
+}
+
+// ---------- Soil ----------
+//
+// Fields grow only on soil: a few patches of dark, crumbly earth in open ground, 8 to 14 on the cave of 168 x 168,
+// each about 10 to 30 tiles. A patch holds a handful of fields, and one field feeds one tent, so the soil sets how
+// big a settlement can grow, and finding it is a reason to explore. Soil is a layer over the floor rather than a
+// tile of its own: one walks and builds on it like on any floor. Never on a mushroom bed, a stalagmite or right
+// beside water, where the pond's shore is drawn.
+const SOIL_PATCHES = [8, 14];
+
+const soilAllowed = (i, j) => i > 1 && j > 1 && i < MAP - 2 && j < MAP - 2 && world.tiles[i][j] === FLOOR
+  && !world.spires.has(keyOf(i, j)) && !world.mushroomTiles.has(keyOf(i, j))
+  && [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]].every(([a, b]) => world.tiles[i + a][j + b] !== WATER);
+
+// An oval of soil around (ci, cj) with radii ri and rj, its edge roughened by noise fixed to the cave
+function soilPatch(ci, cj, ri, rj, seed) {
+  const reach = Math.ceil(Math.max(ri, rj)) + 1;
+  for (let a = -reach; a <= reach; a++) for (let b = -reach; b <= reach; b++) {
+    const i = ci + a, j = cj + b;
+    if ((a / ri) ** 2 + (b / rj) ** 2 < 1 + 0.35 * (hash(i, j, seed + 40) - 0.5) && soilAllowed(i, j)) world.soil[keyOf(i, j)] = 1;
+  }
+}
+
+function generateSoil(random, seed) {
+  world.soil = new Uint8Array(MAP * MAP);
+  const patches = Math.round((SOIL_PATCHES[0] + random() * (SOIL_PATCHES[1] - SOIL_PATCHES[0])) * MAP * MAP / (168 * 168));
+  for (let patch = 0; patch < patches; patch++) {
+    for (let tries = 0; tries < 300; tries++) {
+      const ci = 4 + Math.floor(random() * (MAP - 8)), cj = 4 + Math.floor(random() * (MAP - 8));
+      // In open ground, and not on top of another patch
+      let open = true;
+      for (let a = -2; a <= 2 && open; a++) for (let b = -2; b <= 2; b++) {
+        if (world.tiles[ci + a][cj + b] !== FLOOR || world.soil[keyOf(ci + a, cj + b)]) { open = false; break; }
+      }
+      if (!open) continue;
+      soilPatch(ci, cj, 1.8 + random() * 1.6, 1.6 + random() * 1.4, seed);
+      break;
+    }
+  }
+}
+
+// Whether a field of 2 x 2 fits entirely on soil with its corner at (i, j)
+export const fieldOnSoil = (i, j) => {
+  for (let a = 0; a < FIELD_SIZE; a++) for (let b = 0; b < FIELD_SIZE; b++) if (!world.soil[keyOf(i + a, j + b)]) return false;
+  return true;
+};
+
+// The first settlement always has soil: room for a field within a few tiles of its fire. Where no patch lies that
+// close, a small one is laid down in the most open ground 3 to 4 tiles from the fire, enough for one or two
+// fields: enough for the first tent, not for a town.
+const SOIL_NEAR_START = 4.5;
+function soilNearStart(fireI, fireJ) {
+  for (let i = fireI - 5; i <= fireI + 4; i++) for (let j = fireJ - 5; j <= fireJ + 4; j++) {
+    if (!fieldOnSoil(i, j)) continue;
+    if (Math.hypot(i + 0.5 - fireI, j + 0.5 - fireJ) <= SOIL_NEAR_START && !(fireI >= i && fireI < i + 2 && fireJ >= j && fireJ < j + 2)) return;
+  }
+  let best = null, bestOpen = -1;
+  for (let i = fireI - 4; i <= fireI + 4; i++) for (let j = fireJ - 4; j <= fireJ + 4; j++) {
+    const distance = Math.hypot(i - fireI, j - fireJ);
+    if (distance < 3 || distance > 4) continue;
+    let open = 0;
+    for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) open += soilAllowed(i + a, j + b) && Math.max(Math.abs(i + a - fireI), Math.abs(j + b - fireJ)) > 1 ? 1 : 0;
+    if (open > bestOpen) { bestOpen = open; best = [i, j]; }
+  }
+  if (!best) return;
+  soilPatch(best[0], best[1], 1.9, 1.7, world.seed + 1);
+  // A solid core, so a whole field fits whatever the noise did to the edge
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (soilAllowed(best[0] + a, best[1] + b)) world.soil[keyOf(best[0] + a, best[1] + b)] = 1;
+  // Never under the fire or right beside it, where the starting base needs to walk
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) world.soil[keyOf(fireI + a, fireJ + b)] = 0;
 }
