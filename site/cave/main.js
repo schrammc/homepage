@@ -1,11 +1,11 @@
 // Cave: a small prototype of an underground colony where light is the territory.
 // A procedurally generated isometric cave. Fires light the dark, tents can only stand
-// in the light, and eyes watch from wherever the light doesn't reach.
+// in the light, and lurkers wait wherever the light doesn't reach.
 //
 // This file holds the tools, the input and the main loop. The cave and its state are in
 // world.js, the light in light.js, what grows and burns in simulation.js, the people in
 // people.js and their range in range.js; the static layer is drawn in static.js and each
-// frame in render.js.
+// frame in render.js, the sound made in sound.js.
 
 import { world, PILE_HOLDS, LARDER_HOLDS, COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newLarder, newMarker, newTent, stock, food, pay } from './world.js?v=ASSET_VERSION';
 import { lit, litToBuild, fieldLight, GRASS_GROWS_ABOVE } from './light.js?v=ASSET_VERSION';
@@ -13,6 +13,7 @@ import { STEP, step, buildStartingBase, STARVES_AFTER } from './simulation.js?v=
 import { MARKER_RANGE, tentsServedBy, rangeTiles, markerReach } from './range.js?v=ASSET_VERSION';
 import { useStickCursor, drawHud, hudAt, TOOLS } from './hud.js?v=ASSET_VERSION';
 import { buildStatic, redrawAreas, repaintTiles } from './static.js?v=ASSET_VERSION';
+import { startSound, toggleSound, soundOn, updateSound, playBuild, playRemove } from './sound.js?v=ASSET_VERSION';
 import { camera, attach, render, clampCamera, centerOn, fitToWindow, tileAt, viewAt, VIEW_W, VIEW_H } from './render.js?v=ASSET_VERSION';
 
 const canvas = document.querySelector('.cave');
@@ -81,10 +82,12 @@ function useTool(tile) {
     if (BUILD[tool]) hint = whyNot(target);
     return;
   }
-  if (tool === 'remove') world.objects.delete(target.anchor);
+  const middleI = target.i + target.length / 2, middleJ = target.j + target.depth / 2;
+  if (tool === 'remove') { world.objects.delete(target.anchor); playRemove(middleI, middleJ); }
   else {
     if (COSTS[tool]) pay(COSTS[tool], target.i + (target.length - 1) / 2, target.j + (target.depth - 1) / 2);
     world.objects.set(keyOf(target.i, target.j), BUILD[tool]());
+    playBuild(tool, middleI, middleJ);
     hint = BUILT[tool] ?? 'You can only build in the light.';
   }
   rebuildOccupancy();
@@ -178,16 +181,18 @@ function hudUnder(event) {
 // While inspecting, the hint line tells about the hovered object
 let inspected = null;
 const drawOver = (pixels, width, height) =>
-  drawHud(pixels, width, height, { tool, stock: stock(), food: food(), costs: COSTS, hint: inspected ?? hint, hovered: dragging ? null : hudHover });
+  drawHud(pixels, width, height, { tool, stock: stock(), food: food(), costs: COSTS, hint: inspected ?? hint, sound: soundOn(), hovered: dragging ? null : hudHover });
 
 // ---------- Input: click to build, drag or arrow keys to look around ----------
 
 let press = null;
 canvas.addEventListener('pointerdown', event => {
+  startSound();
   const onHud = hudUnder(event);
   if (onHud) {
     if (onHud.tool) selectTool(onHud.tool);
     if (onHud.action === 'new-cave') newCave(randomSeed());
+    if (onHud.action === 'sound') toggleSound();
     return;
   }
   press = { x: event.clientX, y: event.clientY, cameraX: camera.x, cameraY: camera.y };
@@ -215,6 +220,8 @@ canvas.addEventListener('pointerleave', () => { if (!press) { hover = null; hudH
 const TOOL_KEYS = new Map(TOOLS.map(({ tool: name, key }) => [key, name]));
 const keys = new Set();
 addEventListener('keydown', event => {
+  if (event.key === 'm' || event.key === 'M') toggleSound();
+  else startSound();
   if (event.key === 'q' || event.key === 'Q' || event.key === 'Escape') selectTool('inspect');
   if (TOOL_KEYS.has(event.key)) selectTool(TOOL_KEYS.get(event.key));
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's'].includes(event.key)) {
@@ -248,6 +255,7 @@ function tick(now) {
     const shown = overlay();
     inspected = shown?.text ?? null;
     render(now, shown, unsimulated / STEP, drawOver);
+    updateSound();
   }
   requestAnimationFrame(tick);
 }

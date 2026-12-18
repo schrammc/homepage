@@ -53,7 +53,8 @@ is exactly one animation loop, including after switching tabs back and forth.
 - Mood: smooth, professional, modern, a technologist's site, with subtle details that breathe
   (the dot grid, the pulsing dot on the current job, the ensō). Calm over flashy.
 - Dark background, accent `#5CC8CC`. Body text in Poppins, left-aligned below 1000 px and justified above.
-- **Never add sound.** No sound effects, no audio that plays unprompted.
+- **Never add sound**, with one exception: the cave game (`site/cave/`) has sound, on by default.
+  Everywhere else on the site: no sound effects, no audio that plays unprompted.
 - Respect `prefers-reduced-motion`, pause animations in hidden tabs, cap canvas animations at 30 fps.
 - Pixel art (haiku scenes, cave) is drawn at low resolution and scaled up with `image-rendering: pixelated`.
   Snap camera and sprite positions to whole pixels together, or sprites jitter. Ordered (Bayer) dithering

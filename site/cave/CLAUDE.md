@@ -18,6 +18,7 @@ This file and `tools/` are excluded from the deploy.
 - `static.js` – the static layer: terrain and objects drawn into a large buffer, full builds and redraws.
 - `render.js` – each frame: the light pass over the static layer, sprites, overlays; the camera.
 - `main.js` – the entry point: tools, input, the main loop.
+- `sound.js` – the sound, made in code: fires, lurkers, building.
 - `hud.js` – everything over the cave: the HUD drawn into the frame (pixel font, icons, layout and hit testing)
   and the stick cursor.
 - `tools/check.js` – snapshot and performance checks, see below.
@@ -260,6 +261,19 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   a gnawed building says how far it is gone. They replaced the watchers, eyes that only watched. On a base
   whose fire goes out, the lurkers have eaten the larder and brought down fire, tent, woodpile and larder about
   two minutes later; while the fire still glows, they already raid whatever its shrinking light has left.
+- **Sound** (`sound.js`): the cave is the one place on the site with sound, on by default (browsers start it
+  only with the first click or key); M or the button beside New cave turns it off, remembered in
+  `localStorage`, and it stops in a hidden tab. All made in code with the Web Audio API from two seconds of
+  noise and a few oscillators, no files. Placed by where things are on screen: louder near the middle of the
+  view, fading out just past its edge, panned left or right. Fires: a soft hiss, a low roar and random pops,
+  as loud as the fires in hearing burn (`fireStrength`), summed and saturating, so a dying fire is heard
+  growing quiet and ten fires aren't ten times as loud. Lurkers: a growl (a sawtooth voice with wavering
+  pitch, throbbing at about 30 Hz for roughness, through two mouth-like resonances, with breath), half the
+  time when one settles at the edge of the light and always when one starts on a building, at most one every
+  4–9 s. Building: a thud with dust; a tent's cloth flaps twice, a fire catches with a rising whoosh;
+  removing scrapes and thuds softly. It has its own random numbers, so the seeded snapshots stay the same.
+  Sounds are checked by recording the page's output in Playwright (a tap on the destination) and looking at
+  a spectrogram; how they sound in the end is a matter for ears.
 - **Cursor:** a little wooden stick over the cave, its whittled tip the hotspot; drawn in `hud.js` at two sizes
   (`image-set`, sharp on high-density screens) and handed to the stylesheet as `--stick-cursor`.
 - Camera: drag with the mouse, or arrow keys / WASD.
@@ -307,6 +321,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 
 ## Known limitations
 
+- Sound: nothing is heard when a lurker brings a building down or a tent is abandoned, and no sound marks
+  people working. The growl is synthetic and may need tuning by ear.
 - Shadows ignore height beyond "tall or not": the top of a tall rock behind another is as dark as the floor
   behind it, and a rock's face toward the camera is lit by a fire behind the rock.
 - Lurkers can't be fought, don't die, and nobody repairs what they gnaw: light is the only defence. Soldiers and
