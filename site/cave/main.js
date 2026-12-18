@@ -7,10 +7,10 @@
 // people.js and their range in range.js; the static layer is drawn in static.js and each
 // frame in render.js, the sound made in sound.js. It opens on the menu (title.js), which Escape brings back.
 
-import { world, PILE_HOLDS, LARDER_HOLDS, COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newLarder, newMarker, newTent, stock, food, pay } from './world.js?v=ASSET_VERSION';
+import { world, TENT_LENGTH, TENT_DEPTH, PILE_HOLDS, LARDER_HOLDS, COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newLarder, newMarker, newTent, stock, food, pay } from './world.js?v=ASSET_VERSION';
 import { lit, litToBuild, fieldLight, GRASS_GROWS_ABOVE } from './light.js?v=ASSET_VERSION';
 import { STEP, step, buildStartingBase, STARVES_AFTER } from './simulation.js?v=ASSET_VERSION';
-import { MARKER_RANGE, tentsServedBy, rangeTiles, markerReach } from './range.js?v=ASSET_VERSION';
+import { MARKER_RANGE, tentsServedBy, tentsAMarkerWouldServe, rangeTiles, markerReach } from './range.js?v=ASSET_VERSION';
 import { useStickCursor, drawHud, hudAt, TOOLS } from './hud.js?v=ASSET_VERSION';
 import { buildStatic, redrawAreas, repaintTiles } from './static.js?v=ASSET_VERSION';
 import { drawMenu, menuAt, menuButtons } from './title.js?v=ASSET_VERSION';
@@ -110,8 +110,16 @@ function overlay() {
     const target = targetOf(hover);
     // What is about to be built is shaded in; removing only outlines what would go
     const shown = { footprint: { ...target, valid: canPlace(target), shaded: tool !== 'remove' } };
-    // A marker about to be placed shows the circle it would add
-    if (tool === 'marker') shown.markerRange = markerReach(target.i, target.j);
+    // A marker about to be placed shows what it would add, and which tents it would add it for
+    if (tool === 'marker') {
+      shown.markerRange = markerReach(target.i, target.j);
+      const served = tentsAMarkerWouldServe(target.i, target.j);
+      shown.tents = served.map(key => { const [i, j] = tileOf(key); return { i, j, length: TENT_LENGTH, depth: TENT_DEPTH }; });
+      if (shown.footprint.valid) {
+        shown.text = served.length ? `A marker here stretches the range of ${served.length === 1 ? 'the tent shown' : `the ${served.length} tents shown`}.`
+          : 'A marker here would stretch no tent\'s range: no tent reaches this spot, on foot or by another marker.';
+      }
+    }
     return shown;
   }
   const anchor = world.occupied?.get(keyOf(hover.i, hover.j));

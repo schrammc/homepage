@@ -33,7 +33,8 @@ function withinWalk(starts, budget) {
   return tiles;
 }
 
-// A tent's range: { tiles, markers } (the markers that count for it). The walks depend only on where things
+// A tent's range: { tiles, markers (the markers that count for it), walk (what its people reach on foot, without
+// markers), near (the markers within that walk, the first hop) }. The walks depend only on where things
 // stand, so they are kept until the objects change; which markers count depends on the light as well, but only
 // on whether each is lit, so a fire burning down doesn't throw the ranges away unless a marker goes dark.
 const walks = new Map(), rangeCache = new Map();
@@ -68,7 +69,7 @@ function rangeOf(tentKey) {
   const tiles = new Set(walkFrom(tentKey, WORK_RANGE, own));
   const lit = litMarkers;
   const markers = [];
-  let reached = tiles;
+  let reached = tiles, near = null;
   for (let hop = 0; hop < MARKER_HOPS; hop++) {
     const next = new Set();
     for (const marker of lit) {
@@ -77,9 +78,10 @@ function rangeOf(tentKey) {
       for (const key of walkFrom(marker, MARKER_RANGE, [marker])) next.add(key);
     }
     for (const key of next) tiles.add(key);
+    if (hop === 0) near = [...markers];
     reached = next;
   }
-  range = { tiles, markers };
+  range = { tiles, markers, walk: walkFrom(tentKey, WORK_RANGE, own), near };
   rangeCache.set(tentKey, range);
   return range;
 }
@@ -103,6 +105,20 @@ export function tentsServedBy(markerKey) {
   const served = [];
   for (const [key, object] of world.objects) {
     if (object.type === 'tent' && !object.abandoned && rangeOf(key).markers.includes(markerKey)) served.push(key);
+  }
+  return served;
+}
+
+// The tents a marker placed at (i, j) would stretch the range of, for placing one: those whose own walk reaches
+// it, and those with a marker in their own walk whose reach covers it (the second hop). A marker can only be
+// placed in the light, so it would count as lit. Worked out from the walks as they are, though the new marker
+// would stand on its tile: placing a marker changes nobody's walk unless it blocks a one-tile passage.
+export function tentsAMarkerWouldServe(i, j) {
+  const key = keyOf(i, j), served = [];
+  for (const [tentKey, object] of world.objects) {
+    if (object.type !== 'tent' || object.abandoned) continue;
+    const { walk, near } = rangeOf(tentKey);
+    if (walk.has(key) || near.some(marker => walkFrom(marker, MARKER_RANGE, [marker]).has(key))) served.push(tentKey);
   }
   return served;
 }

@@ -265,7 +265,13 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   belong to a place. A marker counts for every tent that reaches it. The lantern glows while
   the marker stretches some tent's range and is dark while it doesn't; its glow is only for the eye, it adds no
   light to the rules and no room to build. Hovering a tent draws the stretched range; hovering a marker or
-  placing one draws what it adds in lantern yellow, and the hint says how many tents it serves. Decided over
+  placing one draws what it adds in lantern yellow, and the hint says how many tents it serves. While placing,
+  the tents a marker on the hovered spot would serve are shaded and outlined in the same yellow, and the hint
+  counts them or says that no tent reaches the spot (`tentsAMarkerWouldServe`: a tent whose own walk reaches the
+  spot, or with a marker in its own walk whose reach covers it, from the cached walks, without placing anything).
+  Checked against placing a marker for real: the same tents on every lit spot of three starting bases and on 293
+  spots of the stress colony (27 tents, 12 markers); it could differ only where the marker would block a one-tile
+  passage. Decided over
   roads (cheaper walking on painted tiles): one click instead of painting, and the area reads at a glance.
 - **Range:** what a tent's people reach on foot: every tile within 8 steps of walking from the tent's own tiles
   (`WORK_RANGE`; one per step, √2 diagonally, around walls and objects, never squeezing diagonally between two

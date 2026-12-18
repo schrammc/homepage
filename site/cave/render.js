@@ -347,6 +347,12 @@ export function render(now, overlay, between, drawOver) {
   }
   if (overlay?.range) drawRange(overlay.range);
   if (overlay?.markerRange) drawRange(overlay.markerRange, markerRangeColor);
+  // The tents a marker about to be placed would serve, shaded and outlined in the lantern's colour
+  for (const tent of overlay?.tents ?? []) {
+    const corners = [iso(tent.i, tent.j), iso(tent.i + tent.length, tent.j), iso(tent.i + tent.length, tent.j + tent.depth), iso(tent.i, tent.j + tent.depth)];
+    tintFootprint(corners, markerRangeColor);
+    for (let k = 0; k < 4; k++) line(corners[k], corners[(k + 1) % 4], markerRangeColor, 0.9);
+  }
   if (overlay?.fuel) drawFuelBar(overlay.fuel);
   if (overlay?.stock) drawStockBar(overlay.stock);
 
