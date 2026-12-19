@@ -250,10 +250,10 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   (`STORY` in `main.js`, drawn by `drawIntro` in `hud.js` in the HUD's pixel font, twice its size in a window 560
   game pixels wide and more): "It is the year 1038 of the Second Era. The last stronghold of the dwarves has fallen
   to the dark that rose from below. The survivors wander the caverns, hiding, searching for light. This is the story
-  of a few who lit a fire and kept it burning." It explains why people wander in from the dark. Revealed letter by
+  of a party that is alone in the dark." It explains why people wander in from the dark. Revealed letter by
   letter (45 ms each, a pause of 600 ms after each sentence; all at once with reduced motion), with "Click to skip"
   below it, then "Click to begin". A click or any key but M starts the game, whether the text is all out or not.
-  Revised from Christof's first draft (light instead of hope, staying instead of stranded). The people are drawn as
+  Revised from Christof's first draft (light instead of hope, alone instead of stranded). The people are drawn as
   humans for now, which the story doesn't explain yet.
   **Game Over** (December 2026): the game is lost when nobody is left and nobody can come (`anyoneLeft` in
   `newcomers.js`): no one living in a camp or on the way in, no exploration party, and no camp that could still take

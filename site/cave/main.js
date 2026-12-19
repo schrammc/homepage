@@ -570,8 +570,8 @@ const TITLE_HEAD_START = 1200;
 // The story, told at the start of every new game, letter by letter over the cave, paused; a click or any key skips it,
 // or once it is all there begins the game. It explains why people wander in from the dark.
 const STORY = 'It is the year 1038 of the Second Era. The last stronghold of the dwarves has fallen to the dark that '
-  + 'rose from below. The survivors wander the caverns, hiding, searching for light. This is the story of a few who '
-  + 'lit a fire and kept it burning.';
+  + 'rose from below. The survivors wander the caverns, hiding, searching for light. This is the story of a party '
+  + 'that is alone in the dark.';
 // Milliseconds per letter, and a pause after each sentence
 const STORY_LETTER = 45, STORY_PAUSE = 600;
 const storyTimes = (() => {
