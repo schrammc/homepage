@@ -323,8 +323,10 @@ function updateLurker(lurker, delta) {
     if (!caravan || world.time >= lurker.until) { runOff(lurker); return; }
     const distance = Math.hypot(caravan.i - lurker.i, caravan.j - lurker.j);
     if (distance < STRIKES_WITHIN) { strike(caravan); return; }
-    // The last stretch straight at it, the rest by the field
-    lurker.next = distance < 2 ? [Math.floor(caravan.i), Math.floor(caravan.j)] : downhill(toCaravan, ti, tj, unsheltered) ?? [Math.floor(caravan.i), Math.floor(caravan.j)];
+    // The last stretch straight at it, the rest by the field (which may not exist yet: a newcomer or caravan can come
+    // out into the dark between two workings-out of the fields)
+    const straight = [Math.floor(caravan.i), Math.floor(caravan.j)];
+    lurker.next = distance < 2 || !toCaravan ? straight : downhill(toCaravan, ti, tj, unsheltered) ?? straight;
   } else if (lurker.state === 'feed') {
     if (!feed(lurker, delta)) { lurker.prey = null; lurker.state = 'rest'; lurker.until = world.time + 1000; }
   } else if (lurker.state === 'withdraw') {
