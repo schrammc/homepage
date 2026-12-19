@@ -14,8 +14,8 @@
 // The route is read when it sets out: changed on the way, it counts from the next tour. Its lantern burns while it
 // travels and never runs out; at home it is put out. If its post is taken away the caravan goes with it; if the post
 // it is going to is, it turns back.
-// Travelling through the dark it may be struck by a pack of lurkers (lurkers.js): each strike costs a quarter of its
-// health and 30 % of the goods it set out with on that leg (`setOutWith`), and four strikes are its end. In the light
+// Travelling through the dark it may be struck by a pack of lurkers (lurkers.js): each strike costs a third of its
+// health and 30 % of the goods it set out with on that leg (`setOutWith`), and three strikes are its end. In the light
 // of a camp or a vent it heals, from nothing to full in HEALS_SECONDS, at home and on the way alike. Struck down to
 // half or less, it turns aside to rest at a lit camp near its way, or at the post it is going to, and heals to full
 // there before it goes on, goods and all (see Rest stops below).
@@ -120,7 +120,7 @@ const carrying = caravan => GOODS.some(kind => caravan.cargo[kind] > 0);
 export function plan(caravan) {
   const home = world.objects.get(caravan.post)?.settlement, { to, there, back } = caravan.route;
   if (carrying(caravan)) return { why: 'cargo' };
-  // Hurt, it rests until it has healed: a caravan dies only of four strikes on one tour
+  // Hurt, it rests until it has healed: a caravan dies only of three strikes between two camps
   if (caravan.health < 1) return { why: 'healing' };
   const other = to !== null ? world.objects.get(to) : null;
   if (other?.type !== 'post' || to === caravan.post) return { why: 'route' };

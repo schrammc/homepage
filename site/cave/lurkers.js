@@ -29,13 +29,13 @@ const FLEE_SPEED = 0.002;
 const HUNT_SPEED = 0.001, HUNTERS = 3;
 
 // Caravans in the dark. Lurkers within STALKS_WITHIN steps of one follow it at the edge of its lantern; once PACK of
-// them are within PACK_CLOSE tiles they rush in together. The first to reach it strikes: the caravan loses a quarter
-// of its health (four strikes and it is gone) and 30 % of the goods it set out with, and the pack runs off and leaves
+// them are within PACK_CLOSE tiles they rush in together. The first to reach it strikes: the caravan loses a third
+// of its health (three strikes and it is gone) and 30 % of the goods it set out with, and the pack runs off and leaves
 // caravans alone for CALM_SECONDS. A caravan isn't struck again within STRUCK_GAP of the last time, and never in the
 // light of a camp or vent. So a short trip through the dark is rarely touched, and a long one runs a real risk.
 const STALKS_WITHIN = 14, PACK = 3, PACK_CLOSE = 6;
 const STALK_SPEED = 0.0009, STRIKE_SPEED = 0.0016;
-export const STRIKE_HARM = 0.25, STRIKE_TAKES = 0.3;
+export const STRIKE_HARM = 0.34, STRIKE_TAKES = 0.3;
 const STRIKES_WITHIN = 0.8, STRIKE_GIVES_UP = 8000, STRUCK_GAP = 20000, CALM_SECONDS = [60, 120];
 // In the dark, or in no more light than a lantern's: where a caravan can be struck, and where a striking lurker may run
 const unsheltered = (i, j) => walkable(i, j) && !placeLitAt(i, j);

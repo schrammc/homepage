@@ -584,11 +584,12 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   through the dark, keeping out of its lantern, a little faster than it walks. Once three or more stalkers are within
   6 tiles of it (`PACK`, `PACK_CLOSE`), they all charge (`strike`, snarling), through its light; the first to reach
   it strikes, and every charger within 12 tiles runs off and leaves caravans alone for 60–120 s (`CALM_SECONDS`).
-  A charge that hasn't reached it in 8 s gives up. A strike takes 25 % of its health (`STRIKE_HARM`) and 30 % of
+  A charge that hasn't reached it in 8 s gives up. A strike takes 34 % of its health (`STRIKE_HARM`; 25 % until the
+  rest stops, which made caravans all but safe) and 30 % of
   each kind it set out with (`STRIKE_TAKES`, of `setOutWith`, as far as it still has them), and no pack strikes it
   again for 20 s (`STRUCK_GAP`). At no health it is gone, with its goods. It heals in a camp's or a vent's light like
   a party's lantern refills, two minutes from nothing to full (`HEALS_SECONDS`), and a hurt caravan doesn't set out
-  from home until it has healed (`why: 'healing'`), so it dies only of four strikes on one leg. The hint says when a
+  from home until it has healed (`why: 'healing'`), so it dies only of three strikes between two camps. The hint says when a
   caravan is struck (and how much was taken) or lost; its status shows its health.
   **Rest stops** (December 2026): struck down to half its health or less on the way (`REST_BELOW`), a caravan turns
   aside to the nearest lit ground of a camp that is no more than 12 steps of walking out of its way (`REST_DETOUR`:
@@ -598,22 +599,23 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   unloaded at a rest stop. Any camp will do, the one it just left too, when that is still within the detour. Where
   the nearest such camp is the one it is going to, it doesn't turn aside: at the other post it heals before it sets
   out for home, at home as before. If the light it rests in goes out, it goes on as it is. The hint says when a
-  caravan turns aside, and its status where it heals and how long it has left. With rest stops, the risk test
-  below (two camps, no camp between) lost no caravan in 40 minutes on four caves, on routes of 78–106 steps
-  (without them, 3–4 on the long routes of three of the caves): resting at the other post before the way home is
-  what saves them. Taking that rest out, or a smaller detour, would bring losses back. `world.tally` counts
-  `caravanStrikes`, `caravansLost` and `lurkersTook`.
+  caravan turns aside, and its status where it heals and how long it has left.
+  The point is to reward way stations and keep the dark threatening, not to make caravans safe: a camp along a long
+  route is what keeps its caravans alive. With strikes of 25 % the rest stops made them safe everywhere (no caravan
+  lost on routes of 78–106 steps with no camp between), so strikes went up to 34 %: three now kill, and the rest
+  stop comes after the second.
+  Tuned with a test that runs a caravan for 40 minutes between two camps, replacing it when lost, on four caves, with
+  and without a third camp founded about half way: with no camp between, routes of 30–58 steps lost nothing
+  (up to four strikes a round trip), 78–82 steps 7 of 30 round trips (0–60 % by cave), 99–106 steps 11 of 25 (0–71
+  %); with a camp half way, none on any route. Strikes grow more frequent over a run, as the lurkers along a route
+  gather near it. Before the rest stops, with strikes of 25 %, 3–4 of 7–8 round trips were lost on the long routes of
+  three of the caves; before the wait for healing and the longer calm (20 s → 60–120 s), 40–83 %.
   Newcomers walking in from the dark or out into it are struck the same way, but it takes a pack of four
   (`NEWCOMER_PACK`), one strike takes them, and within 10 steps of a camp's or vent's light they are left alone
   (`NEWCOMERS_SAFE_WITHIN`, by a field from the place light worked out with the others while anyone walks): the
   lurkers rest about that far out after lurking at the edge, and with a pack of two and no safe ground they took about
   one newcomer in three, nearly all there. (The lurkers' own distance to the light wouldn't do: it counts the
   newcomer's lantern.)
-  Tuned with a test that runs a caravan for 40 minutes between two camps, replacing it when lost, on four caves: on
-  routes of 25–28 steps nothing ever struck; on 43–52 steps up to two strikes a leg, none lost; on 73–78 steps
-  3 of 32 round trips lost (0–33 % by cave), on 99–106 steps 4 of 23 (0–43 %). Strikes grow more frequent over a
-  run, as the lurkers along a route gather near it. Before the wait for healing and the longer calm (20 s → 60–120
-  s), 40–83 % were lost on the long routes.
 - **Sound** (`sound.js`): the cave is the one place on the site with sound, on by default (browsers start it
   only with the first click or key); M or Settings in the menu turns it off, remembered in
   `localStorage`, and it stops in a hidden tab. All made in code with the Web Audio API from two seconds of
