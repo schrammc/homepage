@@ -121,12 +121,79 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   simulation and pathfinding in a Web Worker, and only then WebAssembly. The cave grew to three times its first width
   (168 × 168) and runs with about 80 people without any of these (see the stress check); what it needed was doing less work: redrawing
   only what changed, lighting only what is on screen, and searching only where people may go.
-- **Art:** rock, light, darkness, particles and the cave itself are procedural (code is good at those).
+- **Art** (see Art style): rock, light, darkness, particles and the cave itself are procedural (code is good at those).
   Characters and detailed objects could come from an image generator, run through a cleanup step:
   snap to the pixel grid, reduce to one shared palette, and ask for flat, evenly lit sprites so the game's
   own light does the shading. Few animation frames; prefer squash, bob and shift over hand-drawn cycles.
 - **Working cheaply:** small diffs in this repo rather than long chats, a fresh session per feature,
   and a smaller or local model for routine changes.
+
+## Art style
+
+The rules every picture in the cave follows, gathered from what is drawn. The site-wide rules in the root
+`CLAUDE.md` (Design) come first: pixel art at low resolution scaled up with `image-rendering: pixelated`, camera and
+sprites snapped to whole pixels together, ordered (Bayer 4 × 4) dithering for gradients and light, dither and noise
+fixed to the world, not the screen, calm over flashy, `prefers-reduced-motion` respected.
+
+**Mood.** A small warm light held against a large cold dark. The dark is not black emptiness to be filled but the
+cave's own: it has depth (dim rock at the ambient light), and things live in it (eyes, fungus, the blackdamp's seams).
+Loss and scarcity carry the dark tone, not gore: a candle going out in an empty tent, a fire shrinking, a lantern
+moving off into the black. Few things move on screen at once.
+
+**Colour language.** Colour says what something is before its shape does:
+- *Warm (amber, orange, gold) is people's:* firelight, embers, candles, lanterns, the forge's mouth, the title's gold.
+  Everything people made glows warm or is lit warm. Fire `#d9542b` → `#f29a38` → `#ffd166` → `#fff3c4`; embers
+  `#ffb85c`; candles `#ffa847` with a `#ffe7a3` core; lanterns `#ffd27a`.
+- *Red is the deep earth and the threat:* magma `#8a1e08` → `#ffd27a` with a `#ff5a1e` glow; lurkers' eyes
+  `#d8432f`, the same red as refused placements and a hungry tent's bar, so red always means danger or no.
+- *Cold blue and cyan are the cave's own, uncanny life:* glowing fungus `#5fe0cf` (it turns ordinary green once lit,
+  `#5fae58`: tamed by the light); the fissures' seams, bluer and colder, `#0b2436` → `#1f97c8` → `#e6f9ff`; the
+  blackdamp's ripples `#3cb4d8`. Nothing of the player's is blue, except the HUD's turquoise.
+- *Turquoise `#5CC8CC` is the interface:* the site's accent, for what the player chooses (valid placements, the
+  chosen tool, outlines of range). Never used for a thing in the world.
+- *Everything else is muted and mid-toned,* so light and the glowing accents carry the colour: rock in cool greys
+  (`#5b5662` top, `#3d3943` and `#4a4651` sides), floor in warm grey-brown (`#4d4741`, `#454039`), soil dark brown
+  (`#3b2c21`), water a dark blue-green (`#142a37`, `#2a4a57`), wood brown (`#5c3a22`, `#7a5a3a`), canvas in four
+  dull shades (`#8c7656` and others). Stronger colours are kept for small things that must read: the trading
+  post's red and cream awning, stalks' green, goods on piles.
+- *The background is `#0c0b10`* everywhere (the unknown, the page, the HUD's shadow), never pure black.
+
+**Light does the shading.** Objects and sprites are drawn flat and evenly lit in their own colours; the frame's light
+multiplies them: an ambient of `[0.09, 0.10, 0.15]` (the dark is faintly blue) plus the light level times a warm tint
+`[1.0, 0.72, 0.42]`, quantised into six dithered steps. So the same canvas is olive by the fire and blue-grey at its
+edge, and nothing needs drawing twice. Mid-tones vanish into the floor's brown in firelight; what must stand out is
+drawn darker or lighter than the floor (the blackened brazier, the light grey donkey with a dark outline). What glows
+(flames, embers, eyes, fungus, candles, seams, magma) is drawn after the light pass, so it glows in the dark and lights
+nothing the rules see; only `light.js` decides what is lit. Glows are dithered halos, not soft gradients.
+
+**Scale and detail.** Tiles are 24 × 12, isometric; tall rock about 20 pixels and more. People 3 × 7 (hair, skin, an
+outfit colour, dark trousers and boots, nothing else), a lurker 8 × 5, the donkey 10 × 8, a campground's tents a
+few pixels each. Detail goes where the eye should go and is a pixel or two, not a texture: a ripe stalk's 2 × 2 bud, a
+lantern on a pole, a pennant's colour, the fill of a pile. A thing is recognised by silhouette and colour at that
+size, so a new object first gets a clear shape, then one or two accents.
+
+**Procedural first.** Rock, floor, soil, water, light, fog, particles and the cave itself are made in code, with noise
+fixed to the world. Objects and sprites are small pixel arrays or drawing code in `static.js` and `render.js`. Should
+sprites ever come from an image generator: snapped to the grid, reduced to these colours, flat and evenly lit.
+
+**Motion.** Few frames: bob, squash and shift instead of drawn walk cycles (two leg frames, a dip of the head, a bend
+for work). Slow, breathing rhythms for what is alive or uncanny (a fissure breathes every 5.5 s, the blackdamp drifts,
+flames flicker a little). Nothing flashes or shakes. With reduced motion everything that moves on its own stands
+still; people still walk.
+
+**Interface.** The HUD is drawn into the frame in pixels twice the cave's (`UI`), a 3 × 5 font of capitals
+(`GLYPHS`), dark panels (`#14131a`, edge `#34323d`), text `#c9c6cf`, dim text `#7b7886`, the turquoise for what is
+chosen, green `#5aaa5e` for what can be paid, red `#d8432f` for what can't. The title and the menu are the one place for
+ornament: a gold blackletter (nine golds from `#fff0b0` to `#7f4c1e`) on dark stone slabs with bronze edges. The story's
+text is warm parchment `#d8ccb0` on `#08070b`.
+
+**Readable at a glance.** The picture is also the game's state: flame size shows fuel, candles show who lives there,
+piles show their fill, grass shows where things grow, ghosts (grey fill, white outline) show what rock hides. A new
+thing should say what state it is in without hovering it.
+
+**Known deviation.** The light pass dithers against the screen (`render.js`, `bayer[(y & 3) * 4 + (x & 3)]` in the
+light step), not against the cave, so its pattern slides over the ground while the view pans; the unknown's fog, the
+blackdamp and the footprints already dither against the cave.
 
 ## What exists now
 
