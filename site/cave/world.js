@@ -87,6 +87,17 @@ export const world = {
   ore: null,
   // Keys of the wall tiles with a seam of coal, the same way. A mine beside one digs coal.
   coal: null,
+  // Rifts in the floor that breathe blackdamp (blackdamp.js): { id, lines, tiles, surge }, `lines` polylines through
+  // the tile centres for the picture, `tiles` the keys of the floor tiles they cross, `surge.start` when its next
+  // surge begins to gather. The first few follow from the seed; more open as the game goes on, so they are saved.
+  fissures: null,
+  // The keys of every fissure's tiles: nobody walks or builds there (worked out from `fissures`)
+  rifts: null,
+  // How thick the blackdamp lies on each tile, 0 to 1: it drowns the light (light.js) and smothers fires
+  damp: null,
+  // When the next fissure opens, in cave time; and the number the next one gets
+  nextRift: 0,
+  nextFissure: 0,
   // How much of each tile the player has seen, 0 to 255 (explored.js)
   seen: null,
   // Counters that derived things check to know when to update: objectChanges counts changes to which objects
@@ -263,7 +274,7 @@ export function rebuildOccupancy() {
   for (let i = 0; i < MAP; i++) for (let j = 0; j < MAP; j++) {
     const key = keyOf(i, j), anchor = world.occupied.get(key);
     const builtOn = anchor !== undefined && world.objects.get(anchor).type !== 'field';
-    if (world.tiles[i][j] !== FLOOR || world.spires.has(key) || world.vents.has(key) || builtOn) world.blocked[key] = 1;
+    if (world.tiles[i][j] !== FLOOR || world.spires.has(key) || world.vents.has(key) || world.rifts.has(key) || builtOn) world.blocked[key] = 1;
   }
 }
 
@@ -288,7 +299,7 @@ export function roomFor(target, overVent = false) {
     const i = target.i + a, j = target.j + b;
     if (i < 0 || j < 0 || i >= MAP || j >= MAP) return false;
     const key = keyOf(i, j);
-    if (world.tiles[i][j] !== FLOOR || world.spires.has(key) || (world.vents?.has(key) && !overVent) || world.occupied.has(key)) return false;
+    if (world.tiles[i][j] !== FLOOR || world.spires.has(key) || (world.vents?.has(key) && !overVent) || world.rifts?.has(key) || world.occupied.has(key)) return false;
   }
   return true;
 }
@@ -427,6 +438,8 @@ export function generate(seed) {
   generateVents(features, start);
   generateOre(features, start);
   generateCoal(features, start);
+  // And the fissures from their own again, so the vents, ore and coal stayed where they were
+  generateFissures(seededRandom(seed ^ 0xDA3B), start);
   world.objects.set(keyOf(start[0], start[1]), newFire());
   rebuildOccupancy();
   return start;
@@ -609,6 +622,101 @@ function generateCoal(random, start) {
         world.coal.add(keyOf(si + a, sj + b));
         seam.push([si + a, sj + b]);
       }
+      break;
+    }
+  }
+}
+
+// ---------- Fissures ----------
+//
+// Rifts in the floor, several tiles long, jagged and branching, where blackdamp breathes out of the rock
+// (blackdamp.js). Three to five per cave of 168 x 168 at the start, far from the first fire and from each other; more
+// open in the dark as the game goes on (`growFissure` with the simulation's random numbers). Never on soil, a mushroom
+// bed, a stalagmite, a vent or anything built; nobody walks or builds on one.
+const FISSURES = [3, 5], FISSURE_AWAY_FROM_START = 30, FISSURES_APART = 24, FISSURE_TILES = [4, 9];
+// The first surge of each, and the first new fissure, in minutes of cave time
+const FIRST_SURGE_MINUTES = [3, 9], FIRST_RIFT_MINUTES = [10, 15];
+const STEPS_8 = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+
+export const riftAllowed = (i, j) => i > 2 && j > 2 && i < MAP - 3 && j < MAP - 3 && world.tiles[i][j] === FLOOR
+  && !world.soil[keyOf(i, j)] && !world.spires.has(keyOf(i, j)) && !world.mushroomTiles.has(keyOf(i, j))
+  && !world.vents.has(keyOf(i, j)) && !world.rifts.has(keyOf(i, j)) && !world.occupied?.has(keyOf(i, j));
+
+// A fissure from (i, j): a jagged line that keeps roughly to one direction, four to nine tiles, and a branch or two
+// off it. Each point a little off its tile's centre, so the line doesn't look laid on the grid. Null where there isn't
+// room for at least four tiles.
+export function growFissure(random, i, j, firstSurge) {
+  if (!riftAllowed(i, j)) return null;
+  const taken = new Set([keyOf(i, j)]);
+  const allowed = (a, b) => riftAllowed(a, b) && !taken.has(keyOf(a, b));
+  const point = (a, b) => [a + 0.5 + (random() - 0.5) * 0.5, b + 0.5 + (random() - 0.5) * 0.5];
+  const walk = (fromI, fromJ, heading, length) => {
+    const line = [];
+    let a = fromI, b = fromJ;
+    for (let k = 0; k < length; k++) {
+      // Mostly straight on, sometimes a step aside, never back
+      const turn = random() < 0.55 ? 0 : random() < 0.5 ? 1 : -1;
+      let moved = false;
+      for (const tryTurn of [turn, -turn, 0]) {
+        const [da, db] = STEPS_8[(heading + tryTurn + 8) % 8];
+        if (!allowed(a + da, b + db)) continue;
+        a += da; b += db; heading = (heading + tryTurn + 8) % 8; moved = true;
+        break;
+      }
+      if (!moved) break;
+      taken.add(keyOf(a, b));
+      line.push([a, b]);
+    }
+    return line;
+  };
+  const length = FISSURE_TILES[0] + Math.floor(random() * (FISSURE_TILES[1] - FISSURE_TILES[0] + 1));
+  const heading = Math.floor(random() * 8);
+  // Both ways from the first tile, so it lies in the middle of the rift
+  const ahead = walk(i, j, heading, Math.ceil((length - 1) / 2)), behind = walk(i, j, (heading + 4) % 8, Math.floor((length - 1) / 2));
+  const main = [...behind.reverse(), [i, j], ...ahead];
+  if (main.length < FISSURE_TILES[0]) return null;
+  const lines = [main.map(([a, b]) => point(a, b))];
+  const branches = random() < 0.4 ? 2 : 1;
+  for (let branch = 0; branch < branches; branch++) {
+    const at = 1 + Math.floor(random() * (main.length - 2)), [bi, bj] = main[at];
+    const side = (heading + (random() < 0.5 ? 2 : 6) + (random() < 0.5 ? 1 : 0)) % 8;
+    const arm = walk(bi, bj, side, 2 + Math.floor(random() * 2));
+    if (arm.length) lines.push([lines[0][at], ...arm.map(([a, b]) => point(a, b))]);
+  }
+  const round = value => Math.round(value * 100) / 100;
+  return {
+    id: world.nextFissure++,
+    lines: lines.map(line => line.map(([a, b]) => [round(a), round(b)])),
+    tiles: [...taken],
+    surge: { start: firstSurge },
+  };
+}
+
+// The set of every fissure's tiles, after fissures came or were loaded
+export function rebuildRifts() {
+  world.rifts = new Set(world.fissures.flatMap(fissure => fissure.tiles));
+}
+
+function generateFissures(random, start) {
+  world.fissures = [];
+  world.rifts = new Set();
+  world.occupied = new Map();  // nothing is built yet, whatever the last game had
+  world.damp = new Float32Array(MAP * MAP);
+  world.nextFissure = 1;
+  const minutes = ([low, high]) => (low + random() * (high - low)) * 60000;
+  world.nextRift = minutes(FIRST_RIFT_MINUTES);
+  const count = Math.max(1, Math.round((FISSURES[0] + Math.floor(random() * (FISSURES[1] - FISSURES[0] + 1))) * MAP * MAP / (168 * 168)));
+  const vents = [...world.vents].map(tileOf);
+  for (let made = 0; made < count; made++) {
+    for (let tries = 0; tries < 400; tries++) {
+      const i = 4 + Math.floor(random() * (MAP - 8)), j = 4 + Math.floor(random() * (MAP - 8));
+      if (Math.hypot(i - start[0], j - start[1]) < FISSURE_AWAY_FROM_START) continue;
+      if (vents.some(([vi, vj]) => Math.hypot(i - vi, j - vj) < 8)) continue;
+      if (world.fissures.some(other => other.tiles.some(key => Math.hypot(i - Math.floor(key / MAP), j - key % MAP) < FISSURES_APART))) continue;
+      const fissure = growFissure(random, i, j, minutes(FIRST_SURGE_MINUTES));
+      if (!fissure) continue;
+      world.fissures.push(fissure);
+      rebuildRifts();
       break;
     }
   }

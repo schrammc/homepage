@@ -38,6 +38,14 @@ export const VENT_LIGHT = 0.8;
 // tiles out). It shrinks with its fuel as a fire does.
 export const BRAZIER_LIGHT = (LIGHT_RADIUS_TILES * Math.SQRT2 + 2) / (LIGHT_RADIUS_TILES * Math.SQRT2);
 
+// Blackdamp (blackdamp.js) drowns light: on a tile where it lies at density d (0 to 1), DAMP_SWALLOWS × d of the
+// summed light is gone, for the rules and the picture alike. Subtracted rather than scaled, so more fires, closer
+// together, hold it back: under thick damp a lone fire still lights its middle, but its edge, and a tent's 0.45, are gone.
+export const DAMP_SWALLOWS = 0.75;
+// A lantern fails in it: it gives nothing where the damp is this thick, and less on the way there
+const LANTERN_FAILS_AT = 0.4;
+const lanternLeft = (i, j) => Math.max(0, 1 - (world.damp?.[keyOf(Math.floor(i), Math.floor(j))] ?? 0) / LANTERN_FAILS_AT);
+
 // How much a fire lights a point at squared distance `distance2`, in units of its radius squared
 const contribution = distance2 => distance2 < CUTOFF ? 1 / (1 + distance2 * distance2) : 0;
 
@@ -110,16 +118,16 @@ function lightSources() {
     centreI: fire.i + 0.5 - FLAME_LIFT, centreJ: fire.j + 0.5 - FLAME_LIFT, place: true,
   }));
   for (const party of world.parties ?? []) {
-    const radius = LIGHT_RADIUS_TILES * partyStrength(party);
+    const radius = LIGHT_RADIUS_TILES * partyStrength(party) * lanternLeft(party.i, party.j);
     if (radius > 0) sources.push({ i: Math.floor(party.i), j: Math.floor(party.j), radius, phase: party.phase, centreI: party.i - FLAME_LIFT, centreJ: party.j - FLAME_LIFT });
   }
   // A caravan's lantern, while it travels: as bright as a party's with a full lantern, and it never burns down
   for (const caravan of world.caravans ?? []) {
-    if (caravan.light > 0) sources.push({ i: Math.floor(caravan.i), j: Math.floor(caravan.j), radius: LIGHT_RADIUS_TILES * PARTY_LIGHT, phase: caravan.phase, centreI: caravan.i - FLAME_LIFT, centreJ: caravan.j - FLAME_LIFT });
+    if (caravan.light > 0) sources.push({ i: Math.floor(caravan.i), j: Math.floor(caravan.j), radius: LIGHT_RADIUS_TILES * PARTY_LIGHT * lanternLeft(caravan.i, caravan.j), phase: caravan.phase, centreI: caravan.i - FLAME_LIFT, centreJ: caravan.j - FLAME_LIFT });
   }
   // A newcomer's small lantern, walking in from the dark or out into it (newcomers.js; 0.3 of a fire's radius)
   for (const walker of world.newcomers ?? []) {
-    sources.push({ i: Math.floor(walker.i), j: Math.floor(walker.j), radius: LIGHT_RADIUS_TILES * NEWCOMER_LIGHT, phase: walker.phase, centreI: walker.i - FLAME_LIFT, centreJ: walker.j - FLAME_LIFT });
+    sources.push({ i: Math.floor(walker.i), j: Math.floor(walker.j), radius: LIGHT_RADIUS_TILES * NEWCOMER_LIGHT * lanternLeft(walker.i, walker.j), phase: walker.phase, centreI: walker.i - FLAME_LIFT, centreJ: walker.j - FLAME_LIFT });
   }
   for (const key of world.vents ?? []) {
     const i = Math.floor(key / MAP), j = key % MAP;
@@ -143,7 +151,7 @@ export function litByThePlayer() {
 // exploration party fills its lantern again. Lanterns don't count, or two parties side by side, or one walking with
 // a caravan, would never run out. With shadows, as the rules' light; asked once a step for each party.
 export function inPlaceLight(i, j) {
-  let light = 0;
+  let light = -DAMP_SWALLOWS * (world.damp?.[keyOf(i, j)] ?? 0);
   for (const source of lightSources()) {
     if (!source.place || source.radius === 0) continue;
     const a = i - source.i, b = j - source.j, distance2 = (a * a + b * b) / (source.radius * source.radius);
@@ -161,6 +169,8 @@ const tileLight = new Float32Array(MAP * MAP);
 // The same from a place's own light alone, fires and vents, without the lanterns that pass through: what a
 // settlement's range follows (range.js), so a caravan walking out of a camp doesn't take the camp's reach with it
 const placeTileLight = new Float32Array(MAP * MAP);
+// The place light before the blackdamp drowned any of it: what holds the damp back (blackdamp.js)
+const heldBy = new Float32Array(MAP * MAP);
 let tileLightFor = -1;
 // Which tiles that place light lights enough to work in, and a count bumped whenever one of them changes: a fire
 // shrinks a little every step, but the edge of the ground lit enough to work in moves less often, and the ranges only
@@ -186,6 +196,14 @@ function updateTileLight() {
       }
     }
   }
+  heldBy.set(placeTileLight);
+  const damp = world.damp;
+  if (damp) for (let k = 0; k < damp.length; k++) {
+    if (damp[k] === 0) continue;
+    const drowned = DAMP_SWALLOWS * damp[k];
+    tileLight[k] = Math.max(0, tileLight[k] - drowned);
+    placeTileLight[k] = Math.max(0, placeTileLight[k] - drowned);
+  }
   let changed = false;
   for (let k = 0; k < placeLit.length; k++) {
     const now = placeTileLight[k] >= LIGHT_TO_WORK_IN ? 1 : 0;
@@ -209,6 +227,12 @@ export function lightAt(i, j) {
 export function placeLitAt(i, j) {
   if (tileLightFor !== world.lightChanges) updateTileLight();
   return i >= 0 && j >= 0 && i < MAP && j < MAP && placeLit[i * MAP + j] === 1;
+}
+
+// The light of fires, braziers and vents on every tile (by key) before the blackdamp drowned any: what thins it
+export function holdingLight() {
+  if (tileLightFor !== world.lightChanges) updateTileLight();
+  return heldBy;
 }
 
 // A count that changes whenever some tile becomes lit enough to work in by fires and vents, or stops being so
@@ -255,9 +279,44 @@ export function fieldLight(i, j) {
 // The margin covers tall walls at the back, which stand on screen above tiles outside the map.
 export const SAMPLES = 4, MARGIN = 12, GRID = (MAP + 2 * MARGIN) * SAMPLES;
 export const frameLight = new Float32Array(GRID * GRID);
+// The blackdamp on each sample of the same grid, between the tiles' centres: for the light and the fog's picture
+export const frameDamp = new Float32Array(GRID * GRID);
+
+// Blackdamp on the samples of `region`, and the light it drowns. Only the samples around tiles where it lies are
+// touched: a scan of the region's tiles finds them. Returns the samples it covers ({ u0, u1, v0, v1 }), or null.
+const dampAt = (a, b) => (a < 0 || b < 0 || a >= MAP || b >= MAP ? 0 : world.damp[a * MAP + b]);
+function drownFrameLight({ u0: top, u1: bottom, v0: left, v1: right }) {
+  if (!world.damp) return null;
+  const toTile = sample => Math.floor(sample / SAMPLES - MARGIN);
+  let i0 = Infinity, i1 = -Infinity, j0 = Infinity, j1 = -Infinity;
+  for (let i = Math.max(0, toTile(top)); i <= Math.min(MAP - 1, toTile(bottom)); i++) {
+    for (let j = Math.max(0, toTile(left)); j <= Math.min(MAP - 1, toTile(right)); j++) {
+      if (world.damp[i * MAP + j] === 0) continue;
+      if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j;
+    }
+  }
+  if (i0 === Infinity) return null;
+  // A tile's damp reaches the samples up to its neighbours' centres
+  const bounds = {
+    u0: Math.max(top, (i0 - 1 + MARGIN) * SAMPLES), u1: Math.min(bottom, (i1 + 2 + MARGIN) * SAMPLES),
+    v0: Math.max(left, (j0 - 1 + MARGIN) * SAMPLES), v1: Math.min(right, (j1 + 2 + MARGIN) * SAMPLES),
+  };
+  for (let u = bounds.u0; u <= bounds.u1; u++) {
+    const ti = u / SAMPLES - MARGIN - 0.5, ia = Math.floor(ti), fi = ti - ia, row = u * GRID;
+    for (let v = bounds.v0; v <= bounds.v1; v++) {
+      const tj = v / SAMPLES - MARGIN - 0.5, ja = Math.floor(tj), fj = tj - ja;
+      const d00 = dampAt(ia, ja), d01 = dampAt(ia, ja + 1), d10 = dampAt(ia + 1, ja), d11 = dampAt(ia + 1, ja + 1);
+      if (d00 + d01 + d10 + d11 === 0) { frameDamp[row + v] = 0; continue; }
+      const density = (d00 * (1 - fj) + d01 * fj) * (1 - fi) + (d10 * (1 - fj) + d11 * fj) * fi;
+      frameDamp[row + v] = density;
+      frameLight[row + v] = Math.max(0, frameLight[row + v] - DAMP_SWALLOWS * density);
+    }
+  }
+  return bounds;
+}
 
 // Only the samples within `region` ({ u0, u1, v0, v1 }, inclusive) are worked out: the part of the cave on
-// screen, so the cost follows the window, not the size of the cave
+// screen, so the cost follows the window, not the size of the cave. Returns the samples blackdamp lies on, or null.
 export function updateFrameLight(now, steady, region) {
   const { u0: top, u1: bottom, v0: left, v1: right } = region;
   // Whole rows in one go: a fill per row costs more than the few samples it would leave alone
@@ -280,4 +339,5 @@ export function updateFrameLight(now, steady, region) {
       }
     }
   }
+  return drownFrameLight(region);
 }

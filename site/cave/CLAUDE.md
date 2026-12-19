@@ -20,13 +20,14 @@ This file and `tools/` are excluded from the deploy.
 - `caravans.js` – trading posts' caravans: two people, a donkey and a lantern, carrying goods on routes the player
   sets; and the names offered for new posts.
 - `lurkers.js` – the creatures of the dark: lurking at the edge of the light, raiding what is left in the dark.
+- `blackdamp.js` – the blackdamp: fissures that breathe a dark fog, its density, the surges, new fissures opening.
 - `paths.js` – finding the way: A* on the tile grid, straightened into waypoints; walking distances and flow fields.
 - `tools/colony.js` – a grown colony for the stress check.
 - `static.js` – the static layer: terrain and objects drawn into a large buffer, full builds and redraws.
 - `render.js` – each frame: the light pass over the static layer, sprites, overlays; the camera.
 - `main.js` – the entry point: the start screen's cave, tools, input, the main loop.
 - `title.js` – the menu, over the start screen's cave or a paused game, and Game Over: the title and buttons in a gold blackletter of its own.
-- `sound.js` – the sound, made in code: fires, lurkers, building.
+- `sound.js` – the sound, made in code: fires, lurkers, fissures, building.
 - `save.js` – saving and loading: the game as plain JSON and back.
 - `hud.js` – everything over the cave: the HUD drawn into the frame (pixel font, icons, layout and hit testing)
   and the stick cursor.
@@ -201,7 +202,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   two positions, so they walk smoothly at 30 fps.
 - **Light:** every fire and brazier lights the area around it (and every exploration party's lantern, travelling
   caravan's and newcomer's, each a smaller light, and every magma vent) with an inverse-fourth falloff over about 4.5
-  tiles, with a slight flicker. Tall rock blocks it: what lies behind rock is in shadow (see Shadows). One field in world coordinates: the rules read a steady value per tile (`lightAt`, recomputed
+  tiles, with a slight flicker. Tall rock blocks it: what lies behind rock is in shadow (see Shadows). Blackdamp
+  swallows part of it where it lies, for the rules and the picture alike (see Blackdamp). One field in world coordinates: the rules read a steady value per tile (`lightAt`, recomputed
   when the light changes, `world.lightChanges`), the renderer a grid of four samples per tile with flicker, recomputed each frame for
   the part of the cave on screen (`visibleSamples`) and interpolated per pixel. Render cost per pixel doesn't depend on the number of fires (about 7 ms a frame with
   about ninety fires in the check on the cave of 56 × 56; it was about 60 ms with fifty before the light grid).
@@ -370,7 +372,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   it and draws a line around its settlement's range (`rangeTiles`, the rule the workers use).
   Hovering a stockpile shows a bar for how full it is (in the colour of what lies in it), a field how far its crop has grown, a hungry tent
   a red bar for the time left before its people leave. The hint line describes whatever is hovered, in words.
-- **Fuel:** a fire burns from full to out in 4 minutes (`FIRE_BURNS_SECONDS`). Its light keeps full reach while it
+- **Fuel:** a fire burns from full to out in 4 minutes (`FIRE_BURNS_SECONDS`), faster under blackdamp (see Blackdamp). Its light keeps full reach while it
   has more than half its fuel, then shrinks steadily (`fireStrength`); the flame comes in three sizes. A fire
   that is out leaves coals and no light, and stays in place so it can be fed again.
 - **Grass:** grows on lit soil through four stages over about two minutes, dies in the dark or under a tent
@@ -616,6 +618,57 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   lurkers rest about that far out after lurking at the edge, and with a pack of two and no safe ground they took about
   one newcomer in three, nearly all there. (The lurkers' own distance to the light wouldn't do: it counts the
   newcomer's lantern.)
+- **Blackdamp** (`blackdamp.js`, December 2026): the cave's own pressure on the player, growing over a game. A dark
+  fog breathes out of fissures in the floor and drowns the light; it is a threat above all to small camps, as more
+  fires closer together hold it back. Not the fog over the unknown (`explored.js`), which is only for the picture.
+  **Fissures** (`world.fissures`, `growFissure` and `generateFissures` in `world.js`): jagged, branching rifts of
+  4–9 floor tiles (a line that keeps roughly to one direction, a branch or two of 2–3 tiles), never on soil, a mushroom
+  bed, a stalagmite, a vent or anything built; nobody walks or builds on one (`world.rifts`, in `blocked` and
+  `roomFor`) and no grass grows there. Three to five at the start, at least 30 tiles from the first fire, 24 apart and 8
+  from a vent, from random numbers of their own, so nothing else in the cave moved; each surges first 3–9 minutes in. More open as the game goes on:
+  every 10–15 minutes (the first after 10–15), one opens in the dark 10–22 steps of walking from some camp's place
+  light, 12 tiles from every other fissure, at most 14 in all (`openFissure`), so the pressure comes to the player;
+  its first surge comes 2–5 minutes later. The hint says "A rift has opened in the dark."
+  **The damp** (`world.damp`, a density from 0 to 1 per tile, worked out once a second, `spreadDamp`): each fissure
+  breathes out a haze, 0.6 at the rift and gone 3 steps out (`HAZE`, `HAZE_REACH`), and now and then a surge: it gathers
+  for 25 s (nothing comes out yet; the rift glows brighter and smokes more), swells outward over 60 s, holds 30 s and
+  ebbs over 60 s (`surgeOf`). A surge is thick most of the way out and thins at its edge (1.4 × √(1 − d / front),
+  capped at 1). How far it reaches grows from 6 steps to 15 over the first hour (`surgeReach`), and the quiet between
+  two surges of a fissure shrinks from 6–10 minutes to 3–5. Steps count walking through anything but rock (over water,
+  under tents), worked out once per fissure (`spreadOf`); only the tiles some fissure can reach are looked at. The
+  density follows what the fissures breathe out at 0.15 a second rising and 0.06 clearing (`RISES`, `CLEARS`), and
+  every unit of fire, brazier and vent light on a tile (before the damp drowned any: `holdingLight` in `light.js`)
+  thins it by 0.1 a second (`THINS`): one fire's middle, about 1, barely holds back a surge; two fires overlapping
+  do. A camp hears of a surge that can reach within 4 steps of its light when it starts to gather: "Blackdamp is
+  rising near Camp N."
+  **What it does:** where it lies, 0.75 × its density of the summed light is gone (`DAMP_SWALLOWS` in `light.js`,
+  subtracted in `updateTileLight` and `inPlaceLight` and for the picture in `drownFrameLight`), so a tile counts as lit
+  for every rule (work, building, growing, range, tents' 0.45, the lurkers' ground, a party's lantern filling) only if
+  enough is left. Subtracted rather than scaled, so more fires, closer together, hold it: under a full surge a lone
+  fire still lights its middle, but its edge and its tents' light are gone, and the damp rolls in toward the fire.
+  Lanterns fail in it (a party's, a caravan's, a newcomer's light falls to nothing where it is 0.4 thick:
+  `LANTERN_FAILS_AT`). Fires and braziers burn faster under it, 1 + 3 × density (`smothering`): four times in the
+  thickest, and they can go out. The lurkers walk in it, as it is dark to them too.
+  Tuned with a test that founds a camp beside a fissure and keeps its fire fed: 6 steps from it, at 37 minutes a
+  surge took a lone fire's lit ground from 71 tiles to 44 and its tent's light, and the fire burned 3.5 times as fast;
+  with three more fires 5 tiles off, the lit ground went from 276 to 218 tiles, the damp never reached the fires and
+  the tent stayed lit. In the balance check every base holds 30 minutes as before; over 60 minutes, one camp of five
+  (424242) was lost after 50 minutes, which keeps its camp to the end with the blackdamp switched off.
+  **The picture:** the rift is drawn in the static layer (`riftPixels` in `static.js`: a crack widest in the middle and
+  thinning to nothing at the ends, zigzagging a few pixels off the line, a dark raw edge, a deep rift and a seam down
+  its middle; on the floor only), and each frame (`drawFissure` in `render.js`) the seam glows an icy blue with a
+  near-white core and lights nothing: it breathes slowly (5.5 s) while quiet, faster (1.8 s) and brighter while a surge
+  gathers and is out, with a brighter pulse running along it, a faint blue halo here and there along it, and black
+  motes and wisps of smoke rising off its whole length, thicker and quicker when it is stirred. Bluer and colder than
+  the mushrooms' cyan, and a line rather than dots. The fog (`drawBlackdamp`, after the people, before the ghosts and
+  the unknown's fog) is two layers of slow noise fixed to the cave, drifting at different speeds and directions, over
+  the density, so banks of it roll over each other, thick at the core and fraying at the edge; the crests catch a
+  little cold grey, so it shows in the dark; very occasionally a small blue ring ripples through it (cells of 5 tiles,
+  a chance each 0.7 s; more often while a surge is out). In dithered steps fixed to the cave. Only the samples and
+  screen rows near tiles with damp are worked: a frame with a full surge on screen took the same 13–14 ms, and the
+  stress check's frames stayed at 15–16 ms. With reduced motion the fog stands still, doesn't ripple and the seam
+  doesn't breathe or smoke. Hovering a fissure says what it is doing (quiet, gathering, surging and how far, ebbing),
+  hovering ground under the damp how thick it is, and a fire or brazier under it how much faster it burns.
 - **Sound** (`sound.js`): the cave is the one place on the site with sound, on by default (browsers start it
   only with the first click or key); M or Settings in the menu turns it off, remembered in
   `localStorage`, and it stops in a hidden tab. All made in code with the Web Audio API from two seconds of
@@ -636,6 +689,10 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   in (a low rumble swelling, a crash, rubble rattling down for a second and a half, settling dust); iron rings in
   each. A caravan struck by a pack: a snarl as the pack charges, then blows (knock, thud, knock); a caravan brought
   down folds up like a tent; someone taken on the way, a snarl and a thud. People coming and going make no sound.
+  Fissures (December 2026): a very low hum of three tones that don't fit each other (38, 53.7 and 79 Hz, low-passed),
+  breathing in and out about every five and a half seconds; while a fissure gathers and surges, a long hollow exhale
+  of noise through a slowly moving band, and a faint shimmer of four high tones that are no harmonics of anything. No
+  voices. As loud as the fissures in hearing are stirred up, placed like the fires.
   Building: a thud with dust; a tent's cloth flaps twice, a fire catches with a rising whoosh;
   removing scrapes and thuds softly. It has its own random numbers, so the seeded snapshots stay the same.
   Sounds are checked by recording the page's output in Playwright (a tap on the destination) and looking at
@@ -647,9 +704,10 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   the grass (base64 of the typed arrays), each mushroom bed's green and stalks, the objects in their order (with
   their settlement, a campground's beds, what a stockpile, mine or forge holds), the people (a person's bed as its
   index), the exploration parties, the caravans (routes, goods, health), the newcomers and when the next is due,
-  the lurkers (their calm included), the tally and what has been seen; about 235 KB, nearly all of it grass. Derived
+  the lurkers (their calm included), the fissures (new ones open during a game) with when the next opens, the
+  blackdamp on every tile, the tally and what has been seen; about 390 KB, nearly all of it grass and blackdamp. Derived
   things (occupancy, light, ranges, the lurkers' fields, the static layer) are worked out again. A save names its
-  format (`dark-cave`) and version (`SAVE_VERSION`, 12). Since December 2026 only a save of the current version loads:
+  format (`dark-cave`) and version (`SAVE_VERSION`, 13 since the blackdamp). Since December 2026 only a save of the current version loads:
   saves aren't kept anywhere yet, so a change to the state raises `SAVE_VERSION` without steps to bring older saves
   up to date (until then there were such steps, from version 1 to 11). A save that isn't one, is of another
   version, or is for another cave size is refused before anything is touched ("This game was saved by an older
@@ -736,6 +794,9 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   a guard post (roles) are the next step; a second species drawn to light could follow.
 - Lurkers don't harm people at work: people go home in the dark anyway. They take newcomers on the way, and those
   asleep in a campground they bring down.
+- Blackdamp: fissures lie on the floor only (the design had them run up rock faces too), the fog reads its density
+  as if everything lay flat (a rock face takes its own tile's, which is none), and its pace is tuned by one test camp
+  and the balance check, not by play.
 - Not tuned beyond one bed per fire (plan step 5). A bed's pace can't be seen; only its size can be counted.
 - Stalks someone carries go inside with them, and are gone.
 - People carrying potatoes with no stockpile for potatoes in range that has room keep carrying them and wander.

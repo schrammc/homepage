@@ -1,14 +1,16 @@
 // The cave's sound, made in code with the Web Audio API, so there are no files: fires crackle as loud as
-// they burn, lurkers at the edge of the light growl now and then and snarl at what they raid, building thuds. Everything is placed by
+// they burn, lurkers at the edge of the light growl now and then and snarl at what they raid, fissures hum and
+// exhale their blackdamp, building thuds. Everything is placed by
 // where it is on screen (louder near the middle, panned left or right), so what is heard is what is seen,
 // and sound tells what the eye might miss: a crackle growing quiet, a snarl at the edge of the light.
 //
 // Sound is on by default, but browsers only allow it after a click or a key, so it starts with the first
 // one. M or Settings in the menu turns it off, and the choice is remembered. It stops in a hidden tab.
 
-import { world, fires, seededRandom } from './world.js?v=ASSET_VERSION';
+import { world, fires, seededRandom, tileOf } from './world.js?v=ASSET_VERSION';
 import { fireStrength } from './light.js?v=ASSET_VERSION';
 import { iso } from './static.js?v=ASSET_VERSION';
+import { stirring } from './blackdamp.js?v=ASSET_VERSION';
 import { camera, VIEW_W, VIEW_H } from './render.js?v=ASSET_VERSION';
 
 // Its own random numbers: Math.random is seeded in the snapshot check, and sound must not change the picture
@@ -19,6 +21,7 @@ const STORED = 'cave-sound';
 let on = localStorage.getItem(STORED) !== 'off';
 let context = null, master = null, noise = null;
 let crackleBed = null, cracklePan = null, rumble = null;
+let dampHum = null, dampExhale = null, dampShimmer = null, dampPan = null, exhaleBand = null;
 let lastUpdate = 0;
 const lastState = new WeakMap();
 let nextSnarl = 0;
@@ -74,6 +77,43 @@ function build() {
   rumble = context.createGain(); rumble.gain.value = 0;
   const roar = loopedNoise();
   roar.connect(filter('lowpass', 220, 0.8)).connect(rumble).connect(cracklePan);
+  buildDamp();
+}
+
+// The fissures: a very low hum that breathes in and out, two tones that don't fit each other; at a surge a long,
+// hollow exhale of noise through a slowly moving band, and a faint shimmer of high tones that are no harmonics of
+// anything. No voices. As loud as the fissures in hearing are stirred up.
+function buildDamp() {
+  dampPan = context.createStereoPanner();
+  dampPan.connect(master);
+  dampHum = context.createGain(); dampHum.gain.value = 0;
+  // The breathing: a slow swell of the hum's loudness, about every five and a half seconds
+  const breath = context.createOscillator(), breathDepth = context.createGain();
+  breath.frequency.value = 0.18; breathDepth.gain.value = 0.5;
+  breath.connect(breathDepth);
+  const swell = context.createGain(); swell.gain.value = 0.6;
+  breathDepth.connect(swell.gain);
+  for (const [frequency, level] of [[38, 0.5], [53.7, 0.32], [79.1, 0.1]]) {
+    const tone = context.createOscillator(), toneLevel = context.createGain();
+    tone.frequency.value = frequency; toneLevel.gain.value = level;
+    tone.connect(toneLevel).connect(swell);
+    tone.start();
+  }
+  breath.start();
+  swell.connect(filter('lowpass', 160, 0.7)).connect(dampHum).connect(dampPan);
+  dampExhale = context.createGain(); dampExhale.gain.value = 0;
+  exhaleBand = filter('bandpass', 260, 1.8);
+  loopedNoise().connect(exhaleBand).connect(filter('lowpass', 900, 0.5)).connect(dampExhale).connect(dampPan);
+  dampShimmer = context.createGain(); dampShimmer.gain.value = 0;
+  for (const frequency of [1873, 2441, 3127, 3989]) {
+    const tone = context.createOscillator(), wobble = context.createOscillator(), wobbleDepth = context.createGain();
+    tone.frequency.value = frequency;
+    wobble.frequency.value = 0.3 + random() * 0.5; wobbleDepth.gain.value = frequency * 0.004;
+    wobble.connect(wobbleDepth).connect(tone.frequency);
+    tone.connect(dampShimmer);
+    tone.start(); wobble.start();
+  }
+  dampShimmer.connect(dampPan);
 }
 
 function filter(type, frequency, q = 1) {
@@ -146,6 +186,22 @@ export function updateSound() {
   rumble.gain.setTargetAtTime(loudness * 0.35, now, 0.3);
   cracklePan.pan.setTargetAtTime(pan, now, 0.3);
 
+  // The fissures in hearing, as stirred up as they are
+  let fissuresHeard = 0, stirredHeard = 0, fissurePan = 0;
+  for (const fissure of world.fissures ?? []) {
+    const [i, j] = tileOf(fissure.tiles[0]);
+    const { gain, pan: towards } = hearing(...iso(i + 0.5, j + 0.5));
+    if (gain <= 0) continue;
+    const stirred = stirring(fissure);
+    fissuresHeard += gain; stirredHeard += gain * stirred; fissurePan += gain * towards;
+  }
+  const humLevel = 1 - Math.exp(-fissuresHeard * 2), stirredLevel = 1 - Math.exp(-stirredHeard * 2);
+  dampHum.gain.setTargetAtTime(humLevel * (0.22 + 0.25 * stirredLevel), now, 0.8);
+  dampExhale.gain.setTargetAtTime(stirredLevel * stirredLevel * 0.5, now, 1.5);
+  dampShimmer.gain.setTargetAtTime(stirredLevel * 0.006, now, 1.5);
+  exhaleBand.frequency.setTargetAtTime(200 + 160 * Math.sin(now * 0.25), now, 0.5);
+  if (fissuresHeard > 0) dampPan.pan.setTargetAtTime(fissurePan / fissuresHeard, now, 0.5);
+
   // Pops, at random like real crackle, more of them the louder the fire
   let pops = loudness * 9 * elapsed;
   while (pops > 0) {
@@ -176,7 +232,7 @@ export function updateSound() {
     if (!out) continue;
     const time = context.currentTime + 0.02;
     // People coming and going make no sound of their own; someone taken on the way, a snarl and a blow
-    if (type === 'came' || type === 'left' || type === 'rest') continue;
+    if (type === 'came' || type === 'left' || type === 'rest' || type === 'rift' || type === 'surge') continue;
     if (type === 'newcomer') { if (snarl(x, y, 0.9)) nextSnarl = now + between(2, 4); thud(time + 0.15, out, 0.7); continue; }
     if (type === 'struck') { knock(time, out, 1); thud(time + 0.12, out, 0.8); knock(time + between(0.25, 0.4), out, 0.7); continue; }
     if (type === 'caravan') { tearingFold(time, out, false); continue; }

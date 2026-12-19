@@ -6,8 +6,9 @@ import { world, MAP, PILE_SIZE, TENT_LENGTH, TENT_DEPTH, CAMP_TENTS, hash, keyOf
 import { WORKING, FORGE_CREW, canWork } from './people.js?v=ASSET_VERSION';
 import { standing } from './lurkers.js?v=ASSET_VERSION';
 import { updateExplored } from './explored.js?v=ASSET_VERSION';
-import { lightAt, LIGHT_TO_WORK_IN, updateFrameLight, frameLight, fireStrength, SAMPLES, MARGIN, GRID } from './light.js?v=ASSET_VERSION';
-import { ventPixels, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, FORGE_MOUTH, BRAZIER_BOWL, CAMP_RIDGE, campTentPoint } from './static.js?v=ASSET_VERSION';
+import { lightAt, LIGHT_TO_WORK_IN, updateFrameLight, frameLight, frameDamp, fireStrength, SAMPLES, MARGIN, GRID } from './light.js?v=ASSET_VERSION';
+import { stirring } from './blackdamp.js?v=ASSET_VERSION';
+import { ventPixels, riftPixels, RIFT_SEAM, RIFT_DEEP, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, FORGE_MOUTH, BRAZIER_BOWL, CAMP_RIDGE, campTentPoint } from './static.js?v=ASSET_VERSION';
 
 // The picture's size in game pixels: as much as fills the window at PIXEL_SIZE (set in fitToWindow)
 export let VIEW_W = 480, VIEW_H = 270;
@@ -250,7 +251,7 @@ function visibleSamples() {
 export function render(now, overlay, between, drawOver) {
   const camX = camera.x, camY = camera.y;
   const region = visibleSamples();
-  updateFrameLight(now, reducedMotion, region);
+  const dampBounds = updateFrameLight(now, reducedMotion, region);
   updateExplored();
   const anyUnknown = updateFrameSeen(region);
 
@@ -356,6 +357,9 @@ export function render(now, overlay, between, drawOver) {
     }),
   ].sort((a, b) => a.depth - b.depth);
   for (const thing of moving) thing.draw();
+  if (dampBounds) drawBlackdamp(now, dampBounds, camX, camY);
+  // The fissures' cold seams glow through their own damp, and smoke rises off them
+  for (const fissure of world.fissures) drawFissure(fissure, now);
   drawGhosts();
   if (anyUnknown) drawFog();
 
@@ -777,5 +781,159 @@ function drawVent(i, j, now) {
     const life = (now * 0.00018 + hash(i, j, 410 + k) * 10) % 1;
     const wx = sx - 2 + hash(i, k, 411) * 4 + Math.sin(life * 4 + k) * 3, wy = sy - 6 - life * 34;
     put(wx, wy, smoke, 0.22 * (1 - life), depth); put(wx + 1, wy, smoke, 0.16 * (1 - life), depth);
+  }
+}
+
+// ---------- Blackdamp ----------
+
+// A fissure each frame: the seam far down the rift glows an icy blue with a near-white core, and lights nothing. It
+// breathes, slowly while the fissure is quiet; while a surge gathers and rolls out it brightens and breathes faster,
+// and a brighter pulse runs along it. Black motes and wisps of smoke rise off its whole length, thicker and quicker
+// when it is stirred up. Bluer and colder than the mushrooms' cyan, and a line rather than dots.
+const seamColors = ['#0b2436', '#12577a', '#1f97c8', '#74d8f6', '#e6f9ff'].map(rgb);
+const riftGlow = rgb('#2a8fd0'), riftDeepGlow = rgb('#0e3656'), riftSmoke = rgb('#050407');
+// Each fissure's breath goes on from where it was, so it doesn't jump when the pace changes
+const breaths = new Map();
+function drawFissure(fissure, now) {
+  const pixels = riftPixels(fissure);
+  if (!pixels.length) return;
+  const { x: firstX, y: firstY } = pixels[0];
+  if (firstX - camera.x < -80 || firstX - camera.x > VIEW_W + 80 || firstY - camera.y < -80 || firstY - camera.y > VIEW_H + 80) return;
+  const stirred = stirring(fissure);
+  const breath = breaths.get(fissure.id) ?? { phase: hash(fissure.id, 1, 94) * 6.3, at: now };
+  if (!reducedMotion) breath.phase += (now - breath.at) * 2 * Math.PI / (5500 - 3700 * stirred);
+  breath.at = now;
+  breaths.set(fissure.id, breath);
+  const breathing = 0.5 + 0.5 * Math.sin(breath.phase), time = reducedMotion ? 0 : now;
+  const seams = [];
+  pixels.forEach(pixel => {
+    const sx = pixel.x - camera.x, sy = pixel.y - camera.y;
+    if (sx < -2 || sy < -2 || sx > VIEW_W + 2 || sy > VIEW_H + 2) { if (pixel.kind === RIFT_SEAM) seams.push(pixel); return; }
+    const depth = depthOf(...tileOf(pixel.tile));
+    if (pixel.kind === RIFT_SEAM) {
+      seams.push(pixel);
+      const running = Math.sin(pixel.along * 0.32 - time * 0.004 * (1 + 2 * stirred));
+      const bright = 0.45 + 0.3 * breathing + 0.3 * stirred + (0.1 + 0.15 * stirred) * running;
+      const level = Math.max(1, Math.min(4, Math.floor(bright * 4 + bayer[(pixel.y & 3) * 4 + (pixel.x & 3)] - 0.5)));
+      put(sx, sy, seamColors[level], 1, depth);
+    } else if (pixel.kind === RIFT_DEEP) {
+      // The deep rift holds a little of the glow, more as it stirs
+      put(sx, sy, riftDeepGlow, Math.floor((0.3 + 0.3 * breathing + 0.4 * stirred) * 3 + bayer[(pixel.y & 3) * 4 + (pixel.x & 3)]) / 4, depth);
+    }
+  });
+  // A faint halo here and there along the seam, the only sign of it from afar
+  for (let k = 0; k < seams.length; k += 10) {
+    const pixel = seams[k];
+    glow(pixel.x - camera.x, pixel.y - camera.y, riftGlow, 8, 0.2 + 0.15 * breathing + 0.35 * stirred, depthOf(...tileOf(pixel.tile)));
+  }
+  if (reducedMotion || !seams.length) return;
+  const motes = Math.round(fissure.tiles.length * (2 + 5 * stirred));
+  for (let k = 0; k < motes; k++) {
+    const life = (now * 0.00022 * (1 + 1.5 * stirred) + hash(fissure.id, k, 95) * 10) % 1;
+    const from = seams[Math.floor(hash(fissure.id, k, 96) * seams.length)];
+    const sx = from.x - camera.x + Math.sin(life * 4 + k) * 2.5 * life, sy = from.y - camera.y - life * (14 + 18 * stirred);
+    const alpha = (1 - life) * (0.45 + 0.35 * stirred), depth = depthOf(...tileOf(from.tile)) + 0.5;
+    put(sx, sy, riftSmoke, alpha, depth);
+    // Every third a wisp, two pixels wide and taller
+    if (k % 3 === 0) { put(sx + 1, sy, riftSmoke, alpha * 0.8, depth); put(sx, sy - 1, riftSmoke, alpha * 0.6, depth); }
+  }
+}
+
+// The fog itself, over everything on the ground and the people in it, after the light: rolling, billowing masses in
+// two layers of slow noise fixed to the cave, drifting at different speeds and directions, so it looks like banks
+// rolling over each other rather than a flat tint. The density (frameDamp) sets how thick it is: dark at the core,
+// fraying at the edge. Their crests catch a little cold grey, so the fog shows even in the dark; very occasionally a
+// small blue ripple runs through it, the rift's glow showing through, more often while a surge is out. In dithered
+// steps like the light. With reduced motion it stands still and doesn't ripple.
+const fogAmount = new Float32Array(GRID * GRID), fogCrest = new Float32Array(GRID * GRID), fogBlue = new Float32Array(GRID * GRID);
+const fogDark = rgb('#08090f'), fogLight = rgb('#262c3c'), fogRipple = rgb('#3cb4d8');
+const RIPPLE_CELL = 5, RIPPLE_SLOT = 700, RIPPLE_LIFE = 1400;
+
+// Smooth noise from 0 to 1 over a lattice of whole numbers
+function valueNoise(x, y, salt) {
+  const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+  const top = hash(x0, y0, salt) + (hash(x0 + 1, y0, salt) - hash(x0, y0, salt)) * sx;
+  const bottom = hash(x0, y0 + 1, salt) + (hash(x0 + 1, y0 + 1, salt) - hash(x0, y0 + 1, salt)) * sx;
+  return top + (bottom - top) * sy;
+}
+
+// A blue ripple at world point (i, j): a ring that widens and fades within RIPPLE_LIFE. Each cell of the cave may have
+// one in each slot of time, by chance, at a place within the cell, fixed by the cell and the slot.
+function rippleAt(i, j, now, chance) {
+  const cellI = Math.floor(i / RIPPLE_CELL), cellJ = Math.floor(j / RIPPLE_CELL), slot = Math.floor(now / RIPPLE_SLOT);
+  let strongest = 0;
+  for (let back = 0; back * RIPPLE_SLOT < RIPPLE_LIFE; back++) {
+    const when = slot - back;
+    if (hash(cellI * 131 + when, cellJ, 97) >= chance) continue;
+    const age = (now - when * RIPPLE_SLOT) / RIPPLE_LIFE;
+    if (age >= 1) continue;
+    const ci = (cellI + 0.25 + 0.5 * hash(cellI, cellJ * 7 + when, 98)) * RIPPLE_CELL, cj = (cellJ + 0.25 + 0.5 * hash(cellI * 7 + when, cellJ, 99)) * RIPPLE_CELL;
+    const ring = Math.abs(Math.hypot(i - ci, j - cj) - (0.2 + 0.9 * age));
+    if (ring < 0.35) strongest = Math.max(strongest, (1 - age) * (1 - ring / 0.35) * 0.6);
+  }
+  return strongest;
+}
+
+function drawBlackdamp(now, { u0, u1, v0, v1 }, camX, camY) {
+  const time = reducedMotion ? 0 : now;
+  // Ripples come a little more often while any fissure is out in a surge
+  const surging = world.fissures.some(fissure => stirring(fissure) > 0.5);
+  const chance = reducedMotion ? 0 : surging ? 0.05 : 0.018;
+  let any = false;
+  for (let u = u0; u <= u1; u++) {
+    const i = u / SAMPLES - MARGIN, row = u * GRID;
+    for (let v = v0; v <= v1; v++) {
+      const at = row + v, density = frameDamp[at];
+      if (density < 0.004) { fogAmount[at] = 0; continue; }
+      const j = v / SAMPLES - MARGIN;
+      const billow = 0.6 * valueNoise(i * 0.4 + time * 0.0001, j * 0.4 + time * 0.00004, 501)
+        + 0.4 * valueNoise(i * 0.85 - time * 0.00007, j * 0.85 + time * 0.00011, 502);
+      fogAmount[at] = Math.min(0.92, density * (0.3 + billow));
+      fogCrest[at] = Math.max(0, billow - 0.55) * 2.2 * Math.min(1, density * 1.5);
+      fogBlue[at] = chance && density > 0.25 ? rippleAt(i, j, now, chance) * Math.min(1, density * 1.3) : 0;
+      any = true;
+    }
+  }
+  if (!any) return;
+  // Only the rows and columns of the screen those samples can show: their corners on screen, and up to WALL_BELOW above
+  // for the walls, which read their own tile further down
+  let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+  for (const [u, v] of [[u0, v0], [u0, v1], [u1, v0], [u1, v1]]) {
+    const [x, y] = iso(u / SAMPLES - MARGIN, v / SAMPLES - MARGIN);
+    left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+  }
+  const fromX = Math.max(0, Math.floor(left - camX) - 1), toX = Math.min(VIEW_W, Math.ceil(right - camX) + 1);
+  const fromY = Math.max(0, Math.floor(top - camY) - WALL_BELOW), toY = Math.min(VIEW_H, Math.ceil(bottom - camY) + 1);
+  const stepAlong = SAMPLES / (2 * HALF_W);
+  for (let y = fromY; y < toY; y++) {
+    const row = (y + camY) * SW + camX;
+    const across = (camX - OX) / HALF_W, down = (y + camY - OY) / HALF_H;
+    let u = ((across + down) / 2 + MARGIN) * SAMPLES + fromX * stepAlong, v = ((down - across) / 2 + MARGIN) * SAMPLES - fromX * stepAlong;
+    for (let x = fromX; x < toX; x++, u += stepAlong, v -= stepAlong) {
+      let pu = u, pv = v;
+      const owner = ownerOf[row + x];
+      if (owner) {
+        const tileU = (((owner - 1) / MAP | 0) + MARGIN) * SAMPLES, tileV = ((owner - 1) % MAP + MARGIN) * SAMPLES;
+        pu = Math.min(Math.max(u, tileU + 0.5), tileU + SAMPLES - 0.5);
+        pv = Math.min(Math.max(v, tileV + 0.5), tileV + SAMPLES - 0.5);
+      }
+      const su = Math.floor(pu), sv = Math.floor(pv);
+      if (su < u0 || sv < v0 || su >= u1 || sv >= v1) continue;
+      const at = su * GRID + sv;
+      if (fogAmount[at] + fogAmount[at + 1] + fogAmount[at + GRID] + fogAmount[at + GRID + 1] === 0) continue;
+      const fu = pu - su, fv = pv - sv;
+      const w00 = (1 - fv) * (1 - fu), w01 = fv * (1 - fu), w10 = (1 - fv) * fu, w11 = fv * fu;
+      const weigh = field => field[at] * w00 + field[at + 1] * w01 + field[at + GRID] * w10 + field[at + GRID + 1] * w11;
+      const dither = bayer[((y + camY) & 3) * 4 + ((x + camX) & 3)];
+      const amount = Math.floor(weigh(fogAmount) * 6 + dither) / 6;
+      const index = (y * VIEW_W + x) * 4;
+      if (amount > 0) {
+        const crest = Math.floor(weigh(fogCrest) * 3 + dither) / 3;
+        for (let k = 0; k < 3; k++) out[index + k] += (fogDark[k] + (fogLight[k] - fogDark[k]) * crest - out[index + k]) * amount;
+      }
+      const blue = Math.floor(weigh(fogBlue) * 4 + dither) / 4;
+      if (blue > 0) for (let k = 0; k < 3; k++) out[index + k] += (fogRipple[k] - out[index + k]) * blue * 0.55;
+    }
   }
 }

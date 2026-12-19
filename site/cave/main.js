@@ -17,6 +17,7 @@ import { newCaravan, caravanAt, caravansOf, postOf, plan, suggestName, CARAVANS_
 import { rangeTiles, settlementCovering, settlementRangeTiles, tooCloseToAnother, APART } from './range.js?v=ASSET_VERSION';
 import { useStickCursor, drawHud, hudAt, TOOLS, drawObjectMenu, objectMenuAt, drawNameBox } from './hud.js?v=ASSET_VERSION';
 import { buildStatic, redrawAreas, repaintTiles } from './static.js?v=ASSET_VERSION';
+import { fissureAt, surgeOf, dampAt, smothering } from './blackdamp.js?v=ASSET_VERSION';
 import { drawMenu, menuAt, menuButtons } from './title.js?v=ASSET_VERSION';
 import { startSound, toggleSound, soundOn, updateSound, playBuild, playRemove } from './sound.js?v=ASSET_VERSION';
 import { camera, attach, render, clampCamera, centerOn, fitToWindow, tileAt, viewAt, VIEW_W, VIEW_H } from './render.js?v=ASSET_VERSION';
@@ -443,6 +444,9 @@ function overlay() {
   if (anchor === undefined) {
     // A vent is the cave's, not the player's, but worth a word once it has been seen
     const key = keyOf(hover.i, hover.j);
+    const fissure = world.rifts?.has(key) && world.seen[key] ? fissureAt(key) : null;
+    if (fissure) return { footprint: { i: hover.i, j: hover.j, length: 1, depth: 1, valid: true }, text: describeFissure(fissure) };
+    if (world.seen[key] && dampAt(hover.i, hover.j) >= 0.1) return { text: describeDamp(dampAt(hover.i, hover.j)) };
     if (world.vents?.has(key) && world.seen[key]) {
       return { footprint: { i: hover.i, j: hover.j, length: 1, depth: 1, valid: true },
         text: 'A magma vent: a crack where the cave runs hot. It glows on its own, never goes out, and the lurkers keep out of its light.' };
@@ -474,6 +478,28 @@ function overlay() {
   return shown;
 }
 
+// A fissure: what it is doing, and what blackdamp does
+const DAMP_DOES = 'Blackdamp drowns light and smothers fires; strong light, of fires close together, thins it.';
+function describeFissure(fissure) {
+  const { phase, reach } = surgeOf(fissure), steps = Math.round(reach);
+  const doing = {
+    quiet: 'A haze of it lingers around the rift.',
+    gathering: `A surge is gathering in it: soon the damp rolls out, up to ${steps} steps.`,
+    swelling: `It is surging: the damp rolls out, up to ${steps} steps.`,
+    holding: `Its surge is out, ${steps} steps at most.`,
+    ebbing: 'Its surge is ebbing back.',
+  }[phase];
+  return `A fissure breathing blackdamp. ${doing} ${DAMP_DOES}`;
+}
+function describeDamp(density) {
+  return `Blackdamp, ${density >= 0.6 ? 'thick' : density >= 0.3 ? 'heavy' : 'thin'} here (${Math.round(density * 100)} %). ${DAMP_DOES}`;
+}
+// Said of a fire or brazier the damp lies on
+function smothered(i, j) {
+  const density = dampAt(i, j);
+  return density < 0.05 ? '' : ` Blackdamp lies on it (${Math.round(density * 100)} %): it burns ${smothering(i, j).toFixed(1)} times as fast.`;
+}
+
 const minutes = milliseconds => {
   const seconds = Math.max(0, Math.ceil(milliseconds / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
@@ -481,8 +507,8 @@ const minutes = milliseconds => {
 
 // What hovering an object tells about it, in the hint line
 function describe(object, i, j) {
-  if (object.type === 'fire') return `A fire, ${Math.round(object.fuel * 100)} % fuel.`;
-  if (object.type === 'brazier') return `An iron brazier, ${Math.round(object.fuel * 100)} % coal. It burns only coal.`;
+  if (object.type === 'fire') return `A fire, ${Math.round(object.fuel * 100)} % fuel.${smothered(i, j)}`;
+  if (object.type === 'brazier') return `An iron brazier, ${Math.round(object.fuel * 100)} % coal. It burns only coal.${smothered(i, j)}`;
   if (object.type === 'mine') return `A mine at a ${object.yields === 'coal' ? 'seam of coal' : 'vein of iron ore'}. ${worksStatus(keyOf(i, j), object)}`;
   if (object.type === 'forge') return `A forge over a magma vent, making ${GOOD_NAMES[object.makes]}. ${worksStatus(keyOf(i, j), object)} Click it to choose what it makes.`;
   if (object.type === 'pile') return `A stockpile for ${GOOD_NAMES[object.holds]}. ${pileStatus(object)} Click it to choose what it stores.`;
@@ -678,6 +704,9 @@ function followCaravans() {
     // People coming and going
     if (type === 'came') hint = `Someone came in from the dark to live in Camp ${settlement}.`;
     if (type === 'left') hint = `Someone left Camp ${settlement} for the dark: ${why === 'hungry' ? 'there was no food' : 'their tent is gone, and no other bed was free'}.`;
+    // The blackdamp
+    if (type === 'rift') hint = 'A rift has opened in the dark. Blackdamp breathes out of it.';
+    if (type === 'surge') hint = `Blackdamp is rising near Camp ${settlement}. Fires close together hold it back.`;
     if (type === 'newcomer') hint = leaving ? `Lurkers took someone who was leaving Camp ${settlement}.` : `Lurkers took someone on the way to Camp ${settlement}.`;
   }
 }

@@ -13,6 +13,7 @@ import { updateLurkers } from './lurkers.js?v=ASSET_VERSION';
 import { updateParties, PARTY_SUPPLIES } from './parties.js?v=ASSET_VERSION';
 import { updateCaravans } from './caravans.js?v=ASSET_VERSION';
 import { updateNewcomers, leaveOne } from './newcomers.js?v=ASSET_VERSION';
+import { updateBlackdamp, smothering } from './blackdamp.js?v=ASSET_VERSION';
 
 export const STEP = 100;               // milliseconds: ten steps a second
 const GRASS_EVERY = 10;                // steps: grass grows once a second
@@ -29,6 +30,7 @@ export function step() {
   updateNewcomers(STEP);
   updateWorks(STEP);
   updateLurkers(STEP);
+  updateBlackdamp();
   updateMushrooms(STEP / 1000);
   updateFields(STEP / 1000);
   feedTents();
@@ -37,12 +39,14 @@ export function step() {
 
 // ---------- Fires burn down ----------
 
-// Braziers burn coal the same way, only slower
+// Braziers burn coal the same way, only slower. Under blackdamp both burn faster, up to four times in the thickest
+// (`smothering`), and can go out.
 function burnFires(seconds) {
-  for (const object of world.objects.values()) {
+  for (const [key, object] of world.objects) {
     if ((object.type !== 'fire' && object.type !== 'brazier') || object.fuel <= 0) continue;
     const before = fireStrength(object.fuel);
-    object.fuel = Math.max(0, object.fuel - seconds / (object.type === 'brazier' ? BRAZIER_BURNS_SECONDS : FIRE_BURNS_SECONDS));
+    const burns = seconds * smothering(...tileOf(key)) / (object.type === 'brazier' ? BRAZIER_BURNS_SECONDS : FIRE_BURNS_SECONDS);
+    object.fuel = Math.max(0, object.fuel - burns);
     if (fireStrength(object.fuel) !== before) world.lightChanges++;  // the light has moved
   }
 }
@@ -56,7 +60,7 @@ function growGrass(seconds) {
   for (let i = 1; i < MAP - 1; i++) for (let j = 1; j < MAP - 1; j++) {
     const key = keyOf(i, j);
     // Mushroom beds stay clear of grass, so their stalks stand out
-    if (tiles[i][j] !== FLOOR || spires.has(key) || mushroomTiles.has(key) || world.vents.has(key)) continue;
+    if (tiles[i][j] !== FLOOR || spires.has(key) || mushroomTiles.has(key) || world.vents.has(key) || world.rifts.has(key)) continue;
     const light = lightAt(i, j);
     let amount = grass[key];
     // Barren ground: grass grows five times slower, only on some tiles, and no further than a few tufts (the first

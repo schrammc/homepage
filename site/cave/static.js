@@ -87,6 +87,8 @@ const oreRust = rgb('#8c4a2c'), oreBright = rgb('#c8743a'), oreGlint = rgb('#e8b
 // Coal in the rock: near-black lumps with a faint cold sheen, so a seam reads apart from rust-coloured ore
 const coalBlack = rgb('#17141a'), coalDark = rgb('#26222a'), coalSheen = rgb('#5e6470');
 const ventRim = rgb('#2b211d'), ventRimLight = rgb('#55463e'), ventCrack = rgb('#3a1208');
+// A fissure: a dark, raw edge around a rift deeper than black, with a cold blue seam far down that render.js lights
+const riftRim = rgb('#2a2630'), riftRimDark = rgb('#1c1a22'), riftDeep = rgb('#050509'), riftSeam = rgb('#0b2436');
 // The barren ground, everywhere but on soil: grit and sand, and now and then a stone
 const grit = rgb('#5a534b'), sand = rgb('#7a6c56'), stoneLit = rgb('#7c766d'), stoneBody = rgb('#5f5951'), stoneShade = rgb('#2c2824');
 const waterDeep = rgb('#142a37'), waterShallow = rgb('#2a4a57'), waterGlint = rgb('#365a69');
@@ -269,8 +271,10 @@ function drawFloor(i, j) {
   if (nearWater(i, j)) drawShore(i, j, floor);
   else if (nearSoil(i, j)) drawSoil(i, j, floor);
   else polygon([iso(i, j), iso(i + 1, j), iso(i + 1, j + 1), iso(i, j + 1)], floor);
+  const rift = riftsByTile().get(keyOf(i, j));
   if (world.vents.has(keyOf(i, j))) drawVent(i, j);
   else if (world.tiles[i][j] !== WATER && !isSoil(i, j)) drawBarren(i, j);
+  if (rift) for (const { x, y, kind } of rift) dot(x, y, kind === RIFT_SEAM ? riftSeam : kind === RIFT_DEEP ? riftDeep : hash(x, y, 91) < 0.4 ? riftRimDark : riftRim);
 }
 
 // A vent: an irregular crack about 19 x 9 pixels in the middle of its tile, its shape from noise fixed to the tile.
@@ -294,6 +298,78 @@ export function ventPixels(i, j) {
 function drawVent(i, j) {
   const [x, y] = iso(i + 0.5, j + 0.5);
   for (const { dx, dy, inner } of ventPixels(i, j)) dot(x + dx, y + dy, inner ? ventCrack : dy < 0 ? ventRimLight : ventRim);
+}
+
+// A fissure's pixels: along each of its lines a crack, widest in the middle and thinning to nothing at the ends, its
+// width wandering with noise; a seam a pixel wide down its middle (RIFT_SEAM), the deep rift around it (RIFT_DEEP) and a
+// raw edge (RIFT_RIM). Each { x, y, kind, along, tile } in the static buffer, `along` in pixels from the fissure's
+// start for the glow that travels along it, `tile` the key of the tile the pixel lies on. Worked out once per fissure.
+export const RIFT_RIM = 0, RIFT_DEEP = 1, RIFT_SEAM = 2;
+const riftShapes = new Map();
+const tileUnder = (x, y) => {
+  const a = (x + 0.5 - OX) / HALF_W, b = (y + 0.5 - OY) / HALF_H;
+  return [Math.floor((a + b) / 2), Math.floor((b - a) / 2)];
+};
+export function riftPixels(fissure) {
+  const cacheKey = `${world.seed} ${fissure.id} ${fissure.tiles[0]}`;
+  let pixels = riftShapes.get(cacheKey);
+  if (pixels) return pixels;
+  const kinds = new Map(), alongs = new Map();
+  fissure.lines.forEach((line, lineIndex) => {
+    const points = line.map(([i, j]) => iso(i, j));
+    const lengths = points.slice(1).map((point, k) => Math.hypot(point[0] - points[k][0], point[1] - points[k][1]));
+    const total = lengths.reduce((sum, length) => sum + length, 0);
+    // A branch is narrower, and starts where it leaves the main line
+    const widest = lineIndex === 0 ? 3.2 : 2;
+    let walked = 0;
+    lengths.forEach((length, k) => {
+      const [x0, y0] = points[k], [x1, y1] = points[k + 1];
+      for (let step = 0; step <= length; step += 0.5) {
+        const share = step / length, here = walked + step;
+        // Jagged: the crack zigzags off the straight line, a few pixels either way, changing course every few pixels
+        const lattice = here / 4, low = Math.floor(lattice), part = lattice - low;
+        const zig = ((hash(low, fissure.id, 90 + lineIndex) * (1 - part) + hash(low + 1, fissure.id, 90 + lineIndex) * part) - 0.5) * 6;
+        const normalX = -(y1 - y0) / length, normalY = (x1 - x0) / length, fade = Math.min(1, here / 4, (total - here) / 4);
+        const x = x0 + (x1 - x0) * share + normalX * zig * fade, y = y0 + (y1 - y0) * share + normalY * zig * fade * 0.6;
+        const taper = Math.min(1, here / 7, (total - here) / 7) * (lineIndex === 0 ? 1 : Math.min(1, (total - here) / 5 + 0.4));
+        const width = Math.max(0, widest * taper * (0.65 + 0.7 * hash(Math.round(here), fissure.id, 93 + lineIndex)));
+        const reach = Math.ceil(width + 2);
+        for (let oy = -reach; oy <= reach; oy++) for (let ox = -reach; ox <= reach; ox++) {
+          const px = Math.round(x + ox), py = Math.round(y + oy), away = Math.hypot(px - x, (py - y) * 1.6);
+          const kind = away <= Math.min(1.1, width * 0.4) && width > 0.9 ? RIFT_SEAM : away <= width ? RIFT_DEEP : away <= width + 1.2 + hash(px, py, 92) * 0.8 ? RIFT_RIM : -1;
+          if (kind < 0) continue;
+          const at = py * SW + px;
+          if (!kinds.has(at) || kinds.get(at) < kind) { kinds.set(at, kind); alongs.set(at, (lineIndex === 0 ? 0 : 6) + here); }
+        }
+      }
+      walked += length;
+    });
+  });
+  pixels = [];
+  for (const [at, kind] of kinds) {
+    const x = at % SW, y = Math.floor(at / SW), [i, j] = tileUnder(x, y);
+    // Only on the floor: rock beside it keeps its face
+    if (i < 0 || j < 0 || i >= MAP || j >= MAP || world.tiles[i][j] === WALL) continue;
+    pixels.push({ x, y, kind, along: alongs.get(at), tile: keyOf(i, j) });
+  }
+  riftShapes.set(cacheKey, pixels);
+  return pixels;
+}
+
+// Every fissure's pixels by the tile they lie on, for drawing the floor tile by tile; worked out again when one opens
+let riftTiles = new Map(), riftTilesFor = '';
+function riftsByTile() {
+  const signature = `${world.seed} ${world.fissures.map(fissure => fissure.id).join(',')}`;
+  if (signature === riftTilesFor) return riftTiles;
+  riftTiles = new Map();
+  for (const fissure of world.fissures) {
+    for (const pixel of riftPixels(fissure)) {
+      if (!riftTiles.has(pixel.tile)) riftTiles.set(pixel.tile, []);
+      riftTiles.get(pixel.tile).push(pixel);
+    }
+  }
+  riftTilesFor = signature;
+  return riftTiles;
 }
 
 // Grit, sand and pebbles over the barren ground, so it looks it beside the dark soil, where things grow. Sand

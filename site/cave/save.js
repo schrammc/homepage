@@ -3,7 +3,8 @@
 // The cave itself (rock, wall heights, stalagmites, where the mushroom beds are) follows from the seed, so it isn't
 // stored: loading generates the cave from the seed again and then puts back everything that changes while the game
 // runs. That is the clock, the simulation's random numbers, the grass, the mushrooms, every object, the people,
-// the exploration parties, the caravans, the newcomers, the lurkers, the tally, and what the player has seen of the cave. What is worked out from the state (occupancy, light, ranges, the lurkers' fields,
+// the exploration parties, the caravans, the newcomers, the lurkers, the fissures (new ones open) and the blackdamp, the tally,
+// and what the player has seen of the cave. What is worked out from the state (occupancy, light, ranges, the lurkers' fields,
 // the static picture) isn't stored either; it is worked out again after loading.
 //
 // A loaded game goes on exactly as the saved one would have, step for step (`check.js roundtrip` checks this),
@@ -15,11 +16,11 @@
 // yet, so a change to the state raises SAVE_VERSION without steps to bring older saves up to date (until December
 // 2026 there were such steps, from version 1 on).
 
-import { world, MAP, seededRandom, generate, rebuildOccupancy } from './world.js?v=ASSET_VERSION';
+import { world, MAP, seededRandom, generate, rebuildOccupancy, rebuildRifts } from './world.js?v=ASSET_VERSION';
 import { refreshFields } from './lurkers.js?v=ASSET_VERSION';
 
 export const SAVE_FORMAT = 'dark-cave';
-export const SAVE_VERSION = 12;
+export const SAVE_VERSION = 13;
 
 // Typed arrays go in as base64 of their bytes: exact, and far shorter than a list of numbers
 const toBase64 = array => {
@@ -62,6 +63,11 @@ export function saveGame(extra = {}) {
     newcomers: copy(world.newcomers),
     newcomerDue: copy(world.newcomerDue),
     lurkers: world.lurkers ? copy(world.lurkers) : null,
+    // The fissures, as new ones open; and the blackdamp on every tile
+    fissures: copy(world.fissures),
+    nextRift: world.nextRift,
+    nextFissure: world.nextFissure,
+    damp: toBase64(world.damp),
     extra: copy(extra),
   };
 }
@@ -79,6 +85,8 @@ export function loadGame(saved) {
   if (grass.length !== MAP * MAP || grassStage.length !== MAP * MAP) throw new Error('The saved grass does not fit the cave.');
   const seen = data.seen ? fromBase64(data.seen, Uint8Array) : new Uint8Array(MAP * MAP);
   if (seen.length !== MAP * MAP) throw new Error('What was seen of the cave does not fit it.');
+  const damp = fromBase64(data.damp, Float32Array);
+  if (damp.length !== MAP * MAP) throw new Error('The saved blackdamp does not fit the cave.');
 
   generate(data.seed);
   if (data.fungus.length !== world.fungus.length) throw new Error('The saved mushroom beds do not fit the cave.');
@@ -97,6 +105,11 @@ export function loadGame(saved) {
   world.newcomers = copy(data.newcomers);
   world.newcomerDue = copy(data.newcomerDue);
   world.lurkers = data.lurkers ? copy(data.lurkers) : null;
+  world.fissures = copy(data.fissures);
+  world.nextRift = data.nextRift;
+  world.nextFissure = data.nextFissure;
+  world.damp = damp;
+  rebuildRifts();
   world.redraw = []; world.fallen = [];
   // Counts up rather than back to the saved numbers: everything cached for the game before must be thrown away
   rebuildOccupancy();
