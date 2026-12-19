@@ -191,9 +191,9 @@ text is warm parchment `#d8ccb0` on `#08070b`.
 piles show their fill, grass shows where things grow, ghosts (grey fill, white outline) show what rock hides. A new
 thing should say what state it is in without hovering it.
 
-**Known deviation.** The light pass dithers against the screen (`render.js`, `bayer[(y & 3) * 4 + (x & 3)]` in the
-light step), not against the cave, so its pattern slides over the ground while the view pans; the unknown's fog, the
-blackdamp and the footprints already dither against the cave.
+**Dither against the cave.** Every dither pattern is indexed by position in the cave (screen position plus the
+camera), never by screen position alone, or its grain slides over the ground while the view pans. Until December 2026
+the light pass, the halos around flames and the tent candles dithered against the screen.
 
 ## What exists now
 

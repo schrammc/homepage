@@ -182,7 +182,8 @@ function glow(x, y, color, radius, strength, depth) {
     for (let xx = Math.floor(x - radius); xx <= x + radius; xx++) {
       const distance = Math.hypot(xx - x, (yy - y) * 1.3) / radius;
       if (distance >= 1) continue;
-      const level = Math.floor((1 - distance) ** 2 * strength * 4 + bayer[(yy & 3) * 4 + (xx & 3)]) / 4;
+      // Dithered against the cave, so a halo's grain stays on the ground while the view pans
+      const level = Math.floor((1 - distance) ** 2 * strength * 4 + bayer[((yy + camera.y) & 3) * 4 + ((xx + camera.x) & 3)]) / 4;
       if (level > 0) put(xx, yy, color, level, depth);
     }
   }
@@ -285,7 +286,8 @@ export function render(now, overlay, between, drawOver) {
       }
       // How much of it has been seen, dithered against the cave so the pattern stays put as the view moves
       if (anyUnknown) fog[y * VIEW_W + x] = known >= 1 ? FOG_STEPS : Math.floor(known * FOG_STEPS + bayer[((y + camY) & 3) * 4 + ((x + camX) & 3)]);
-      const level = Math.floor(Math.min(light, 1.1) * 6 + bayer[(y & 3) * 4 + (x & 3)]) / 6;
+      // The light's steps dithered against the cave too, or their grain would slide over the ground while panning
+      const level = Math.floor(Math.min(light, 1.1) * 6 + bayer[((y + camY) & 3) * 4 + ((x + camX) & 3)]) / 6;
       const index = (y * VIEW_W + x) * 4;
       out[index] = (source & 255) * (ambient[0] + level * 1.35 * warm[0]);
       out[index + 1] = ((source >>> 8) & 255) * (ambient[1] + level * 1.35 * warm[1]);
@@ -549,7 +551,7 @@ function drawCandle(tent, level, layer, now, bed) {
     if (side(a, b, px, py) * turn < 0 || side(b, c, px, py) * turn < 0 || side(c, a, px, py) * turn < 0) continue;
     // Brightest low down, where the candle stands, fading up into the peak; dithered into whole steps
     const height = (bottom - y) / Math.max(1, bottom - top);
-    const shade = Math.floor((1 - 0.75 * height) * strength * 4 + bayer[(y & 3) * 4 + (x & 3)]) / 4;
+    const shade = Math.floor((1 - 0.75 * height) * strength * 4 + bayer[((y + camera.y) & 3) * 4 + ((x + camera.x) & 3)]) / 4;
     if (shade > 0) put(x, y, color, Math.min(1, shade) * 0.85, layer);
   }
   // The flame itself, a speck at the foot of the door, and a faint warmth on the ground before it
