@@ -128,10 +128,12 @@ async function snapshots(directory) {
   await page.clock.runFor(500);
   await take('1-start');
 
-  // The game starts with an exploration party, chosen: Enter founds the first camp where it stands
+  // The game starts with an exploration party, chosen: Enter founds the first camp where it stands, and opens the box
+  // to name it (taken with the box), and Enter again keeps the name offered
   await page.keyboard.press('Enter');
   await page.clock.runFor(500);
   await take('1-founded');
+  await page.keyboard.press('Enter');
 
   await page.keyboard.press('1');
   for (const [dx, dy] of FIRES) await page.mouse.click(middle[0] + dx, middle[1] + dy);
@@ -539,7 +541,8 @@ async function roundtrip(seeds, minutes) {
       const founder = newParty(ci, cj);
       world.parties.push(founder);
       step();
-      if (!foundCamp(founder)) break found;
+      // Named as a player would, so the name goes across the save too
+      if (!foundCamp(founder)) { world.names[founder.settlement] = 'Flintcroft'; break found; }
       world.parties.splice(world.parties.indexOf(founder), 1);
     }
     for (const [tent, object] of [...world.objects].filter(([, object]) => object.type === 'tent')) {
@@ -550,7 +553,7 @@ async function roundtrip(seeds, minutes) {
         if (distance > 2 && roomFor(target) && litToBuild(target) && (!best || distance < best.distance)) best = { ...target, distance };
       }
       if (!best) continue;
-      world.objects.set(keyOf(best.i, best.j), { ...newPost(), name: `Post ${object.settlement}`, settlement: object.settlement });
+      world.objects.set(keyOf(best.i, best.j), { ...newPost(), settlement: object.settlement });
       rebuildOccupancy();
       world.caravans.push(newCaravan(keyOf(best.i, best.j)));
     }

@@ -282,7 +282,7 @@ function campFireSpot(partyI, partyJ) {
 
 // The party founds a settlement of its own where it stands: a fire, a campground where its three people live, a
 // stockpile with its 14 stalks and another with its 10 potatoes, placed as the starting base is. The party is gone
-// into it. Returns null once done,
+// into it. Returns null once done, and names the new settlement on the party (`party.settlement`),
 // or why it can't, changing nothing: 'dark' (its lantern is out, and it stands in no other light), 'room' (no room
 // for the whole camp in the light), or 'near' and the settlement it would be too close to, as settlements stay
 // apart: nothing of the new camp may stand within another settlement's range.
@@ -305,6 +305,7 @@ export function foundCamp(party) {
   }
   for (const key of keys) redrawObject(key);
   world.parties.splice(world.parties.indexOf(party), 1);
+  party.settlement = settlement;
   world.lightChanges++;
   return null;
 }

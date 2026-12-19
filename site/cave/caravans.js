@@ -301,22 +301,3 @@ export function caravanAt(i, j) {
   }
   return best;
 }
-
-// ---------- Names ----------
-
-// A name for a new trading post, offered when it is built: two parts, a thing of the cave and a word for a small
-// place (a nook, a dell, a croft), never one that sounds like a town. Not one already taken.
-const NAME_STARTS = ['Moss', 'Ember', 'Glim', 'Fern', 'Ash', 'Bramble', 'Thistle', 'Wick', 'Cinder', 'Dusk', 'Lichen',
-  'Root', 'Mole', 'Glow', 'Pebble', 'Tallow', 'Flint', 'Murk', 'Drip', 'Hob', 'Nettle', 'Toad', 'Candle', 'Spore',
-  'Soot', 'Rush', 'Gloam', 'Burr', 'Mire', 'Lantern'];
-const NAME_ENDS = ['nook', 'dell', 'cot', 'hollow', 'hearth', 'stead', 'end', 'bottom', 'combe', 'dingle', 'holt',
-  'croft', 'hole', 'knap', 'fold', 'den'];
-export const NAME_LONGEST = 14;
-export function suggestName() {
-  const taken = new Set([...world.objects.values()].filter(object => object.type === 'post').map(object => object.name?.toLowerCase()));
-  for (let tries = 0; tries < 100; tries++) {
-    const name = pick(NAME_STARTS) + pick(NAME_ENDS);
-    if (name.length <= NAME_LONGEST && !taken.has(name.toLowerCase())) return name;
-  }
-  return 'Trading post';
-}

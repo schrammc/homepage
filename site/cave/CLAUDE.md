@@ -18,7 +18,7 @@ This file and `tools/` are excluded from the deploy.
 - `parties.js` – exploration parties: a donkey, three people and a lantern, walked through the dark to found a
   settlement.
 - `caravans.js` – trading posts' caravans: two people, a donkey and a lantern, carrying goods on routes the player
-  sets; and the names offered for new posts.
+  sets.
 - `lurkers.js` – the creatures of the dark: lurking at the edge of the light, raiding what is left in the dark.
 - `blackdamp.js` – the blackdamp: fissures that breathe a dark fog, its density, the surges, new fissures opening.
 - `paths.js` – finding the way: A* on the tile grid, straightened into waypoints; walking distances and flow fields.
@@ -298,9 +298,18 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   (`APART`, `tooCloseToAnother`; a fire lights ground enough to work in about 6.4 tiles out, and the edges of two
   add up), and neither may a party found a camp there. While a build tool is chosen, that settlement's range is outlined. A settlement
   without a campground has no range (one whose people have all left keeps it, and may fill up again). The HUD shows the stock of the settlement under the pointer, else the last one, and a
-  plaque top left names it ("Camp 1") with its people and beds beside a small figure ("3/6": living there, beds in
+  plaque top left names it (see Camp names) with its people and beds beside a small figure ("3/6": living there, beds in
   all its campgrounds; red at none). New settlements are founded (the starting base is settlement 1, numbered
   by `newSettlementId`) by exploration parties; they never grow together, even where their ranges would touch.
+  **Camp names** (December 2026): a camp is named when a party founds it. Enter founds it and opens a box in the middle
+  of the view offering a name (`suggestName` in `world.js`: a thing of the cave and a word for a small place, Mossnook,
+  Emberdell, Flintcroft; never one that sounds like a town, never one taken; from `Math.random`, so the seeded game
+  plays the same whatever is offered), marked, so the first letter typed replaces it; up to 14 letters, digits,
+  spaces, ' and -. Enter keeps it, Escape the name offered, a click anywhere keeps what is typed. While the box is
+  open every key is the name's; the game runs on behind it. Names are kept by settlement in `world.names` and saved;
+  `campName` gives one, and every hint, menu and the plaque use it. The camp's trading post goes by the camp's name,
+  and its menu's Rename renames the camp. A camp founded without a party (the checks' starting bases) goes by its
+  number, "Camp 1". Until December 2026 camps were only numbered and each trading post was named when it was built.
  On the stress colony each starting base is its own settlement; the step
   time stayed the same (median 0.20 ms, 99th percentile 1.8 ms).
 - **Costs:** a fire costs 2 stalks, a campground 4, a field 2, a trading post 6, a mine 8, a forge 12, an iron brazier 4 and
@@ -338,12 +347,9 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   was the last of the game, Game Over follows (see Start screen). A camp holds 10 minutes on the party's
   potatoes, so the first field is the first job (the starting base had 15).
 - **Trading posts** (`caravans.js`, December 2026): a stall of planks under an awning striped red and cream, 2 × 2,
-  6 stalks, one to a settlement ("Camp 1 has its trading post already"). Each is named when it is built: a box in
-  the middle of the view offers a name (`suggestName`: a thing of the cave and a word for a small place, Mossnook,
-  Emberdell, Flintcroft; never one that sounds like a town, never one taken), marked, so the first letter typed
-  replaces it; up to 14 letters, digits, spaces, ' and -. Enter keeps it, Escape the name offered, a click anywhere
-  keeps what is typed. While the box is open every key is the name's.
-  Clicking a post (or one of its caravans) opens its menu at the top left: the name with Rename and X, and for each
+  6 stalks, one to a settlement ("Mossnook has its trading post already"). It goes by its camp's name (see Camp
+  names), so routes read from camp to camp.
+  Clicking a post (or one of its caravans) opens its menu at the top left: the camp's name with Rename and X, and for each
   caravan what it is doing and its route, three values that change with a click (the left half of a value steps
   back, the right half forward): the post it goes to (Nowhere, or another post by name), what it takes there and what
   it brings back (Nothing or one of the goods). "+ New caravan" adds one, up to two to a post (`CARAVANS_PER_POST`),
@@ -651,7 +657,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   every unit of fire, brazier and vent light on a tile (before the damp drowned any: `holdingLight` in `light.js`)
   thins it by 0.1 a second (`THINS`): one fire's middle, about 1, barely holds back a surge; two fires overlapping
   do. A camp hears of a surge that can reach within 4 steps of its light when it starts to gather: "Blackdamp is
-  rising near Camp N."
+  rising near Mossnook" (the camp's name).
   **What it does:** where it lies, 0.75 × its density of the summed light is gone (`DAMP_SWALLOWS` in `light.js`,
   subtracted in `updateTileLight` and `inPlaceLight` and for the picture in `drownFrameLight`), so a tile counts as lit
   for every rule (work, building, growing, range, tents' 0.45, the lurkers' ground, a party's lantern filling) only if
@@ -721,9 +727,9 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   their settlement, a campground's beds, what a stockpile, mine or forge holds), the people (a person's bed as its
   index), the exploration parties, the caravans (routes, goods, health), the newcomers and when the next is due,
   the lurkers (their calm included), the fissures (new ones open during a game) with when the next opens, the
-  blackdamp on every tile, the tally and what has been seen; about 390 KB, nearly all of it grass and blackdamp. Derived
+  blackdamp on every tile, the camps' names, the tally and what has been seen; about 390 KB, nearly all of it grass and blackdamp. Derived
   things (occupancy, light, ranges, the lurkers' fields, the static layer) are worked out again. A save names its
-  format (`dark-cave`) and version (`SAVE_VERSION`, 13 since the blackdamp). Since December 2026 only a save of the current version loads:
+  format (`dark-cave`) and version (`SAVE_VERSION`, 14 since the camps' names). Since December 2026 only a save of the current version loads:
   saves aren't kept anywhere yet, so a change to the state raises `SAVE_VERSION` without steps to bring older saves
   up to date (until then there were such steps, from version 1 to 11). A save that isn't one, is of another
   version, or is for another cave size is refused before anything is touched ("This game was saved by an older
@@ -745,7 +751,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 - `node site/cave/tools/check.js snapshots <dir>` plays a fixed scenario on seed 424242 (build fires and tents,
   wait 40 s, remove a fire, pan) on Playwright's fake clock with a seeded `Math.random`, and saves the canvas
   at its own size (700 × 425 in the check's 1400 × 850 window) after each step. The game starts with an
-  exploration party, so the scenario first presses Enter to found the camp (`1-founded`). The same code always gives the same pixels.
+  exploration party, so the scenario first presses Enter to found the camp (`1-founded`, with the box to name it), then
+  Enter again to keep the name offered. The same code always gives the same pixels.
 - `node site/cave/tools/check.js compare <dirA> <dirB>` counts differing pixels. A refactor that should change
   nothing must come out identical: take snapshots before and after.
 - `node site/cave/tools/check.js balance [field] [minutes] [seed ...]` runs the simulation alone in Node (no browser, no
@@ -792,7 +799,7 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   another cave, loads the save and plays the same 4 minutes: both must end the same, down to every number (they
   do, a lost base included; leaving out the random state is caught). Each game also sends an exploration party into
   the dark, whose lantern goes out as the game is saved, so the lurkers hunt it across the save, and founds a second camp about
-  30 tiles away with a trading post in each, with routes both ways for goods the camps have beyond their reserve, so
+  30 tiles away, named, with a trading post in each, with routes both ways for goods the camps have beyond their reserve, so
   the caravans carry goods across it, and an empty campground in the first camp, so newcomers come (none happened
   to be walking at the save on the five caves; a scratch test with one walking came out the same). On loading, the lurkers' fields are
   worked out from the loaded state at once (`refreshFields`): left to the next step, a caravan's lantern had moved on

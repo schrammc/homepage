@@ -355,7 +355,7 @@ export function drawHud(frame, viewWidth, viewHeight, state) {
   // Which settlement the stock below is for, top left: settlements keep their stocks apart. Beside its name, its
   // people: those living there and its beds (no room for a third row in the stock at 1400 pixels)
   if (state.settlement !== null && state.settlement !== undefined) {
-    const label = `Camp ${state.settlement}`, people = state.people ? `${state.people.settled}/${state.people.beds}` : null;
+    const label = state.name, people = state.people ? `${state.people.settled}/${state.people.beds}` : null;
     const w = (textWidth(label) + 10 + (people ? 12 + textWidth(people) : 0)) * UI, h = 13 * UI;
     block(6 * UI, 6 * UI, w, h, colors.panel, 0.85);
     frameAround(6 * UI, 6 * UI, w, h, colors.edge);
@@ -490,7 +490,7 @@ export function drawNameBox(frame, viewWidth, viewHeight, entry) {
   const u = UI, w = 190 * u, h = 40 * u, x = Math.round((width - w) / 2 / u) * u, y = Math.round((height - h) / 3 / u) * u;
   block(x, y, w, h, colors.panel, 0.94);
   frameAround(x, y, w, h, colors.edge);
-  text('Name this trading post', x + 6 * u, y + 6 * u, colors.dim);
+  text(entry.isNew ? 'Name the new camp' : 'Rename the camp', x + 6 * u, y + 6 * u, colors.dim);
   const fieldY = y + 15 * u, fieldW = w - 12 * u;
   block(x + 6 * u, fieldY, fieldW, 14 * u, colors.button);
   frameAround(x + 6 * u, fieldY, fieldW, 14 * u, colors.chosen);

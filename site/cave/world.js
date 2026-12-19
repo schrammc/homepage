@@ -122,6 +122,8 @@ export const world = {
   newcomers: [],
   // When each settlement may next take in a newcomer, by its number
   newcomerDue: {},
+  // Each settlement's name, by its number, given when a party founds it; its trading post goes by it too
+  names: {},
   time: 0,          // milliseconds of simulation so far
   // Where the stalks went, for the balance check: harvested, burned in fires, wasted (fed to a fire past full),
   // stored in and fetched from stockpiles, carried inside a tent by someone going home; and the food:
@@ -205,6 +207,28 @@ export const TOOL_COSTS = { brazier: 2 };
 // stock (its stockpiles), its people work within its own range (range.js), and its tents eat from its
 // own stockpiles. A new settlement is founded, never grown into: building takes the settlement whose range covers
 // the spot (see settlementCovering in range.js).
+// A settlement's name; one founded without a party (the checks' starting bases) goes by its number
+export const campName = settlement => world.names[settlement] ?? `Camp ${settlement}`;
+
+// A name for a new camp, offered when a party founds it: two parts, a thing of the cave and a word for a small place
+// (a nook, a dell, a croft), never one that sounds like a town. Not one already taken. Math.random, not the
+// simulation's numbers: naming is the player's, and the seeded game plays the same whatever is offered.
+const NAME_STARTS = ['Moss', 'Ember', 'Glim', 'Fern', 'Ash', 'Bramble', 'Thistle', 'Wick', 'Cinder', 'Dusk', 'Lichen',
+  'Root', 'Mole', 'Glow', 'Pebble', 'Tallow', 'Flint', 'Murk', 'Drip', 'Hob', 'Nettle', 'Toad', 'Candle', 'Spore',
+  'Soot', 'Rush', 'Gloam', 'Burr', 'Mire', 'Lantern'];
+const NAME_ENDS = ['nook', 'dell', 'cot', 'hollow', 'hearth', 'stead', 'end', 'bottom', 'combe', 'dingle', 'holt',
+  'croft', 'hole', 'knap', 'fold', 'den'];
+export const NAME_LONGEST = 14;
+export function suggestName() {
+  const taken = new Set(Object.values(world.names).map(name => name.toLowerCase()));
+  const pickOne = list => list[Math.floor(Math.random() * list.length)];
+  for (let tries = 0; tries < 100; tries++) {
+    const name = pickOne(NAME_STARTS) + pickOne(NAME_ENDS);
+    if (name.length <= NAME_LONGEST && !taken.has(name.toLowerCase())) return name;
+  }
+  return `Camp ${Object.keys(world.names).length + 1}`;
+}
+
 export const newSettlementId = () => {
   let highest = 0;
   for (const object of world.objects.values()) highest = Math.max(highest, object.settlement ?? 0);
@@ -331,6 +355,7 @@ export function besideVein(target) {
 export function generate(seed) {
   world.seed = seed;
   world.time = 0;
+  world.names = {};
   world.tally = { harvested: 0, burned: 0, wasted: 0, stored: 0, fetched: 0, carriedInside: 0, dug: 0, eaten: 0, came: 0, left: 0, newcomersTaken: 0, peopleLost: 0, lurkersAte: 0, destroyed: 0, partiesLost: 0, traded: 0, mined: 0, smithed: 0, coalMined: 0, coalBurned: 0, caravanStrikes: 0, caravansLost: 0, lurkersTook: 0 };
   world.random = seededRandom(seed ^ 0x5EED);
   const random = seededRandom(seed);

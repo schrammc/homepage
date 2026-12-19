@@ -20,7 +20,7 @@ import { world, MAP, seededRandom, generate, rebuildOccupancy, rebuildRifts } fr
 import { refreshFields } from './lurkers.js?v=ASSET_VERSION';
 
 export const SAVE_FORMAT = 'dark-cave';
-export const SAVE_VERSION = 13;
+export const SAVE_VERSION = 14;
 
 // Typed arrays go in as base64 of their bytes: exact, and far shorter than a list of numbers
 const toBase64 = array => {
@@ -62,6 +62,7 @@ export function saveGame(extra = {}) {
     caravans: copy(world.caravans),
     newcomers: copy(world.newcomers),
     newcomerDue: copy(world.newcomerDue),
+    names: copy(world.names),
     lurkers: world.lurkers ? copy(world.lurkers) : null,
     // The fissures, as new ones open; and the blackdamp on every tile
     fissures: copy(world.fissures),
@@ -104,6 +105,7 @@ export function loadGame(saved) {
   world.caravans = copy(data.caravans);
   world.newcomers = copy(data.newcomers);
   world.newcomerDue = copy(data.newcomerDue);
+  world.names = copy(data.names);
   world.lurkers = data.lurkers ? copy(data.lurkers) : null;
   world.fissures = copy(data.fissures);
   world.nextRift = data.nextRift;
