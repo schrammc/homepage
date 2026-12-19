@@ -263,14 +263,14 @@ function frameAround(x, y, w, h, color) {
 }
 
 // Text at (x, y) in game pixels, each font pixel `size` HUD pixels, with a dark shadow so it reads on the cave
-function text(line, x, y, color, size = 1, shadow = false) {
+function text(line, x, y, color, size = 1, shadow = false, alpha = 1) {
   const unit = UI * size;
   for (const letter of line) {
     const glyph = glyphOf(letter);
     glyph.forEach((row, gy) => [...row].forEach((pixel, gx) => {
       if (pixel !== '#') return;
-      if (shadow) block(x + gx * unit + UI, y + gy * unit + UI, unit, unit, colors.shadow);
-      block(x + gx * unit, y + gy * unit, unit, unit, color);
+      if (shadow) block(x + gx * unit + UI, y + gy * unit + UI, unit, unit, colors.shadow, alpha);
+      block(x + gx * unit, y + gy * unit, unit, unit, color, alpha);
     }));
     x += (glyph[0].length + 1) * unit;
   }
@@ -507,19 +507,18 @@ export function drawNameBox(frame, viewWidth, viewHeight, entry) {
 // font at twice its size where the view is wide enough; and a line under it saying how to go on. `state`: { text,
 // shown (how many of its letters show), prompt }.
 const introColors = { text: rgb('#d8ccb0'), prompt: rgb('#7b7886'), dark: rgb('#08070b') };
-export function drawIntro(frame, viewWidth, viewHeight, { text: story, shown, prompt }) {
+export function drawIntro(frame, viewWidth, viewHeight, { text: story, faded, prompt }) {
   out = frame; width = viewWidth; height = viewHeight;
-  block(0, 0, width, height, introColors.dark, 0.72);
+  // From black to the cave dimmed, as the text comes up
+  block(0, 0, width, height, introColors.dark, 1 - 0.28 * faded);
+  if (faded <= 0) return;
   const size = width >= 560 ? 2 : 1, unit = UI * size, lineHeight = 9 * unit;
   const lines = wrap(story, Math.min(150, Math.floor(width / unit) - 12));
   const top = Math.round((height - lines.length * lineHeight) / 2) - 2 * lineHeight / 3;
-  let left = shown;
   lines.forEach((line, k) => {
-    // Lines start where they would stand when shown whole, so letters don't shift as they appear
-    const x = Math.round((width - textWidth(line) * unit) / 2), visible = line.slice(0, Math.max(0, left));
-    text(visible, x, top + k * lineHeight, introColors.text, size, true);
-    left -= line.length + 1;
+    const x = Math.round((width - textWidth(line) * unit) / 2);
+    text(line, x, top + k * lineHeight, introColors.text, size, true, faded);
   });
   const promptX = Math.round((width - textWidth(prompt) * UI) / 2);
-  text(prompt, promptX, top + lines.length * lineHeight + 3 * unit, introColors.prompt, 1, true);
+  text(prompt, promptX, top + lines.length * lineHeight + 3 * unit, introColors.prompt, 1, true, faded);
 }

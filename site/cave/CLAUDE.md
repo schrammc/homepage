@@ -27,7 +27,7 @@ This file and `tools/` are excluded from the deploy.
 - `render.js` – each frame: the light pass over the static layer, sprites, overlays; the camera.
 - `main.js` – the entry point: the start screen's cave, the story told before a new game, tools, input, the main loop.
 - `title.js` – the menu, over the start screen's cave or a paused game, and Game Over: the title and buttons in a gold blackletter of its own.
-- `sound.js` – the sound, made in code: fires, lurkers, fissures, building.
+- `sound.js` – the sound, made in code: fires, lurkers, fissures, building, the story's drum.
 - `save.js` – saving and loading: the game as plain JSON and back.
 - `hud.js` – everything over the cave: the HUD drawn into the frame (pixel font, icons, layout and hit testing)
   and the stick cursor.
@@ -246,15 +246,17 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   over a game), N starts a new game, M still turns the sound on or off. The first game takes the seed in the
   address, if there is one; New game after that a random cave. Until December 2026 New cave and the sound sat as
   two buttons at the top left of the HUD, and Escape went back to inspecting (now Q alone).
-  **The story** (December 2026): every new game opens on a few lines of text over its cave, dimmed and paused
-  (`STORY` in `main.js`, drawn by `drawIntro` in `hud.js` in the HUD's pixel font, twice its size in a window 560
-  game pixels wide and more): "It is the year 1038 of the Second Era. The last stronghold of the dwarves has fallen
-  to the dark that rose from below. The survivors wander the caverns, hiding, searching for light. This is the story
-  of a party that is alone in the dark." It explains why people wander in from the dark. Revealed letter by
-  letter (45 ms each, a pause of 600 ms after each sentence; all at once with reduced motion), with "Click to skip"
-  below it, then "Click to begin". A click or any key but M starts the game, whether the text is all out or not.
-  Revised from Christof's first draft (light instead of hope, alone instead of stranded). The people are drawn as
-  humans for now, which the story doesn't explain yet.
+  **The story** (December 2026): every new game opens on a second of black and silence (`STORY_SILENCE`), then a
+  single beat of a deep drum in a vast cave, and the text fades in over 3 s (`STORY_FADE`, eased) as the black lifts to
+  the new game's cave, dimmed and paused (`STORY` and `storyFaded` in `main.js`, drawn by `drawIntro` in `hud.js` in
+  the HUD's pixel font, twice its size in a window 560 game pixels wide and more): "It is the year 1038 of the Second
+  Era. The last stronghold of the dwarves has fallen to the dark that rose from below. The survivors wander the
+  caverns, hiding, searching for light. This is the story of a party that is alone in the dark." It explains why
+  people wander in from the dark. "Click to skip" fades in below it, then reads "Click to begin". A click or any key
+  but M starts the game at any moment. With reduced motion the text is there at once with the drum. The cave's own
+  sounds wait through the black and come in with the fade (`storySound` in `sound.js` holds `master` at nothing and
+  ramps it up; skipping brings them back at once, `storyOver`). Revised from Christof's first draft (light instead of
+  hope, alone instead of stranded). The people are drawn as humans for now, which the story doesn't explain yet.
   **Game Over** (December 2026): the game is lost when nobody is left and nobody can come (`anyoneLeft` in
   `newcomers.js`): no one living in a camp or on the way in, no exploration party, and no camp that could still take
   someone in (a free lit bed and food to spare; nobody eats in an empty camp, so it waits until its light goes out or
@@ -702,6 +704,11 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   breathing in and out about every five and a half seconds; while a fissure gathers and surges, a long hollow exhale
   of noise through a slowly moving band, and a faint shimmer of four high tones that are no harmonics of anything. No
   voices. As loud as the fissures in hearing are stirred up, placed like the fires.
+  The story's drum (`playDrum`, December 2026): a big skin struck once, three membrane modes (58 Hz and two
+  inharmonic ones above it) sagging in pitch as they ring, a felted beater and a puff of air from the body, heard dry
+  and through a convolver whose seven-second answer is made in code (`vastCave`: noise dying away and darkening, after
+  a pause the size of the hall, with a few late echoes off far walls, slightly different left and right). It goes past
+  `master`, straight into the limiter, so hushing the cave doesn't hush it. Peaks about 0.7 at the output.
   Building: a thud with dust; a tent's cloth flaps twice, a fire catches with a rising whoosh;
   removing scrapes and thuds softly. It has its own random numbers, so the seeded snapshots stay the same.
   Sounds are checked by recording the page's output in Playwright (a tap on the destination) and looking at

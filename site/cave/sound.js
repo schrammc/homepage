@@ -18,8 +18,9 @@ const random = seededRandom(Date.now() % 2147483647);
 const between = (low, high) => low + random() * (high - low);
 
 const STORED = 'cave-sound';
+const MASTER_LEVEL = 0.6;
 let on = localStorage.getItem(STORED) !== 'off';
-let context = null, master = null, noise = null;
+let context = null, master = null, noise = null, drumLimiter = null;
 let crackleBed = null, cracklePan = null, rumble = null;
 let dampHum = null, dampExhale = null, dampShimmer = null, dampPan = null, exhaleBand = null;
 let lastUpdate = 0;
@@ -57,8 +58,10 @@ function build() {
   const limiter = context.createDynamicsCompressor();
   limiter.threshold.value = -12; limiter.ratio.value = 6;
   master = context.createGain();
-  master.gain.value = 0.6;
+  master.gain.value = MASTER_LEVEL;
   master.connect(limiter).connect(context.destination);
+  // The story's drum goes past `master`, which is hushed while the story is told
+  drumLimiter = limiter;
 
   // Two seconds of white noise, the raw material of crackle, rumble, breath and dust
   noise = context.createBuffer(1, context.sampleRate * 2, context.sampleRate);
@@ -114,6 +117,94 @@ function buildDamp() {
     tone.start(); wobble.start();
   }
   dampShimmer.connect(dampPan);
+}
+
+// ---------- The story ----------
+
+// The story opens on silence: the cave's own sounds wait `silence` seconds, the drum is struck out of it, and the
+// cave comes in over `fade` seconds as the text does. The drum goes past `master`, so it isn't hushed with the rest.
+export function storySound(silence, fade) {
+  if (!context) return;
+  const time = context.currentTime;
+  master.gain.cancelScheduledValues(time);
+  master.gain.setValueAtTime(0, time);
+  master.gain.setValueAtTime(0, time + silence);
+  master.gain.linearRampToValueAtTime(MASTER_LEVEL, time + silence + fade);
+  playDrum(silence);
+}
+
+// Skipping the story brings the cave's sounds back at once
+export function storyOver() {
+  if (!context) return;
+  const time = context.currentTime;
+  master.gain.cancelScheduledValues(time);
+  master.gain.setValueAtTime(master.gain.value, time);
+  master.gain.linearRampToValueAtTime(MASTER_LEVEL, time + 0.3);
+}
+
+// A single beat of a deep drum in a vast cave, `delay` seconds from now: a big skin struck once, its pitch sagging as
+// it rings, a soft slap of the beater and a breath of air pushed out, heard dry and then as the cave throws it back.
+function playDrum(delay) {
+  if (!context || !on) return;
+  const time = context.currentTime + delay;
+  const out = context.createGain(); out.gain.value = 0.32;
+  out.connect(drumLimiter);
+  const hall = context.createConvolver();
+  hall.buffer = vastCave();
+  const wet = context.createGain(); wet.gain.value = 0.85;
+  const dry = context.createGain(); dry.gain.value = 0.55;
+  out.connect(dry).connect(drumLimiter);
+  out.connect(hall).connect(wet).connect(drumLimiter);
+  // The skin: a low fundamental and two of a membrane's inharmonic modes, which die away faster
+  for (const [ratio, level, rings] of [[1, 1, 2.6], [1.59, 0.35, 1.1], [2.14, 0.16, 0.6]]) {
+    const skin = context.createOscillator(), envelope = context.createGain();
+    skin.frequency.setValueAtTime(58 * ratio, time);
+    skin.frequency.exponentialRampToValueAtTime(41 * ratio, time + 0.9);
+    envelope.gain.setValueAtTime(0.0001, time);
+    envelope.gain.exponentialRampToValueAtTime(level, time + 0.012);
+    envelope.gain.exponentialRampToValueAtTime(0.0001, time + rings);
+    skin.connect(envelope).connect(out);
+    skin.start(time); skin.stop(time + rings + 0.05);
+  }
+  // The beater on the skin, felted, so dull rather than a click
+  const slap = context.createGain();
+  slap.gain.setValueAtTime(0.5, time);
+  slap.gain.exponentialRampToValueAtTime(0.0001, time + 0.07);
+  slap.connect(out);
+  burst(time, 0.07, [filter('lowpass', 700, 0.7)], slap);
+  // Air pushed out of the drum's body: a low, rounded puff
+  const air = context.createGain();
+  air.gain.setValueAtTime(0.0001, time);
+  air.gain.exponentialRampToValueAtTime(0.7, time + 0.02);
+  air.gain.exponentialRampToValueAtTime(0.0001, time + 0.5);
+  air.connect(out);
+  burst(time, 0.5, [filter('lowpass', 140, 0.9)], air);
+}
+
+// The cave's answer, made once: seven seconds of noise dying away, darkening as it goes (rock swallows the highs
+// first), after a pause the size of the hall, with a few late echoes off far walls, a little different left and right
+let caveEcho = null;
+function vastCave() {
+  if (caveEcho) return caveEcho;
+  const rate = context.sampleRate, length = Math.round(rate * 7);
+  caveEcho = context.createBuffer(2, length, rate);
+  const before = Math.round(rate * 0.09);
+  for (let channel = 0; channel < 2; channel++) {
+    const samples = caveEcho.getChannelData(channel);
+    let smooth = 0;
+    for (let k = before; k < length; k++) {
+      const seconds = (k - before) / rate;
+      // Darker with time: a one-pole lowpass whose cut-off sinks
+      const keep = Math.min(0.995, 0.55 + seconds * 0.09);
+      smooth = smooth * keep + (random() * 2 - 1) * (1 - keep);
+      samples[k] = smooth * Math.exp(-seconds / 1.6) * 3;
+    }
+    for (const [seconds, level] of [[0.43, 0.5], [0.71, 0.32], [1.18, 0.22], [1.9, 0.12]]) {
+      const at = Math.round(rate * (seconds + channel * 0.023));
+      for (let k = 0; k < rate * 0.05 && at + k < length; k++) samples[at + k] += level * (random() * 2 - 1) * Math.exp(-k / (rate * 0.012)) * 0.4;
+    }
+  }
+  return caveEcho;
 }
 
 function filter(type, frequency, q = 1) {

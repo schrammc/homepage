@@ -19,7 +19,7 @@ import { useStickCursor, drawHud, hudAt, TOOLS, drawObjectMenu, objectMenuAt, dr
 import { buildStatic, redrawAreas, repaintTiles } from './static.js?v=ASSET_VERSION';
 import { fissureAt, surgeOf, dampAt, smothering } from './blackdamp.js?v=ASSET_VERSION';
 import { drawMenu, menuAt, menuButtons } from './title.js?v=ASSET_VERSION';
-import { startSound, toggleSound, soundOn, updateSound, playBuild, playRemove } from './sound.js?v=ASSET_VERSION';
+import { startSound, toggleSound, soundOn, updateSound, playBuild, playRemove, storySound, storyOver } from './sound.js?v=ASSET_VERSION';
 import { camera, attach, render, clampCamera, centerOn, fitToWindow, tileAt, viewAt, VIEW_W, VIEW_H } from './render.js?v=ASSET_VERSION';
 
 const canvas = document.querySelector('.cave');
@@ -567,22 +567,27 @@ function newCave(caveSeed) {
 const TITLE_SEED = 1042;
 // Simulated before the screen shows, so grass has grown in the firelight and the lurkers have found its edge
 const TITLE_HEAD_START = 1200;
-// The story, told at the start of every new game, letter by letter over the cave, paused; a click or any key skips it,
-// or once it is all there begins the game. It explains why people wander in from the dark.
+// The story, told at the start of every new game: a second of black and silence, then a single beat of a deep drum, and
+// the text fades in over the cave, paused. A click or any key skips it, or once it is there begins the game. It
+// explains why people wander in from the dark.
 const STORY = 'It is the year 1038 of the Second Era. The last stronghold of the dwarves has fallen to the dark that '
   + 'rose from below. The survivors wander the caverns, hiding, searching for light. This is the story of a party '
   + 'that is alone in the dark.';
-// Milliseconds per letter, and a pause after each sentence
-const STORY_LETTER = 45, STORY_PAUSE = 600;
-const storyTimes = (() => {
-  let time = 0;
-  return [...STORY].map(letter => (time += letter === '.' ? STORY_LETTER + STORY_PAUSE : STORY_LETTER));
-})();
+// Milliseconds of black before the drum, and of the fade after it
+const STORY_SILENCE = 1000, STORY_FADE = 3000;
 let storySince = 0;
-const storyShown = now => (stillTitle ? STORY.length : storyTimes.filter(time => time <= now - storySince).length);
+// How far the story has faded in, 0 to 1, eased so it comes up gently and settles; with reduced motion it is there
+// at once when the drum is struck
+function storyFaded(now) {
+  const into = (now - storySince - STORY_SILENCE) / STORY_FADE;
+  if (into < 0) return 0;
+  if (stillTitle || into >= 1) return 1;
+  return into * into * (3 - 2 * into);
+}
 
 function tellStory() {
   screen = 'story'; storySince = performance.now(); keys.clear();
+  storySound(STORY_SILENCE / 1000, STORY_FADE / 1000);
   canvas.setAttribute('aria-label', `${STORY} Click or press any key to begin.`);
 }
 
@@ -620,6 +625,7 @@ function openMenu(onPage = 'main') {
 }
 
 function resume() {
+  if (screen === 'story') storyOver();
   screen = 'game'; menuHover = null;
   canvas.setAttribute('aria-label', gameLabel);
 }
@@ -743,8 +749,8 @@ const drawGame = (pixels, width, height) => {
 const drawMenuScreen = (pixels, width, height) =>
   drawMenu(pixels, width, height, { ...menuState(), hovered: menuHover, now: performance.now(), still: stillTitle });
 const drawStory = (pixels, width, height) => {
-  const shown = storyShown(performance.now());
-  drawIntro(pixels, width, height, { text: STORY, shown, prompt: shown < STORY.length ? 'Click to skip' : 'Click to begin' });
+  const faded = storyFaded(performance.now());
+  drawIntro(pixels, width, height, { text: STORY, faded, prompt: faded < 1 ? 'Click to skip' : 'Click to begin' });
 };
 const drawOver = (pixels, width, height) => (screen === 'menu' ? drawMenuScreen : screen === 'story' ? drawStory : drawGame)(pixels, width, height);
 
