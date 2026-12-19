@@ -146,9 +146,26 @@ function drawOre(i, j, height, frontShows, rightShows, vein) {
   });
 }
 
+// Moss for the barren ground: what little grows off the soil is a thin film, not blades. Low, flat clumps of a
+// cool green, bluer than the grass, so the firelight's warm tint leaves it green instead of turning it yellow.
+const mossDeep = rgb('#24503a'), mossBody = rgb('#336f48'), mossSpeck = rgb('#4f9462');
+function drawMoss(i, j, stage) {
+  for (let k = 0; k < stage * 2; k++) {
+    const u = i + 0.28 + hash(i, j, 300 + k) * 0.6, v = j + 0.28 + hash(i, j, 320 + k) * 0.6;
+    if (!dry(u, v)) continue;
+    const [x, y] = iso(u, v);
+    const across = 2 + Math.floor(hash(i, j, 340 + k) * 2);
+    for (let dx = 0; dx < across; dx++) dot(x + dx, y, dx === 0 || dx === across - 1 ? mossDeep : mossBody);
+    // Now and then a second, shorter row on top and a lighter speck, so clumps aren't all the same
+    if (hash(i, j, 360 + k) < 0.5) dot(x + 1, y - 1, mossBody);
+    if (hash(i, j, 380 + k) < 0.35) dot(x + (across > 2 ? 1 : 0), y - (hash(i, j, 360 + k) < 0.5 ? 2 : 1), mossSpeck);
+  }
+}
+
 // Blades stay in the lower part of the tile, so they never poke into the tile behind, and out of the water
-// where a pond's rounded shore reaches into the tile
+// where a pond's rounded shore reaches into the tile. Off the soil only moss grows.
 function drawGrass(i, j, stage) {
+  if (!world.soil[keyOf(i, j)]) { drawMoss(i, j, stage); return; }
   if (stage >= 2) {
     for (let k = 0; k < stage; k++) {
       const u = i + 0.25 + hash(i, j, 200 + k) * 0.6, v = j + 0.25 + hash(i, j, 210 + k) * 0.6;

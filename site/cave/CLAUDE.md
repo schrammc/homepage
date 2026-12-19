@@ -155,7 +155,8 @@ moving off into the black. Few things move on screen at once.
   (`#5b5662` top, `#3d3943` and `#4a4651` sides), floor in warm grey-brown (`#4d4741`, `#454039`), soil dark brown
   (`#3b2c21`), water a dark blue-green (`#142a37`, `#2a4a57`), wood brown (`#5c3a22`, `#7a5a3a`), canvas in four
   dull shades (`#8c7656` and others). Stronger colours are kept for small things that must read: the trading
-  post's red and cream awning, stalks' green, goods on piles.
+  post's red and cream awning, stalks' green, goods on piles. Greens meant to stay green in firelight are cool and bluish (stalks `#3f8a4c`, the
+  moss on barren ground `#336f48`), as the warm tint turns any yellow-green yellow.
 - *The background is `#0c0b10`* everywhere (the unknown, the page, the HUD's shadow), never pure black.
 
 **Light does the shading.** Objects and sprites are drawn flat and evenly lit in their own colours; the frame's light
@@ -461,7 +462,9 @@ the light pass, the halos around flames and the tent candles dithered against th
   that is out leaves coals and no light, and stays in place so it can be fed again.
 - **Grass:** grows on lit soil through four stages over about two minutes, dies in the dark or under a tent
   within about half a minute. The rest of the floor is barren: grass grows there five times slower, on only 40 % of
-  the tiles, and no further than a few tufts (`BARREN_GRASS`), so where things grow can be seen at a glance. Barren
+  the tiles, and no further than the first stage (`BARREN_GRASS`), and it is drawn as moss, not blades (`drawMoss`:
+  low, flat clumps of a cool green, `#24503a` to `#4f9462`, a few pixels each; the yellow-green blades it had turned
+  yellow in the firelight), so where things grow can be seen at a glance. Barren
   ground is drawn with grit and sand (thicker in some stretches, a slow noise fixed to the cave), pebbles, and on
   about one tile in nine a small stone, lit on top with a dark line in front (`drawBarren`); decoration only,
   walkable like any floor. Grass is only for the eye; no rule reads it. Only tiles whose stage changes are repainted, on bare floor only.
