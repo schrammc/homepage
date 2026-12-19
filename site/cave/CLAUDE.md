@@ -25,7 +25,7 @@ This file and `tools/` are excluded from the deploy.
 - `tools/colony.js` – a grown colony for the stress check.
 - `static.js` – the static layer: terrain and objects drawn into a large buffer, full builds and redraws.
 - `render.js` – each frame: the light pass over the static layer, sprites, overlays; the camera.
-- `main.js` – the entry point: the start screen's cave, tools, input, the main loop.
+- `main.js` – the entry point: the start screen's cave, the story told before a new game, tools, input, the main loop.
 - `title.js` – the menu, over the start screen's cave or a paused game, and Game Over: the title and buttons in a gold blackletter of its own.
 - `sound.js` – the sound, made in code: fires, lurkers, fissures, building.
 - `save.js` – saving and loading: the game as plain JSON and back.
@@ -246,6 +246,14 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   over a game), N starts a new game, M still turns the sound on or off. The first game takes the seed in the
   address, if there is one; New game after that a random cave. Until December 2026 New cave and the sound sat as
   two buttons at the top left of the HUD, and Escape went back to inspecting (now Q alone).
+  **The story** (December 2026): every new game opens on a few lines of text over its cave, dimmed and paused
+  (`STORY` in `main.js`, drawn by `drawIntro` in `hud.js` in the HUD's pixel font, twice its size in a window 560
+  game pixels wide and more): "It is the year 1038 of the second Era. The last stronghold of the dwarves has fallen
+  to the darkness from the deep. Desperate survivors roam the caverns, hiding and looking for hope. This is the story
+  of a party stranded in the deep." It explains why people wander in from the dark. Revealed letter by letter (45 ms
+  each, a pause of 600 ms after each sentence; all at once with reduced motion), with "Click to skip" below it, then
+  "Click to begin". A click or any key but M starts the game, whether the text is all out or not. The text is
+  Christof's; the people are drawn as humans for now, which the story doesn't explain yet.
   **Game Over** (December 2026): the game is lost when nobody is left and nobody can come (`anyoneLeft` in
   `newcomers.js`): no one living in a camp or on the way in, no exploration party, and no camp that could still take
   someone in (a free lit bed and food to spare; nobody eats in an empty camp, so it waits until its light goes out or
@@ -723,8 +731,9 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
 
 `tools/check.js` (Node and Playwright, run from the repository root; not deployed):
 
-- Every check that opens the page presses Enter to get past the start screen; the snapshot check seeds its fake
-  `Math.random` again at that moment, so the game draws the same numbers whatever the start screen's cave used.
+- Every check that opens the page presses Enter to get past the start screen, then Space to get past the story;
+  the snapshot check seeds its fake `Math.random` again at the Enter, so the game draws the same numbers whatever
+  the start screen's cave used (Space, not a second Enter, as Enter reseeds it).
 - `node site/cave/tools/check.js snapshots <dir>` plays a fixed scenario on seed 424242 (build fires and tents,
   wait 40 s, remove a fire, pan) on Playwright's fake clock with a seeded `Math.random`, and saves the canvas
   at its own size (700 × 425 in the check's 1400 × 850 window) after each step. The game starts with an

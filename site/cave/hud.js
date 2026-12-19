@@ -500,3 +500,26 @@ export function drawNameBox(frame, viewWidth, viewHeight, entry) {
   if (!entry.selected && Math.floor(entry.now / 500) % 2 === 0) block(x + 9 * u + textW + 2 * u, fieldY + 2 * u, 2 * u, 10 * u, colors.chosen);
   text('Enter to keep it, Escape to cancel', x + 6 * u, y + 32 * u, colors.dim);
 }
+
+// ---------- The story, on every new game ----------
+
+// The text revealed letter by letter in the middle of the view, over the cave dimmed and paused, in the HUD's pixel
+// font at twice its size where the view is wide enough; and a line under it saying how to go on. `state`: { text,
+// shown (how many of its letters show), prompt }.
+const introColors = { text: rgb('#d8ccb0'), prompt: rgb('#7b7886'), dark: rgb('#08070b') };
+export function drawIntro(frame, viewWidth, viewHeight, { text: story, shown, prompt }) {
+  out = frame; width = viewWidth; height = viewHeight;
+  block(0, 0, width, height, introColors.dark, 0.72);
+  const size = width >= 560 ? 2 : 1, unit = UI * size, lineHeight = 9 * unit;
+  const lines = wrap(story, Math.min(150, Math.floor(width / unit) - 12));
+  const top = Math.round((height - lines.length * lineHeight) / 2) - 2 * lineHeight / 3;
+  let left = shown;
+  lines.forEach((line, k) => {
+    // Lines start where they would stand when shown whole, so letters don't shift as they appear
+    const x = Math.round((width - textWidth(line) * unit) / 2), visible = line.slice(0, Math.max(0, left));
+    text(visible, x, top + k * lineHeight, introColors.text, size, true);
+    left -= line.length + 1;
+  });
+  const promptX = Math.round((width - textWidth(prompt) * UI) / 2);
+  text(prompt, promptX, top + lines.length * lineHeight + 3 * unit, introColors.prompt, 1, true);
+}

@@ -86,8 +86,10 @@ async function openCave(browser, base, { fakeClock, seed = SEED }) {
     Object.defineProperty(Document.prototype, 'hidden', { get: () => window.pretendHidden });
   });
   await page.goto(`${base}/cave/?seed=${seed}`);
-  // Past the start screen into the game, as a player would
+  // Past the start screen into the game, as a player would, and past the story (any key but Enter, which seeds the
+  // snapshot check's random numbers again)
   await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
   const box = await page.locator('canvas.cave').boundingBox();
   return { page, errors, box };
 }

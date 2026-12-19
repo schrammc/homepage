@@ -15,7 +15,7 @@ import { MINE_CREW, FORGE_CREW, crewOf } from './people.js?v=ASSET_VERSION';
 import { newParty, sendParty, partyAt, PARTY_LIGHT_SECONDS, PARTY_REFILLS } from './parties.js?v=ASSET_VERSION';
 import { newCaravan, caravanAt, caravansOf, postOf, plan, suggestName, CARAVANS_PER_POST, CARAVAN_COSTS, GOODS, STACK, KEEPS, NAME_LONGEST, HEALS_SECONDS } from './caravans.js?v=ASSET_VERSION';
 import { rangeTiles, settlementCovering, settlementRangeTiles, tooCloseToAnother, APART } from './range.js?v=ASSET_VERSION';
-import { useStickCursor, drawHud, hudAt, TOOLS, drawObjectMenu, objectMenuAt, drawNameBox } from './hud.js?v=ASSET_VERSION';
+import { useStickCursor, drawHud, hudAt, TOOLS, drawObjectMenu, objectMenuAt, drawNameBox, drawIntro } from './hud.js?v=ASSET_VERSION';
 import { buildStatic, redrawAreas, repaintTiles } from './static.js?v=ASSET_VERSION';
 import { fissureAt, surgeOf, dampAt, smothering } from './blackdamp.js?v=ASSET_VERSION';
 import { drawMenu, menuAt, menuButtons } from './title.js?v=ASSET_VERSION';
@@ -567,7 +567,26 @@ function newCave(caveSeed) {
 const TITLE_SEED = 1042;
 // Simulated before the screen shows, so grass has grown in the firelight and the lurkers have found its edge
 const TITLE_HEAD_START = 1200;
-// `screen` is 'game' or 'menu'; `page` the menu's page, 'main', 'settings' or 'over' (the game is lost). `inGame`
+// The story, told at the start of every new game, letter by letter over the cave, paused; a click or any key skips it,
+// or once it is all there begins the game. It explains why people wander in from the dark.
+const STORY = 'It is the year 1038 of the second Era. The last stronghold of the dwarves has fallen to the darkness '
+  + 'from the deep. Desperate survivors roam the caverns, hiding and looking for hope. This is the story of a party '
+  + 'stranded in the deep.';
+// Milliseconds per letter, and a pause after each sentence
+const STORY_LETTER = 45, STORY_PAUSE = 600;
+const storyTimes = (() => {
+  let time = 0;
+  return [...STORY].map(letter => (time += letter === '.' ? STORY_LETTER + STORY_PAUSE : STORY_LETTER));
+})();
+let storySince = 0;
+const storyShown = now => (stillTitle ? STORY.length : storyTimes.filter(time => time <= now - storySince).length);
+
+function tellStory() {
+  screen = 'story'; storySince = performance.now(); keys.clear();
+  canvas.setAttribute('aria-label', `${STORY} Click or press any key to begin.`);
+}
+
+// `screen` is 'game', 'story' or 'menu'; `page` the menu's page, 'main', 'settings' or 'over' (the game is lost). `inGame`
 // once a game has started: the menu then lies over it, and the game is paused while it is open. Before, it lies over
 // the start screen's cave.
 let screen = 'menu', page = 'main', inGame = false, menuHover = null;
@@ -612,7 +631,7 @@ function startGame() {
   addressSeedUsed = true;
   inGame = true; lostSince = null;
   newCave(caveSeed);
-  resume();
+  tellStory();
 }
 
 function choose(button) {
@@ -723,7 +742,11 @@ const drawGame = (pixels, width, height) => {
 
 const drawMenuScreen = (pixels, width, height) =>
   drawMenu(pixels, width, height, { ...menuState(), hovered: menuHover, now: performance.now(), still: stillTitle });
-const drawOver = (pixels, width, height) => (screen === 'menu' ? drawMenuScreen : drawGame)(pixels, width, height);
+const drawStory = (pixels, width, height) => {
+  const shown = storyShown(performance.now());
+  drawIntro(pixels, width, height, { text: STORY, shown, prompt: shown < STORY.length ? 'Click to skip' : 'Click to begin' });
+};
+const drawOver = (pixels, width, height) => (screen === 'menu' ? drawMenuScreen : screen === 'story' ? drawStory : drawGame)(pixels, width, height);
 
 // ---------- Input: click to build, drag or arrow keys to look around ----------
 
@@ -731,6 +754,7 @@ let press = null;
 canvas.addEventListener('pointerdown', event => {
   startSound();
   if (screen === 'menu') { choose(menuUnder(event)); return; }
+  if (screen === 'story') { resume(); return; }
   // A click anywhere while naming keeps the name typed so far
   if (naming) { finishNaming(true); return; }
   const onHud = hudUnder(event);
@@ -744,6 +768,7 @@ canvas.addEventListener('pointerdown', event => {
   canvas.setPointerCapture(event.pointerId);
 });
 canvas.addEventListener('pointermove', event => {
+  if (screen === 'story') return;
   if (screen === 'menu') { menuHover = menuUnder(event); return; }
   hudHover = press ? null : hudUnder(event);
   hover = hudHover ? null : tileAt(event.clientX, event.clientY);
@@ -775,6 +800,8 @@ addEventListener('keydown', event => {
   // M stays a shortcut for the sound, wherever one is
   if (event.key === 'm' || event.key === 'M') { toggleSound(); if (screen === 'menu') openMenu(page); }
   else startSound();
+  // Any key skips the story or, once it is told, begins
+  if (screen === 'story') { if (event.key !== 'm' && event.key !== 'M') resume(); return; }
   if (screen === 'menu') {
     if (event.key === 'Enter') choose(menuButtons(menuState()).find(button => button.enabled));
     if (event.key === 'n' || event.key === 'N') startGame();
@@ -812,7 +839,7 @@ function tick(now) {
   while (unsimulated >= STEP) {
     unsimulated -= STEP;
     // The start screen's cave plays on behind the menu; a game is paused while the menu is open
-    if (screen === 'menu' && inGame) { unsimulated = 0; break; }
+    if ((screen === 'menu' && inGame) || screen === 'story') { unsimulated = 0; break; }
     if (!inGame) keepFiresBurning();
     repaintTiles(step());
   }
