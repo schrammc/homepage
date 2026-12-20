@@ -8,7 +8,7 @@ import type { Party } from './parties.ts';
 import type { Caravan } from './caravans.ts';
 import type { Newcomer } from './newcomers.ts';
 import type { Ruin, RuinStyle, DebrisKind, ColumnKind, Gate } from './ruins.ts';
-import { generateRuins } from './ruins.ts';
+import { generateRuins, crackTheRuins } from './ruins.ts';
 
 export const MAP = 168;
 export const WALL = 1, FLOOR = 0, WATER = 2;
@@ -154,6 +154,7 @@ export interface World {
   debris: Map<TileKey, DebrisKind>;
   stairs: Map<TileKey, 'i' | 'j'>;
   gates: Map<TileKey, Gate>;
+  pits: Set<TileKey>;
   ruinStyle: RuinStyle;
   objectChanges: number;
   lightChanges: number;
@@ -230,6 +231,8 @@ export const world: World = {
   // Steps up to a hall's door, by the way they face; the city's gates, by the tile that draws each
   stairs: new Map(),
   gates: new Map(),
+  // The sealed pit before a city's great hall, by the tile whose back corner is its middle
+  pits: new Set(),
   ruinStyle: 'none',
   // Counters that derived things check to know when to update: objectChanges counts changes to which objects
   // stand where (ranges, paths), lightChanges anything that moves the light (a fire built, removed, burning
@@ -845,17 +848,18 @@ const FISSURES = [3, 5], FISSURE_AWAY_FROM_START = 30, FISSURES_APART = 24, FISS
 const FIRST_SURGE_MINUTES = [3, 9], FIRST_RIFT_MINUTES = [10, 15];
 const STEPS_8 = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
 
-export const riftAllowed = (i: number, j: number): boolean => i > 2 && j > 2 && i < MAP - 3 && j < MAP - 3 && world.tiles[i][j] === FLOOR
-  && !world.soil[keyOf(i, j)] && !world.paving[keyOf(i, j)] && !world.ruinAt.has(keyOf(i, j)) && !world.spires.has(keyOf(i, j)) && !world.mushroomTiles.has(keyOf(i, j))
+// Through paving too, for the one that opens in the ruins (crackTheRuins), but never on a monument
+export const riftAllowed = (i: number, j: number, throughPaving = false): boolean => i > 2 && j > 2 && i < MAP - 3 && j < MAP - 3 && world.tiles[i][j] === FLOOR
+  && !world.soil[keyOf(i, j)] && (throughPaving ? !world.stairs.has(keyOf(i, j)) && !world.gates.has(keyOf(i, j)) : !world.paving[keyOf(i, j)]) && !world.ruinAt.has(keyOf(i, j)) && !world.spires.has(keyOf(i, j)) && !world.mushroomTiles.has(keyOf(i, j))
   && !world.vents.has(keyOf(i, j)) && !world.rifts.has(keyOf(i, j)) && !world.occupied?.has(keyOf(i, j));
 
 // A fissure from (i, j): a jagged line that keeps roughly to one direction, four to nine tiles, and a branch or two
 // off it. Each point a little off its tile's centre, so the line doesn't look laid on the grid. Null where there isn't
 // room for at least four tiles.
-export function growFissure(random: Random, i: number, j: number, firstSurge: number): Fissure | null {
-  if (!riftAllowed(i, j)) return null;
+export function growFissure(random: Random, i: number, j: number, firstSurge: number, throughPaving = false): Fissure | null {
+  if (!riftAllowed(i, j, throughPaving)) return null;
   const taken = new Set([keyOf(i, j)]);
-  const allowed = (a: number, b: number) => riftAllowed(a, b) && !taken.has(keyOf(a, b));
+  const allowed = (a: number, b: number) => riftAllowed(a, b, throughPaving) && !taken.has(keyOf(a, b));
   const point = (a: number, b: number): [number, number] => [a + 0.5 + (random() - 0.5) * 0.5, b + 0.5 + (random() - 0.5) * 0.5];
   const walk = (fromI: number, fromJ: number, heading: number, length: number) => {
     const line: [number, number][] = [];
@@ -927,4 +931,6 @@ function generateFissures(random: Random, start: [number, number]) {
       break;
     }
   }
+  crackTheRuins(minutes(FIRST_SURGE_MINUTES));
+  rebuildRifts();
 }

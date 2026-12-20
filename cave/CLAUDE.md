@@ -320,6 +320,17 @@ the light pass, the halos around flames and the tent candles dithered against th
   the three tiles before it (`world.stairs`, `drawStairs`, at depth 1 like debris, so people walk over them), and
   buttresses against its façades on the tiles without a window, stepped piers with sloping tops, drawn by the floor
   tile before the wall (`drawButtress`), so two flank the door. Only for the eye, from the layout, nothing saved.
+  **Hints** (December 2026) of what happened, never told: a third of the buildings that can't be entered and still
+  stand have their door bricked up from the outside (`bricked` in ruins.ts, `drawBrickedDoor`): rough blocks of a
+  paler, browner stone than the slate (`#4a463f`, `#3c3933`, mortar `#26241f`) in courses with staggered joints, with
+  claw marks on them, and nothing goes in or out, the lurkers neither (`isDen` leaves them out). Claw marks low on the
+  façades of one tile in six, three or four pale strokes side by side (`drawScratches`). Before a city's great hall,
+  on the avenue past its steps, a sealed pit: a round slab of dark stone in a ring of trim, an iron ring riveted all
+  round, a boss in the middle and a crack (`world.pits`, `drawPit`); it was in the hall's middle at first, where the
+  hall's own walls hid it. And one fissure opens in the ruins at the start, through the paving of a street, the stones
+  it broke gone (`crackTheRuins`, from random numbers of its own, so nothing else moved; 1.4–4 tiles from a building on
+  seven caves), never where it would cut the ground round it in two (`splits`; on seed 1042 one first shut a
+  building's door off).
   **Looming out of the dark** (December 2026): a tower or hall stands in the unknown as a silhouette once seen ground
   comes within 24 tiles of it (`LOOMS_WITHIN`, `updateLooming` and `drawFog` in render.ts): its wall pixels (by
   `ownerOf`) fade not to the background but to the background plus a faint trace of their own colour (`LOOM_TRACE`,

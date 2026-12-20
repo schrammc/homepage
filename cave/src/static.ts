@@ -4,7 +4,7 @@
 
 import type { TileKey, Footprint, Fissure, Campground, Pile, Mine, MineYields } from './world.ts';
 import type { Ruin, WallSide, DebrisKind, ColumnKind, Gate } from './ruins.ts';
-import { ruinWindows, wallTop, fullHeight, wallLength, WALL_SIDES, WALL_STEP, WALL_THICKNESS, PAVED, PAVED_DRUM, RUBBLE } from './ruins.ts';
+import { ruinWindows, wallTop, fullHeight, wallLength, bricked, WALL_SIDES, WALL_STEP, WALL_THICKNESS, PAVED, PAVED_DRUM, RUBBLE } from './ruins.ts';
 import { world, MAP, WALL, WATER, campTentsOf, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, POST_SIZE, MINE_SIZE, GOODS, MINE_HOLDS, hash, keyOf, tileOf, footprint } from './world.ts';
 
 export const HALF_W = 12, HALF_H = 6;          // tiles are 24 x 12 pixels
@@ -547,7 +547,64 @@ function drawRuinBlock(i: number, j: number, ruin: Ruin): void {
   else if (ruin.state === 'intact') drawSolidRuin(i, j, ruin);
   else { drawRuinFloor(i, j, ruin); drawRuinWalls(i, j, ruin); }
   drawWindows(i, j, ruin);
-  if (keyOf(i, j) === ruin.door && doorTop(ruin) >= doorRows(ruin).length + 4) faceOpening(i, j, ruin.doorSide, 1, doorRows(ruin), opening, slateTrim);
+  if (keyOf(i, j) === ruin.door && doorTop(ruin) >= doorRows(ruin).length + 4) {
+    if (bricked(ruin)) drawBrickedDoor(i, j, ruin);
+    else faceOpening(i, j, ruin.doorSide, 1, doorRows(ruin), opening, slateTrim);
+  }
+  drawScratches(i, j, ruin);
+}
+
+// A door bricked up from the outside: rough blocks of a paler, browner stone than the slate, laid in courses with
+// staggered joints, plainly later work, and claw marks on them where something tried to get out
+const brick = rgb('#4a463f'), brickDark = rgb('#3c3933'), brickMortar = rgb('#26241f');
+function drawBrickedDoor(i: number, j: number, ruin: Ruin): void {
+  const rows = doorRows(ruin), seed = world.seed;
+  for (const { x, y, open } of openingPixels(i, j, ruin.doorSide, 1, rows)) {
+    if (!open) { dot(x, y, slateTrim); continue; }
+    const course = Math.floor((y + 1000) / 3), joint = (x + 1000 + (course % 2) * 2) % 4 === 0;
+    const color = (y + 1000) % 3 === 0 || joint ? brickMortar : hash(Math.floor((x + 1000 + (course % 2) * 2) / 4), course, seed + 6810) < 0.4 ? brickDark : brick;
+    dot(x, y, color);
+  }
+  const [x0, y0] = facePoint(i, j, ruin.doorSide, 0.5, 4);
+  for (let claw = 0; claw < 3; claw++) line([x0 - 2 + claw * 2, y0 - 6], [x0 - 1 + claw * 2, y0 - 1], brickMortar);
+}
+
+// Claw marks on the façades, low down where something on four legs reaches: three or four strokes side by side, paler
+// where they cut through the dark face, on one tile in six, never on a door
+function drawScratches(i: number, j: number, ruin: Ruin): void {
+  if (ruin.kind === 'wall' || ruin.state === 'shell' || keyOf(i, j) === ruin.door) return;
+  const seed = world.seed;
+  for (const side of ['i', 'j'] as const) {
+    if (side === 'i' ? i !== ruin.i + ruin.length - 1 : j !== ruin.j + ruin.depth - 1) continue;
+    if (hash(i * 2 + (side === 'i' ? 1 : 0), j, seed + 6820) > 0.17) continue;
+    const along = side === 'i' ? j - ruin.j : i - ruin.i;
+    const top = ruin.state === 'intact' ? fullHeight(ruin) : wallTop(ruin, side === 'i' ? 'front-i' : 'front-j', along + 0.5);
+    if (top < 14) continue;
+    const u = 0.25 + hash(i, j * 2, seed + 6821) * 0.5, z = 4 + Math.floor(hash(j, i, seed + 6822) * 5);
+    const [x0, y0] = facePoint(i, j, side, u, z), strokes = 3 + (hash(i, j, seed + 6823) < 0.5 ? 1 : 0);
+    const lean = hash(j, i * 3, seed + 6824) < 0.5 ? 1 : -1;
+    for (let stroke = 0; stroke < strokes; stroke++) {
+      const x = x0 + stroke * 2 - strokes;
+      line([x, y0 - 6], [x + lean * 2, y0], slateTrim);
+    }
+  }
+}
+
+// The sealed pit on the avenue before a city's great hall: a round slab of dark stone in a ring of trim, an iron ring
+// let into it riveted all round, a crack running out from its middle. Drawn by the frontmost of the four tiles round its
+// middle, flat on the ground. (Inside the hall, where it was first, the hall's own walls hid it.)
+function drawPit(ci: number, cj: number): void {
+  const ring = (radius: number) => Array.from({ length: 12 }, (_, k): Point => iso(ci + radius * Math.cos(k * Math.PI / 6), cj + radius * Math.sin(k * Math.PI / 6)));
+  polygon(ring(0.85), slateCourse);
+  polygon(ring(0.78), slateTrim);
+  polygon(ring(0.7), rgb('#2b2d34'));
+  // An iron ring let into it, riveted all round, and an iron boss in the middle
+  for (let k = 0; k < 48; k++) dot(...iso(ci + 0.45 * Math.cos(k * Math.PI / 24), cj + 0.45 * Math.sin(k * Math.PI / 24)), helmetIron);
+  for (let k = 0; k < 8; k++) dot(...iso(ci + 0.45 * Math.cos(k * Math.PI / 4 + 0.4), cj + 0.45 * Math.sin(k * Math.PI / 4 + 0.4)), helmetRim);
+  polygon(ring(0.12), helmetIron);
+  dot(...iso(ci - 0.04, cj - 0.04), helmetRim);
+  const crack: Point[] = [[ci + 0.05, cj + 0.1], [ci + 0.25, cj + 0.18], [ci + 0.35, cj + 0.38], [ci + 0.58, cj + 0.45]].map(([a, b]) => iso(a, b));
+  for (let k = 0; k + 1 < crack.length; k++) line(crack[k], crack[k + 1], opening);
 }
 function drawWindows(i: number, j: number, ruin: Ruin): void {
   for (const window of ruinWindows(ruin)) {
@@ -1534,6 +1591,7 @@ function drawTile(i: number, j: number, drawAt: Map<TileKey, TileKey>): void {
   if (debris) { drawingDepth = 1; drawDebris(i, j, debris); drawingDepth = raised; }
   const ruin = world.ruinAt.get(key);
   if (ruin !== undefined && world.ruins[ruin].door === key) { drawingOwner = key + 1; drawRuinDoorway(i, j, world.ruins[ruin]); drawingOwner = 0; }
+  if (world.pits.has(key)) { drawingDepth = 1; drawPit(i, j); drawingDepth = raised; }
   const stairs = world.stairs.get(key);
   if (stairs) { drawingDepth = 1; drawStairs(i, j, stairs); drawingDepth = raised; }
   drawingOwner = key + 1; drawButtress(i, j); drawingOwner = 0;

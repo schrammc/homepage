@@ -13,7 +13,7 @@
 // (`world.debris`), only for the eye. Columns are stalagmites to the rules (in world.spires) and drawn as columns. Paving is floor.
 // Nothing here is saved: it all follows from the seed.
 
-import { world, MAP, WALL, FLOOR, WATER, keyOf, hash, seededRandom } from './world.ts';
+import { world, MAP, WALL, FLOOR, WATER, keyOf, hash, seededRandom, growFissure } from './world.ts';
 import type { TileKey, Random } from './world.ts';
 
 export type RuinKind = 'house' | 'tower' | 'hall' | 'wall';
@@ -87,6 +87,7 @@ export function generateRuins(start: [number, number]): void {
   world.debris = new Map();
   world.stairs = new Map();
   world.gates = new Map();
+  world.pits = new Set();
   const random = seededRandom(world.seed ^ 0xD3A7F);
   const style = pick(random, STYLE_CHANCES);
   world.ruinStyle = 'none';
@@ -115,6 +116,57 @@ export function generateRuins(start: [number, number]): void {
   for (const site of placed) strewDebris(site);
 }
 
+// The city's sealed pit lies on the corner between four tiles, kept by the frontmost (world.pits): whether (i, j) is
+// one of them, where nothing else may lie
+const underPit = (i: number, j: number): boolean => [[0, 0], [1, 0], [0, 1], [1, 1]].some(([a, b]) => world.pits.has(keyOf(i + a, j + b)));
+
+// Whether a rift over these tiles would cut the ground round it in two, shutting a building's door or a street off:
+// the open floor near it counted in pieces, without and with the rift
+function splits(rift: TileKey[]): boolean {
+  const is = rift.map(key => Math.floor(key / MAP)), js = rift.map(key => key % MAP), reach = 10;
+  const i0 = Math.max(0, Math.min(...is) - reach), i1 = Math.min(MAP - 1, Math.max(...is) + reach);
+  const j0 = Math.max(0, Math.min(...js) - reach), j1 = Math.min(MAP - 1, Math.max(...js) + reach);
+  const pieces = (without: Set<TileKey>): number => {
+    const seen = new Set<TileKey>();
+    let count = 0;
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      const key = keyOf(i, j);
+      if (seen.has(key) || !open(i, j, without)) continue;
+      count++;
+      const stack = [key]; seen.add(key);
+      while (stack.length) {
+        const at = stack.pop()!, a = Math.floor(at / MAP), b = at % MAP;
+        for (const [da, db] of SIDES) {
+          const na = a + da, nb = b + db, next = keyOf(na, nb);
+          if (na < i0 || nb < j0 || na > i1 || nb > j1 || seen.has(next) || !open(na, nb, without)) continue;
+          seen.add(next); stack.push(next);
+        }
+      }
+    }
+    return count;
+  };
+  const open = (i: number, j: number, without: Set<TileKey>) => world.tiles[i][j] === FLOOR && !world.spires.has(keyOf(i, j)) && !world.rifts.has(keyOf(i, j)) && !without.has(keyOf(i, j));
+  return pieces(new Set(rift)) > pieces(new Set());
+}
+
+// One fissure opens in the ruins at the start, through the paving of a street, where the dark came up into the
+// dwarves' own city. From random numbers of its own, after the other fissures, so nothing else in the cave moves;
+// the stones it broke are gone from the paving, and what lay there.
+export function crackTheRuins(firstSurge: number): void {
+  const random = seededRandom(world.seed ^ 0x5EA1), cityRuins = world.ruins.filter(ruin => ruin.kind !== 'wall');
+  if (!cityRuins.length) return;
+  for (let tries = 0; tries < 200; tries++) {
+    const near = cityRuins[Math.floor(random() * cityRuins.length)];
+    const i = near.i - 3 + Math.floor(random() * (near.length + 6)), j = near.j - 3 + Math.floor(random() * (near.depth + 6));
+    if (world.fissures.some(other => other.tiles.some(key => Math.hypot(i - Math.floor(key / MAP), j - key % MAP) < 12))) continue;
+    const fissure = growFissure(random, i, j, firstSurge, true);
+    if (!fissure || fissure.tiles.some(key => underPit(Math.floor(key / MAP), key % MAP)) || splits(fissure.tiles)) continue;
+    world.fissures.push(fissure);
+    for (const key of fissure.tiles) { world.paving[key] = 0; world.debris.delete(key); }
+    return;
+  }
+}
+
 // The leavings of a people that fell, from hashes alone, so nothing else here moves: on open floor of the site and
 // inside its buildings, never on a column, a fallen drum or a door's tile, where they would be in the way of the eye
 function strewDebris(site: Site): void {
@@ -124,6 +176,7 @@ function strewDebris(site: Site): void {
     if (world.tiles[ti]?.[tj] !== FLOOR || world.spires.has(key) || world.paving[key] === PAVED_DRUM || world.stairs.has(key)) continue;
     const ruin = world.ruinAt.get(key);
     if (ruin !== undefined && world.ruins[ruin].door === key) continue;
+    if (underPit(ti, tj)) continue;
     // At the foot of a fallen stretch of wall, the merlons that came down with it
     if (SIDES.some(([a, b]) => brokenWallAt(ti + a, tj + b)) && hash(ti, tj, seed + 6610) < 0.45) { world.debris.set(key, 'merlon'); continue; }
     let roll = hash(ti, tj, seed + 6600);
@@ -429,6 +482,10 @@ function layCity(site: Site): void {
   const hallLength = 6, hallDepth = 6, hallA = middle - 5, hallB = middle - 3;
   for (let a = hallA - 1; a <= hallA + hallLength + 3; a++) for (let b = hallB - 1; b <= hallB + hallDepth; b++) { site.plan[a * size + b] = FREE; pave(site, a, b); }
   build(site, 'hall', hallA, hallB, hallLength, hallDepth, 'roofless', 'i');
+  // A sealed pit on the avenue before the hall's steps, on the corner between its four tiles
+  const pitA = hallA + hallLength + 2;
+  for (const [a, b] of [[pitA - 1, middle - 1], [pitA - 1, middle], [pitA, middle - 1], [pitA, middle]]) pave(site, a, b, PAVED);
+  world.pits.add(keyOf(site.i + pitA, site.j + middle));
   // A row of statues of dwarves either side of the avenue, from the hall's steps to the gate, their heads gone
   for (let a = hallA + hallLength + 2; a < inner - 2; a += 3) for (const b of [middle - 3, middle + 2]) column(site, a, b, random() < 0.75, true);
   // The ring wall with its gate in the middle of the +i side
@@ -477,8 +534,14 @@ export function doorstep(ruin: Ruin): TileKey | null {
   return ruin.doorSide === 'i' ? ruin.door + MAP : ruin.door + 1;
 }
 
+// A door the dwarves bricked up from the outside, on a third of the buildings that can't be entered and still stand
+// whole or nearly: someone shut something in, or out, before the end. Nothing goes in or out of one, the lurkers neither.
+export const bricked = (ruin: Ruin): boolean => ruin.door !== null && ruin.kind !== 'wall' && ruin.state !== 'shell' && !enterable(ruin)
+  && hash(ruin.i, ruin.j, world.seed + 6800) < 0.35;
+
 // Houses and towers that still stand high enough to hide something inside: where the lurkers make their dens
-export const isDen = (ruin: Ruin): boolean => (ruin.kind === 'house' || ruin.kind === 'tower' || ruin.kind === 'hall') && ruin.state !== 'shell' && ruin.door !== null;
+export const isDen = (ruin: Ruin): boolean => (ruin.kind === 'house' || ruin.kind === 'tower' || ruin.kind === 'hall') && ruin.state !== 'shell' && ruin.door !== null && !bricked(ruin);
+
 
 // The windows of a building: a row along each façade, one to a tile, where the wall still stands high enough, nothing
 // as tall stands in front and the door isn't. Static.ts draws them, render.ts puts eyes in them.
