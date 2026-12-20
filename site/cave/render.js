@@ -852,14 +852,32 @@ function drawVent(i, j, now) {
 
 // ---------- Blackdamp ----------
 
-// A fissure each frame: the seam far down the rift glows an icy blue with a near-white core, and lights nothing. It
-// breathes, slowly while the fissure is quiet; while a surge gathers and rolls out it brightens and breathes faster,
-// and a brighter pulse runs along it. Black motes and wisps of smoke rise off its whole length, thicker and quicker
-// when it is stirred up. Bluer and colder than the mushrooms' cyan, and a line rather than dots.
+// A fissure each frame. Quiet, it is nearly still: its seam lies dark far down the rift, small icy sparks jump off
+// it now and then, and every few seconds a short flash runs along part of it. While a surge gathers and rolls out it
+// wakes: the seam glows an icy blue with a near-white core, breathing faster as it stirs, a brighter pulse runs along
+// it, halos show along it, and black motes and wisps of smoke rise off its whole length. All of that grows with how
+// stirred it is, so it comes on as a surge gathers and dies away as it ebbs. Bluer and colder than the mushrooms'
+// cyan, and a line rather than dots. It lights nothing.
 const seamColors = ['#0b2436', '#12577a', '#1f97c8', '#74d8f6', '#e6f9ff'].map(rgb);
 const riftGlow = rgb('#2a8fd0'), riftDeepGlow = rgb('#0e3656'), riftSmoke = rgb('#050407');
 // Each fissure's breath goes on from where it was, so it doesn't jump when the pace changes
 const breaths = new Map();
+// Flashes: a chance in each slot of time, per fissure, lasting FLASH_LASTS, along a stretch of the seam
+const FLASH_SLOT = 700, FLASH_CHANCE = 0.11, FLASH_LASTS = 380, FLASH_REACH = 12;
+// Sparks: each of a fissure's sparks jumps once in its own period, for SPARK_LASTS
+const SPARKS_PER_TILE = 0.7, SPARK_LASTS = 320;
+function flashOf(fissure, now, seams) {
+  const slot = Math.floor(now / FLASH_SLOT);
+  for (let back = 0; back * FLASH_SLOT < FLASH_LASTS; back++) {
+    const when = slot - back;
+    if (hash(fissure.id, when, 91) >= FLASH_CHANCE) continue;
+    const age = (now - when * FLASH_SLOT - hash(fissure.id, when, 92) * (FLASH_SLOT - 100)) / FLASH_LASTS;
+    if (age < 0 || age >= 1) continue;
+    const middle = seams[Math.floor(hash(fissure.id, when, 93) * seams.length)].along;
+    return { strength: (1 - age) ** 2, middle, reach: FLASH_REACH * (0.6 + 0.8 * hash(when, fissure.id, 94)) };
+  }
+  return null;
+}
 function drawFissure(fissure, now) {
   const pixels = riftPixels(fissure);
   if (!pixels.length) return;
@@ -871,29 +889,47 @@ function drawFissure(fissure, now) {
   breath.at = now;
   breaths.set(fissure.id, breath);
   const breathing = 0.5 + 0.5 * Math.sin(breath.phase), time = reducedMotion ? 0 : now;
-  const seams = [];
-  pixels.forEach(pixel => {
+  const seams = pixels.filter(pixel => pixel.kind === RIFT_SEAM);
+  if (!seams.length) return;
+  const flash = reducedMotion ? null : flashOf(fissure, now, seams);
+  const flashAt = pixel => (flash ? flash.strength * Math.max(0, 1 - Math.abs(pixel.along - flash.middle) / flash.reach) : 0);
+  if (stirred > 0 || flash) pixels.forEach(pixel => {
     const sx = pixel.x - camera.x, sy = pixel.y - camera.y;
-    if (sx < -2 || sy < -2 || sx > VIEW_W + 2 || sy > VIEW_H + 2) { if (pixel.kind === RIFT_SEAM) seams.push(pixel); return; }
-    const depth = depthOf(...tileOf(pixel.tile));
+    if (sx < -2 || sy < -2 || sx > VIEW_W + 2 || sy > VIEW_H + 2) return;
+    const depth = depthOf(...tileOf(pixel.tile)), dither = bayer[(pixel.y & 3) * 4 + (pixel.x & 3)];
     if (pixel.kind === RIFT_SEAM) {
-      seams.push(pixel);
       const running = Math.sin(pixel.along * 0.32 - time * 0.004 * (1 + 2 * stirred));
-      const bright = 0.45 + 0.3 * breathing + 0.3 * stirred + (0.1 + 0.15 * stirred) * running;
-      const level = Math.max(1, Math.min(4, Math.floor(bright * 4 + bayer[(pixel.y & 3) * 4 + (pixel.x & 3)] - 0.5)));
-      put(sx, sy, seamColors[level], 1, depth);
-    } else if (pixel.kind === RIFT_DEEP) {
-      // The deep rift holds a little of the glow, more as it stirs
-      put(sx, sy, riftDeepGlow, Math.floor((0.3 + 0.3 * breathing + 0.4 * stirred) * 3 + bayer[(pixel.y & 3) * 4 + (pixel.x & 3)]) / 4, depth);
+      const bright = stirred * (0.45 + 0.3 * breathing + 0.3 * stirred + (0.1 + 0.15 * stirred) * running) + 1.6 * flashAt(pixel);
+      const level = Math.min(4, Math.floor(bright * 4 + dither - 0.5));
+      if (level >= 1) put(sx, sy, seamColors[level], 1, depth);
+    } else if (pixel.kind === RIFT_DEEP && stirred > 0) {
+      // The deep rift holds a little of the glow as it stirs
+      put(sx, sy, riftDeepGlow, Math.floor(stirred * (0.3 + 0.3 * breathing + 0.4 * stirred) * 3 + dither) / 4, depth);
     }
   });
-  // A faint halo here and there along the seam, the only sign of it from afar
-  for (let k = 0; k < seams.length; k += 10) {
+  // A halo here and there along the seam while it stirs, and one where it flashes
+  if (stirred > 0) for (let k = 0; k < seams.length; k += 10) {
     const pixel = seams[k];
-    glow(pixel.x - camera.x, pixel.y - camera.y, riftGlow, 8, 0.2 + 0.15 * breathing + 0.35 * stirred, depthOf(...tileOf(pixel.tile)));
+    glow(pixel.x - camera.x, pixel.y - camera.y, riftGlow, 8, stirred * (0.2 + 0.15 * breathing + 0.35 * stirred), depthOf(...tileOf(pixel.tile)));
   }
-  if (reducedMotion || !seams.length) return;
-  const motes = Math.round(fissure.tiles.length * (2 + 5 * stirred));
+  if (flash) {
+    const pixel = seams.reduce((best, seam) => (Math.abs(seam.along - flash.middle) < Math.abs(best.along - flash.middle) ? seam : best));
+    glow(pixel.x - camera.x, pixel.y - camera.y, riftGlow, 9, 0.55 * flash.strength, depthOf(...tileOf(pixel.tile)));
+  }
+  if (reducedMotion) return;
+  // Sparks: a speck jumping up off the seam and falling back, quiet or not
+  const sparks = Math.max(1, Math.round(fissure.tiles.length * SPARKS_PER_TILE * (1 + stirred)));
+  for (let k = 0; k < sparks; k++) {
+    const period = 1600 + hash(fissure.id, k, 97) * 2600, since = (now + hash(fissure.id, k, 98) * period) % period;
+    if (since >= SPARK_LASTS) continue;
+    const turn = Math.floor((now + hash(fissure.id, k, 98) * period) / period);
+    const from = seams[Math.floor(hash(fissure.id * 13 + k, turn, 99) * seams.length)];
+    const t = since / SPARK_LASTS, side = (hash(k, turn, fissure.id) - 0.5) * 4;
+    const sx = from.x - camera.x + side * t, sy = from.y - camera.y - 5 * t + 4 * t * t;
+    put(sx, sy, seamColors[t < 0.4 ? 4 : 3], 1 - t * 0.7, depthOf(...tileOf(from.tile)) + 0.5);
+  }
+  // Smoke rising off the seam while it stirs
+  const motes = Math.round(fissure.tiles.length * 7 * stirred);
   for (let k = 0; k < motes; k++) {
     const life = (now * 0.00022 * (1 + 1.5 * stirred) + hash(fissure.id, k, 95) * 10) % 1;
     const from = seams[Math.floor(hash(fissure.id, k, 96) * seams.length)];

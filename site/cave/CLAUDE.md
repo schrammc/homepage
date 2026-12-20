@@ -772,18 +772,21 @@ the light pass, the halos around flames and the tent candles dithered against th
   (424242) was lost after 50 minutes, which keeps its camp to the end with the blackdamp switched off.
   **The picture:** the rift is drawn in the static layer (`riftPixels` in `static.js`: a crack widest in the middle and
   thinning to nothing at the ends, zigzagging a few pixels off the line, a dark raw edge, a deep rift and a seam down
-  its middle; on the floor only), and each frame (`drawFissure` in `render.js`) the seam glows an icy blue with a
-  near-white core and lights nothing: it breathes slowly (5.5 s) while quiet, faster (1.8 s) and brighter while a surge
-  gathers and is out, with a brighter pulse running along it, a faint blue halo here and there along it, and black
-  motes and wisps of smoke rising off its whole length, thicker and quicker when it is stirred. Bluer and colder than
-  the mushrooms' cyan, and a line rather than dots. The fog (`drawBlackdamp`, after the people, before the ghosts and
+  its middle; on the floor only), and each frame (`drawFissure` in `render.js`), lighting nothing. Quiet, it is nearly
+  still: the seam lies dark, small icy sparks jump off it and fall back (about 0.7 a tile, each every 1.6–4.2 s), and
+  every six seconds or so a short flash runs along a stretch of it with a blue halo (`flashOf`: a chance of 0.11 in
+  each 0.7 s, lasting 0.38 s). While a surge gathers and is out the seam glows an icy blue with a near-white core,
+  breathing faster (5.5 s down to 1.8 s) and brighter as it stirs, with a brighter pulse running along it, a faint
+  blue halo here and there along it, and black motes and wisps of smoke rising off its whole length; all of that
+  grows with how stirred it is, from nothing when quiet. Until December 2026 a quiet fissure breathed, glowed and
+  smoked too, which made the cave busy. Bluer and colder than the mushrooms' cyan, and a line rather than dots. The fog (`drawBlackdamp`, after the people, before the ghosts and
   the unknown's fog) is two layers of slow noise fixed to the cave, drifting at different speeds and directions, over
   the density, so banks of it roll over each other, thick at the core and fraying at the edge; the crests catch a
   little cold grey, so it shows in the dark; very occasionally a small blue ring ripples through it (cells of 5 tiles,
   a chance each 0.7 s; more often while a surge is out). In dithered steps fixed to the cave. Only the samples and
   screen rows near tiles with damp are worked: a frame with a full surge on screen took the same 13–14 ms, and the
   stress check's frames stayed at 15–16 ms. With reduced motion the fog stands still, doesn't ripple and the seam
-  doesn't breathe or smoke. Hovering a fissure says what it is doing (quiet, gathering, surging and how far, ebbing),
+  doesn't breathe, spark, flash or smoke. Hovering a fissure says what it is doing (quiet, gathering, surging and how far, ebbing),
   hovering ground under the damp how thick it is, and a fire or brazier under it how much faster it burns.
 - **Sound** (`sound.js`): the cave is the one place on the site with sound, on by default (browsers start it
   only with the first click or key); M or Settings in the menu turns it off, remembered in
