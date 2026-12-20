@@ -5,6 +5,7 @@
 import type { Person } from './people.ts';
 import type { Lurker } from './lurkers.ts';
 import type { Party } from './parties.ts';
+import type { Protagonist, Opening } from './protagonist.ts';
 import type { Caravan } from './caravans.ts';
 import type { Newcomer } from './newcomers.ts';
 import type { Ruin, RuinStyle, DebrisKind, ColumnKind, Gate } from './ruins.ts';
@@ -164,6 +165,8 @@ export interface World {
   fallen: Fallen[];
   people: Person[];
   parties: Party[];
+  protagonist: Protagonist | null;
+  opening: Opening | null;
   caravans: Caravan[];
   newcomers: Newcomer[];
   newcomerDue: Record<number, number>;
@@ -252,6 +255,10 @@ export const world: World = {
   // Exploration parties (parties.js): a donkey, three people and a lantern, steered through the dark to found a
   // settlement. Not objects: they walk, and stand on nothing.
   parties: [],
+  // The one the player steers (protagonist.ts), and the opening laid out round their start; null on the start
+  // screen's cave and in the checks that start from a camp
+  protagonist: null,
+  opening: null,
   // Caravans (caravans.js): two people, a donkey and a lantern, one to each trading post, fetching food from other
   // settlements. Not objects either.
   caravans: [],
@@ -585,6 +592,8 @@ export function generate(seed: number): [number, number] {
   world.objects = new Map();
   world.people = [];
   world.parties = [];
+  world.protagonist = null;
+  world.opening = null;
   world.caravans = [];
   world.newcomers = [];
   world.newcomerDue = {};

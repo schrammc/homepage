@@ -7,7 +7,7 @@
 // people.js and their range in range.js; the static layer is drawn in static.js and each
 // frame in render.js, the sound made in sound.js. It opens on the menu (title.js), which Escape brings back.
 
-import { world, PILE_HOLDS, COSTS as BUILDING_COSTS, FOOD_COSTS as BUILDING_FOOD_COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newTent, newPost, newMine, newForge, newBrazier, besideVein, goodsIn, TOOL_COSTS as BUILDING_TOOL_COSTS, FORGE_SIZE, MINE_HOLDS, FORGE_HOLDS_IRON, FORGE_MAKES, IRON_PER_PIECE, stock, food, pay, fieldOnSoil, walkable, toClear, redrawObject, bedsOf, BEDS_PER_TENT, campName, suggestName, NAME_LONGEST } from './world.ts';
+import { world, seededRandom, newLooks, PILE_HOLDS, COSTS as BUILDING_COSTS, FOOD_COSTS as BUILDING_FOOD_COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newTent, newPost, newMine, newForge, newBrazier, besideVein, goodsIn, TOOL_COSTS as BUILDING_TOOL_COSTS, FORGE_SIZE, MINE_HOLDS, FORGE_HOLDS_IRON, FORGE_MAKES, IRON_PER_PIECE, stock, food, pay, fieldOnSoil, walkable, toClear, redrawObject, bedsOf, BEDS_PER_TENT, campName, suggestName, NAME_LONGEST } from './world.ts';
 import { lit, litToBuild, inPlaceLight, nearLight, fieldLight, GRASS_GROWS_ABOVE, FIRE_BEYOND_LIGHT } from './light.ts';
 import { STEP, step, foundCamp, FIRST_LEAVES_AFTER, EATS_EVERY, residentsIn } from './simulation.ts';
 import { rehome, takeResidents, anyoneLeft, FOOD_PER_HEAD } from './newcomers.ts';
@@ -15,14 +15,17 @@ import { MINE_CREW, FORGE_CREW, crewOf } from './people.ts';
 import { newParty, sendParty, partyAt, PARTY_LIGHT_SECONDS, PARTY_REFILLS } from './parties.ts';
 import { newCaravan, caravanAt, caravansOf, postOf, plan, CARAVANS_PER_POST, CARAVAN_COSTS, GOODS, STACK, KEEPS, HEALS_SECONDS } from './caravans.ts';
 import { rangeTiles, settlementCovering, settlementRangeTiles, tooCloseToAnother, APART } from './range.ts';
-import { useStickCursor, drawHud, hudAt, TOOLS, drawObjectMenu, objectMenuAt, drawNameBox, drawIntro } from './hud.ts';
+import { useStickCursor, drawHud, hudAt, TOOLS, drawObjectMenu, objectMenuAt, drawNameBox, drawIntro, drawScene, drawBark } from './hud.ts';
+import { newProtagonist, placeOpening, sendProtagonist, follower, findDonkey, survivorsJoin, protagonistFrom, FINDS_WITHIN, MEETS_WITHIN } from './protagonist.ts';
+import { AT_THE_FIRE, BARKS } from './scenes.ts';
+import type { SceneLine } from './scenes.ts';
 import type { HudSpot, ToolName } from './hud.ts';
 import { openGroup, clickGroup, pressGroup, highlightInGroup, closeGroup, groupDue, groupWaited } from './groups.ts';
 import { buildStatic, redrawAreas, repaintTiles } from './static.ts';
 import { fissureAt, surgeOf, dampAt, smothering } from './blackdamp.ts';
 import { drawMenu, menuAt, menuButtons } from './title.ts';
 import { startSound, toggleSound, soundOn, updateSound, playBuild, playRemove, storySound, storyOver } from './sound.ts';
-import { camera, attach, render, clampCamera, centerOn, fitToWindow, tileAt, viewAt, VIEW_W, VIEW_H } from './render.ts';
+import { camera, attach, render, clampCamera, centerOn, fitToWindow, tileAt, viewAt, screenOf, VIEW_W, VIEW_H } from './render.ts';
 import type { Building, BuildingType, Campground, Footprint, Forge, Goods, Mine, Pile, TileKey, Fissure } from './world.ts';
 import type { Party } from './parties.ts';
 import type { Overlay } from './render.ts';
@@ -54,11 +57,16 @@ function toggleSpeed() {
 }
 // What the pointer is over on the HUD (as hudAt gives it), and the line of hints above it
 let hudHover: ReturnType<typeof hudUnder> = null;
-const START_HINT = 'Your exploration party carries what a camp needs. Its people will need fields, which grow only on soil, the dark crumbly earth: lead it to some (click where it should go) and press Enter to found a camp there, before its lantern goes out; the light of a fire or a magma vent fills it again. Drag or use the arrow keys to look around. Escape for the menu.';
+const START_HINT = 'You are alone with a lantern. Click where you should go. It burns down in the dark and fills again in the light of a fire or a magma vent; with it out, the lurkers find you. Drag or use the arrow keys to look around. Escape for the menu.';
+// Once the survivors have joined: the party that follows the protagonist founds the first camp
+const LEAD_HINT = 'They follow you now, with the donkey and its supplies. Their people will need fields, which grow only on soil, the dark crumbly earth: lead them to some and press Enter to found a camp there.';
 let hint = START_HINT;
 // The exploration party the player has chosen (parties.js): a click on the cave sends it there, Enter founds a camp
 let chosenParty: Party | null = null;
 const CHOSEN_HINT = 'Click where the party should go. Enter founds a camp where it stands. Q lets go of it.';
+// Whether the protagonist is chosen: a click on the cave sends them there. They are chosen when a game starts.
+let heroChosen = false;
+const HERO_HINT = 'Click where you should go. Click yourself to let go.';
 
 
 // What each tool builds
@@ -227,9 +235,20 @@ const WITH_MENU: (BuildingType | null | undefined)[] = ['post', 'pile', 'forge']
 // A click while inspecting: on a party, chooses it (or lets go of it, if it is the chosen one); anywhere else,
 // sends the chosen party there
 function clickWhileInspecting(tile: TileSpot) {
-  const party = partyAt(tile.i, tile.j);
+  // The protagonist, or the party that follows them, chooses them (or lets go)
+  const hero = world.protagonist, party = partyAt(tile.i, tile.j);
+  if (hero && hero.health > 0 && (protagonistFrom(tile.i + 0.5, tile.j + 0.5) < 1 || party?.follows)) {
+    heroChosen = !heroChosen; chosenParty = null;
+    hint = heroChosen ? HERO_HINT : 'Hover anything built to inspect it.';
+    return;
+  }
+  if (heroChosen && hero && hero.health > 0) {
+    hint = sendProtagonist(tile.i, tile.j) ? HERO_HINT : 'You can\'t get there: it needs open floor and a way to it.';
+    return;
+  }
   if (party) {
     chosenParty = party === chosenParty ? null : party;
+    heroChosen = false;
     hint = chosenParty ? CHOSEN_HINT : 'Hover anything built to inspect it.';
     return;
   }
@@ -249,12 +268,22 @@ function clickWhileInspecting(tile: TileSpot) {
 const FOUNDED_HINT = 'a fire, a campground where the party\'s three people live, a stockpile with the 14 stalks they carried and another with their 10 potatoes. They need a field on soil before the food runs out; with food to spare and free beds, more people come in from the dark.';
 
 // Enter: the chosen party founds a camp where it stands, and the player names it
+// Enter pressed to hurry a scene along mustn't found a camp the moment it ends
+const FOUNDS_AFTER_SCENE = 1000;
+let sceneEnded = -Infinity;
 function found() {
-  if (!chosenParty) return;
-  const failed = foundCamp(chosenParty);
+  if (performance.now() - sceneEnded < FOUNDS_AFTER_SCENE) return;
+  // With the protagonist chosen, the party that follows them founds it, once it has its three people
+  const party = chosenParty ?? (heroChosen ? follower() : null);
+  if (heroChosen && !chosenParty && (!party || party.people.length < 3)) {
+    hint = 'You have nobody to found a camp with yet.';
+    return;
+  }
+  if (!party) return;
+  const failed = foundCamp(party);
   if (!failed) {
-    shownSettlement = chosenParty.settlement!;
-    startNaming(chosenParty.settlement!, true);
+    shownSettlement = party.settlement!;
+    startNaming(party.settlement!, true);
     chosenParty = null;
     return;
   }
@@ -446,13 +475,23 @@ function useMenu(item: HudSpot, x: number) {
   if (caravan) caravan.noWay = false;
 }
 
-const minutesLeft = (party: Party) => minutes(party.light * PARTY_LIGHT_SECONDS * 1000);
-const minutesToFull = (party: Party) => minutes((1 - party.light) * PARTY_LIGHT_SECONDS / PARTY_REFILLS * 1000);
+const minutesLeft = (party: Pick<Party, 'light'>) => minutes(party.light * PARTY_LIGHT_SECONDS * 1000);
+const minutesToFull = (party: Pick<Party, 'light'>) => minutes((1 - party.light) * PARTY_LIGHT_SECONDS / PARTY_REFILLS * 1000);
 function describeParty(party: Party) {
+  if (party.follows) return party.people.length ? 'The survivors, with the dead man\'s donkey and its supplies: they follow you, by your lantern.' : 'The dead man\'s donkey, with his supplies: it follows you, by your lantern.';
   const refilling = inPlaceLight(Math.floor(party.i), Math.floor(party.j));
   const lantern = refilling ? (party.light >= 1 ? 'its lantern is full: in this light it burns nothing.' : `its lantern fills up in this light, full in ${minutesToFull(party)}.`)
     : party.light > 0 ? `its lantern burns ${minutesLeft(party)} more in the dark.` : 'its lantern is out, and the lurkers are coming.';
   return `An exploration party: three people and a donkey with 14 stalks and 10 potatoes for a new camp; ${lantern}`;
+}
+
+function describeHero() {
+  const hero = world.protagonist!;
+  const refilling = inPlaceLight(Math.floor(hero.i), Math.floor(hero.j));
+  const lantern = refilling ? (hero.light >= 1 ? 'Your lantern is full.' : `Your lantern fills up in this light, full in ${minutesToFull(hero)}.`)
+    : hero.light > 0 ? `Your lantern burns ${minutesLeft(hero)} more in the dark.` : 'Your lantern is out, and the lurkers will find you. Get to the light.';
+  const health = hero.health >= 1 ? '' : ` You are hurt (${Math.round(hero.health * 100)} %); the light heals you.`;
+  return `${lantern}${health}`;
 }
 
 // What the renderer draws over the cave for the cursor: the footprint the next click affects, and when
@@ -460,7 +499,17 @@ function describeParty(party: Party) {
 function overlay(): Overlay | null {
   // The chosen party is marked wherever the pointer is, with how much light it has left
   const partyShown = chosenParty && tool === 'inspect' ? { party: chosenParty, chosen: true } : null;
+  const hero = world.protagonist && world.protagonist.health > 0 ? world.protagonist : null;
+  const heroShown = hero && heroChosen && tool === 'inspect';
+  if (heroShown) {
+    // The hint line stays the game's (the opening's lines) unless the pointer is on the protagonist
+    const onHero = hover && !dragging && protagonistFrom(hover.i + 0.5, hover.j + 0.5) < 1;
+    const shown: Overlay = { hero: { chosen: true }, text: onHero ? `${describeHero()} ${HERO_HINT}` : undefined };
+    if (hover && !dragging && protagonistFrom(hover.i + 0.5, hover.j + 0.5) >= 1) shown.footprint = { i: hover.i, j: hover.j, length: 1, depth: 1, valid: walkable(hover.i, hover.j) };
+    return shown;
+  }
   if (!hover || dragging) return partyShown && { party: partyShown, text: describeParty(chosenParty!) };
+  if (hero && tool === 'inspect' && protagonistFrom(hover.i + 0.5, hover.j + 0.5) < 1) return { hero: { chosen: false }, text: `${describeHero()} Click to choose yourself.` };
   if (tool !== 'inspect') {
     const target = targetOf(hover);
     // What is about to be built is shaded in; removing only outlines what would go
@@ -585,16 +634,26 @@ const randomSeed = () => Math.floor(Math.random() * 2 ** 31);
 const seedInAddress = Number.parseInt(new URLSearchParams(location.search).get('seed') ?? '', 10);
 
 // The seed goes into the address, so a cave worth keeping can be reloaded or shared
-// The game starts with nothing built: one exploration party where generate() put the first fire, in open ground by
-// mushroom beds. Soil may lie near or not: finding a plot to found the first camp by is the first task.
+// The game starts with nothing built: the protagonist alone where generate() put the first fire, in open ground by
+// mushroom beds, and the opening laid out from there (protagonist.ts): the dead man and his donkey, and further on
+// the survivors at their fire. Soil may lie near or not: finding a plot to found the first camp by comes after.
 function newCave(caveSeed: number) {
   tool = 'inspect'; hint = START_HINT; hover = null; hudHover = null; shownSettlement = null;
   objectMenu = null; naming = null;
   const [i, j] = generate(caveSeed);
   world.objects.delete(keyOf(i, j));
   rebuildOccupancy();
-  chosenParty = newParty(i, j);
-  world.parties.push(chosenParty);
+  chosenParty = null; heroChosen = true; scene = null; bark = null;
+  world.protagonist = newProtagonist(i, j);
+  world.opening = placeOpening(i, j);
+  // A cave with no room for the opening: the protagonist starts with their party
+  if (!world.opening) {
+    const random = seededRandom(caveSeed ^ 0x0BE2);
+    const party = newParty(i, j, Array.from({ length: 3 }, () => newLooks(random)));
+    party.follows = true;
+    world.parties.push(party);
+    hint = LEAD_HINT;
+  }
   partiesLost = 0;
   buildStatic();
   centerOn(i, j);
@@ -614,8 +673,8 @@ const TITLE_HEAD_START = 1200;
 // the text fades in over the cave, paused. A click or any key skips it, or once it is there begins the game. It
 // explains why people wander in from the dark.
 const STORY = 'It is the year 1038 of the Second Era. The last stronghold of the dwarves has fallen to the dark that '
-  + 'rose from below. The survivors wander the caverns, hiding, searching for light. This is the story of a party '
-  + 'that is alone in the dark.';
+  + 'rose from below. The survivors wander the caverns, hiding, searching for light. This is the story of one who '
+  + 'is alone in the dark.';
 // Milliseconds of black before the drum, and of the fade after it
 const STORY_SILENCE = 1000, STORY_FADE = 3000;
 let storySince = 0;
@@ -634,10 +693,10 @@ function tellStory() {
   canvas.setAttribute('aria-label', `${STORY} Click or press any key to begin.`);
 }
 
-// `screen` is 'game', 'story' or 'menu'; `page` the menu's page, 'main', 'settings' or 'over' (the game is lost). `inGame`
+// `screen` is 'game', 'story', 'scene' (a scene of the story plays, the game paused) or 'menu'; `page` the menu's page, 'main', 'settings' or 'over' (the game is lost). `inGame`
 // once a game has started: the menu then lies over it, and the game is paused while it is open. Before, it lies over
 // the start screen's cave.
-type Screen = 'game' | 'story' | 'menu';
+type Screen = 'game' | 'story' | 'scene' | 'menu';
 let screen: Screen = 'menu', page: MenuPage = 'main', inGame = false, menuHover: PlacedButton | null = null;
 const stillTitle = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const gameLabel = canvas.getAttribute('aria-label')!;
@@ -702,7 +761,10 @@ function choose(button: MenuButton | null | undefined) {
 const GAME_OVER_AFTER = 3000;
 let lostSince: number | null = null;
 function checkLost(now: number) {
-  if (anyoneLeft()) { lostSince = null; return; }
+  // The protagonist's death ends the game; before the survivors join, nobody else counts
+  const hero = world.protagonist, dead = !!hero && hero.health <= 0;
+  const beforeJoining = !!world.opening && world.opening.stage !== 'joined';
+  if (!dead && (beforeJoining || anyoneLeft())) { lostSince = null; return; }
   lostSince ??= now;
   if (now - lostSince >= GAME_OVER_AFTER) { lostSince = null; openMenu('over'); }
 }
@@ -717,7 +779,7 @@ function menuUnder(event: PointerEvent) {
 function selectTool(name: ToolName, toggles = true) {
   if (toggles && name === tool && name !== 'inspect') name = 'inspect';
   tool = name;
-  chosenParty = null;
+  chosenParty = null; heroChosen = false;
   objectMenu = null;
   closeGroup();
   hint = toolHint(name);
@@ -783,7 +845,9 @@ function followParties() {
 function followCaravans() {
   for (const { type, post, taken, settlement, leaving, why } of world.fallen) {
     const name = postName(post) ?? 'a trading post';
-    if (type === 'struck') hint = `Lurkers struck the caravan of ${name}${taken ? ` and took ${taken} of its goods` : ''}. It heals in a camp's light.`;
+    if (type === 'struck' && why === 'protagonist') hint = 'Lurkers struck you in the dark. Get to the light: it heals you and fills your lantern.';
+    else if (type === 'struck' && why === 'protagonist-dead') hint = 'The lurkers struck you down in the dark.';
+    else if (type === 'struck') hint = `Lurkers struck the caravan of ${name}${taken ? ` and took ${taken} of its goods` : ''}. It heals in a camp's light.`;
     if (type === 'caravan') hint = `Lurkers brought down the caravan of ${name} in the dark, with all it carried.`;
     if (type === 'rest') hint = `The caravan of ${name} is badly hurt and turns aside to rest at ${campName(settlement!)}, with its goods.`;
     // People coming and going
@@ -796,8 +860,81 @@ function followCaravans() {
   }
 }
 
+// ---------- The opening: barks and scenes ----------
+
+// A short line said in passing over the one who says it, while the game goes on: over the protagonist, or over a
+// fixed point in the cave
+const BARK_SHOWS = 4500, BARK_FADES = 700;
+let bark: { text: string; hero: boolean; i: number; j: number; until: number } | null = null;
+function sayBark(text: string, hero: boolean, i = 0, j = 0) { bark = { text, hero, i, j, until: performance.now() + BARK_SHOWS }; }
+function drawBarkOver(pixels: Uint8ClampedArray, width: number, height: number) {
+  if (!bark) return;
+  const left = bark.until - performance.now();
+  if (left <= 0) { bark = null; return; }
+  const hero = world.protagonist;
+  const [x, y] = bark.hero && hero ? screenOf(hero.i, hero.j) : screenOf(bark.i, bark.j);
+  drawBark(pixels, width, height, bark.text, x, y - 26, Math.min(1, left / BARK_FADES));
+}
+
+// A scene: its lines, the one shown, and when it began showing (page time); the game is paused meanwhile
+const LETTERS_A_SECOND = 32;
+let scene: { lines: SceneLine[]; index: number; since: number; whole: boolean; then: () => void } | null = null;
+function playScene(lines: SceneLine[], then: () => void) {
+  scene = { lines, index: 0, since: performance.now(), whole: false, then };
+  screen = 'scene'; keys.clear(); bark = null;
+  hover = null; hudHover = null; press = null; dragging = false; canvas.classList.remove('dragging');
+  closeGroup(); objectMenu = null;
+  canvas.setAttribute('aria-label', `${lines.map(line => `${line.speaker}: ${line.text}`).join(' ')} Click or press Enter for the next line, Escape to skip.`);
+}
+const lettersShown = (now: number) => {
+  const line = scene!.lines[scene!.index];
+  return scene!.whole || stillTitle ? line.text.length : Math.max(0, Math.floor((now - scene!.since - (line.pause ?? 0)) / 1000 * LETTERS_A_SECOND));
+};
+// Click, Enter or Space: the whole line at once, or the next; Escape: the rest of the scene skipped
+function advanceScene(skip = false) {
+  if (!scene) return;
+  const line = scene.lines[scene.index];
+  if (!skip && lettersShown(performance.now()) < line.text.length) { scene.whole = true; return; }
+  if (!skip && scene.index < scene.lines.length - 1) { scene.index++; scene.since = performance.now(); scene.whole = false; return; }
+  const then = scene.then;
+  scene = null; sceneEnded = performance.now();
+  screen = 'game';
+  canvas.setAttribute('aria-label', gameLabel);
+  then();
+}
+const drawSceneScreen = (pixels: Uint8ClampedArray, width: number, height: number) => {
+  if (!scene) return;
+  const line = scene.lines[scene.index], shown = lettersShown(performance.now());
+  const last = scene.index === scene.lines.length - 1;
+  drawScene(pixels, width, height, { speaker: line.speaker, text: line.text, shown, prompt: shown < line.text.length ? '' : last ? 'Click to go on' : 'Click for more' });
+};
+
+// What the protagonist comes upon, checked each frame of the game: the dead man (the donkey follows from then on),
+// the survivors' fire without the donkey (they say who they wait for), and with it (the scene)
+function followOpening() {
+  const opening = world.opening, hero = world.protagonist;
+  if (!opening || !hero || hero.health <= 0 || opening.stage === 'joined') return;
+  const nearFire = protagonistFrom(opening.fire.i + 0.5, opening.fire.j + 0.5) < MEETS_WITHIN;
+  if (opening.stage === 'alone' && protagonistFrom(opening.dead.i + 0.5, opening.dead.j + 0.5) < FINDS_WITHIN) {
+    findDonkey();
+    sayBark(BARKS.dead, true);
+    hint = 'A dead man, his lantern gone out. His donkey follows you now, with the supplies it carries.';
+  } else if (opening.stage === 'alone' && nearFire && !opening.asked) {
+    opening.asked = true;
+    const spot = opening.spots[0];
+    sayBark(BARKS.noDonkey, false, spot.i, spot.j);
+  } else if (opening.stage === 'donkey' && nearFire) {
+    hero.path = [];
+    centerOn(opening.fire.i, opening.fire.j);
+    clampCamera();
+    playScene(AT_THE_FIRE, () => { survivorsJoin(); hint = LEAD_HINT; heroChosen = true; });
+  }
+}
+
 const drawGame = (pixels: Uint8ClampedArray, width: number, height: number) => {
   followParties();
+  followOpening();
+  drawBarkOver(pixels, width, height);
   followCaravans();
   const settlement = settlementShown();
   drawHud(pixels, width, height, { tool, people: settlement === null ? null : bedsOf(settlement), stock: settlement === null ? 0 : stock(settlement), food: settlement === null ? 0 : food(settlement), settlement, name: settlement === null ? null : campName(settlement), costs: COSTS, foodCosts: FOOD_COSTS, tools: settlement === null ? 0 : goodsIn(settlement, 'tools'), toolCosts: TOOL_COSTS, hint: openGroup() ? groupHint() : inspected ?? hint, fast, hovered: dragging ? null : hudHover, open: openGroup(), waited: groupWaited(performance.now()) });
@@ -812,7 +949,7 @@ const drawStory = (pixels: Uint8ClampedArray, width: number, height: number) => 
   const faded = storyFaded(performance.now());
   drawIntro(pixels, width, height, { text: STORY, faded, prompt: faded < 1 ? 'Click to skip' : 'Click to begin' });
 };
-const drawOver = (pixels: Uint8ClampedArray, width: number, height: number) => (screen === 'menu' ? drawMenuScreen : screen === 'story' ? drawStory : drawGame)(pixels, width, height);
+const drawOver = (pixels: Uint8ClampedArray, width: number, height: number) => (screen === 'menu' ? drawMenuScreen : screen === 'story' ? drawStory : screen === 'scene' ? drawSceneScreen : drawGame)(pixels, width, height);
 
 // ---------- Input: click to build, drag or arrow keys to look around ----------
 
@@ -821,6 +958,7 @@ canvas.addEventListener('pointerdown', event => {
   startSound();
   if (screen === 'menu') { choose(menuUnder(event)); return; }
   if (screen === 'story') { resume(); return; }
+  if (screen === 'scene') { advanceScene(); return; }
   // A click anywhere while naming keeps the name typed so far
   if (naming) { finishNaming(true); return; }
   const onHud = hudUnder(event);
@@ -836,7 +974,7 @@ canvas.addEventListener('pointerdown', event => {
   canvas.setPointerCapture(event.pointerId);
 });
 canvas.addEventListener('pointermove', event => {
-  if (screen === 'story') return;
+  if (screen === 'story' || screen === 'scene') return;
   if (screen === 'menu') { menuHover = menuUnder(event); return; }
   hudHover = press ? null : hudUnder(event);
   if (hudHover?.stacked) highlightInGroup(hudHover.index!, performance.now());
@@ -851,7 +989,7 @@ canvas.addEventListener('pointermove', event => {
   }
 });
 canvas.addEventListener('pointerup', event => {
-  if (screen === 'menu') return;
+  if (screen === 'menu' || screen === 'scene') return;
   if (press && !dragging) {
     const tile = tileAt(event.clientX, event.clientY);
     if (tool === 'inspect') clickWhileInspecting(tile); else useTool(tile);
@@ -871,6 +1009,11 @@ addEventListener('keydown', event => {
   else startSound();
   // Any key skips the story or, once it is told, begins
   if (screen === 'story') { if (event.key !== 'm' && event.key !== 'M') resume(); return; }
+  if (screen === 'scene') {
+    if (event.key === 'Escape') advanceScene(true);
+    else if (event.key === 'Enter' || event.key === ' ') { advanceScene(); event.preventDefault(); }
+    return;
+  }
   if (screen === 'menu') {
     if (event.key === 'Enter') choose(menuButtons(menuState()).find(button => button.enabled));
     if (event.key === 'n' || event.key === 'N') startGame();
@@ -911,7 +1054,7 @@ function tick(now: number) {
   while (unsimulated >= STEP) {
     unsimulated -= STEP;
     // The start screen's cave plays on behind the menu; a game is paused while the menu is open
-    if ((screen === 'menu' && inGame) || screen === 'story') { unsimulated = 0; break; }
+    if ((screen === 'menu' && inGame) || screen === 'story' || screen === 'scene') { unsimulated = 0; break; }
     if (!inGame) keepFiresBurning();
     repaintTiles(step());
   }

@@ -45,6 +45,7 @@ type LightModule = typeof import('../src/light.ts');
 type RangeModule = typeof import('../src/range.ts');
 type PathsModule = typeof import('../src/paths.ts');
 type StaticModule = typeof import('../src/static.ts');
+type PartiesModule = typeof import('../src/parties.ts');
 type ColonyModule = typeof import('./colony.ts');
 
 // What the checks put on the page's window to measure it
@@ -158,8 +159,20 @@ async function snapshots(directory: string) {
   await page.clock.runFor(500);
   await take('1-start');
 
-  // The game starts with an exploration party, chosen: Enter founds the first camp where it stands, and opens the box
-  // to name it (taken with the box), and Enter again keeps the name offered
+  // The game starts with the protagonist alone; the opening (the dead man's donkey, the survivors' scene) is skipped
+  // here: the three join them where they stand, as after the scene. Enter then founds the first camp, with the
+  // protagonist chosen, and opens the box to name it (taken with the box), and Enter again keeps the name offered.
+  await page.evaluate(async () => {
+    const worldPath = '/cave/src/world.ts', partiesPath = '/cave/src/parties.ts';
+    const { world, newLooks, seededRandom }: WorldModule = await import(worldPath);
+    const { newParty }: PartiesModule = await import(partiesPath);
+    const hero = world.protagonist!, random = seededRandom(5);
+    const party = newParty(Math.floor(hero.i), Math.floor(hero.j), Array.from({ length: 3 }, () => newLooks(random)));
+    party.follows = true;
+    world.parties.push(party);
+    if (world.opening) { world.opening.stage = 'joined'; world.opening.survivors = []; }
+  });
+  await page.clock.runFor(1200);
   await page.keyboard.press('Enter');
   await page.clock.runFor(500);
   await take('1-founded');
@@ -557,6 +570,7 @@ async function roundtrip(seeds: number[], minutes: number) {
   const { saveGame, loadGame } = await import('../src/save.ts');
   const { FIELDS_PHASE } = await import('../src/lurkers.ts');
   const { newParty, sendParty } = await import('../src/parties.ts');
+  const { newProtagonist, placeOpening, sendProtagonist } = await import('../src/protagonist.ts');
   const run = (steps: number) => { for (let k = 0; k < steps; k++) step(); };
   const snapshot = () => { const saved: Partial<SavedGame> = saveGame({ view: [1, 2] }); delete saved.savedAt; return JSON.stringify(saved); };
   const firstDifference = (a: unknown, b: unknown, where = ''): string | null => {
@@ -615,6 +629,11 @@ async function roundtrip(seeds: number[], minutes: number) {
       first.route = { to: second.post, there: 'potatoes', back: 'stalks' };
       second.route = { to: first.post, there: 'stalks', back: null };
     }
+    // The protagonist and the opening, the protagonist sent off into the dark the other way from the party below, so
+    // their lantern runs low and the lurkers may strike them across the save
+    world.protagonist = newProtagonist(i, j);
+    world.opening = placeOpening(i, j);
+    for (let r = 24; r > 5 && !world.protagonist.path.length; r--) for (const [a, b] of [[-1, 0], [0, -1], [1, 0], [0, 1]]) if (sendProtagonist(i + a * r, j + b * r)) break;
     // An exploration party sent off into the dark: its lantern goes out as the game is saved, so the lurkers hunt it
     // in the minutes played after
     const party = newParty(i, j);

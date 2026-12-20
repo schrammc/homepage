@@ -35,7 +35,7 @@ export const fireStrength = (fuel: number): number => fuel <= 0 ? 0 : Math.min(1
 export const PARTY_LIGHT = 0.6;
 // A newcomer's lantern: smaller still
 export const NEWCOMER_LIGHT = 0.3;
-export const partyStrength = (party: Party): number => PARTY_LIGHT * fireStrength(party.light);
+export const partyStrength = (party: Pick<Party, 'light'>): number => PARTY_LIGHT * fireStrength(party.light);
 // A magma vent glows steadily, a little less far than a fire, and never goes out
 export const VENT_LIGHT = 0.8;
 // An iron brazier burning coal lights ground enough to work in two tiles further than a fire: a fire's light falls to
@@ -120,6 +120,8 @@ function sightFrom(fire: { i: number; j: number; reach?: number }): Sight {
 interface LightSource {
   i: number; j: number; radius: number; phase: number; reach?: number; centreI: number; centreJ: number;
   place?: boolean; vent?: boolean;
+  // A light the player's eyes don't reach from afar: it shows nothing of the unknown (a vent's, the survivors' fire)
+  unseen?: boolean;
 }
 function lightSources(): LightSource[] {
   const sources: LightSource[] = fires().map(fire => ({
@@ -127,7 +129,22 @@ function lightSources(): LightSource[] {
     reach: fire.kind === 'brazier' ? BRAZIER_REACH : MAX_REACH,
     centreI: fire.i + 0.5 - FLAME_LIFT, centreJ: fire.j + 0.5 - FLAME_LIFT, place: true,
   }));
+  // The protagonist's lantern: a party's (protagonist.ts)
+  const hero = world.protagonist;
+  if (hero && hero.health > 0) {
+    const radius = LIGHT_RADIUS_TILES * partyStrength(hero) * lanternLeft(hero.i, hero.j);
+    if (radius > 0) sources.push({ i: Math.floor(hero.i), j: Math.floor(hero.j), radius, phase: hero.phase, centreI: hero.i - FLAME_LIFT, centreJ: hero.j - FLAME_LIFT });
+  }
+  // The survivors' fire at the start of a game, all but out: a place's light, so the lurkers keep off it and a
+  // lantern fills there, but it doesn't reveal the cave around it until the player's own light comes near
+  const opening = world.opening;
+  if (opening && opening.fuel > 0) {
+    const { i, j } = opening.fire;
+    sources.push({ i, j, radius: LIGHT_RADIUS_TILES * fireStrength(opening.fuel), phase: 37, centreI: i + 0.5 - FLAME_LIFT, centreJ: j + 0.5 - FLAME_LIFT, place: true, unseen: true });
+  }
   for (const party of world.parties ?? []) {
+    // The party that follows the protagonist has no lantern of its own
+    if (party.follows) continue;
     const radius = LIGHT_RADIUS_TILES * partyStrength(party) * lanternLeft(party.i, party.j);
     if (radius > 0) sources.push({ i: Math.floor(party.i), j: Math.floor(party.j), radius, phase: party.phase, centreI: party.i - FLAME_LIFT, centreJ: party.j - FLAME_LIFT });
   }
@@ -150,7 +167,7 @@ function lightSources(): LightSource[] {
 // (explored.js). Without shadows, which only matters at the edge of a fire's light behind rock. The sources are
 // gathered once, for all the tiles one update asks about.
 export function litByThePlayer(): (i: number, j: number) => boolean {
-  const all = lightSources(), vents = all.filter(source => source.vent), sources = all.filter(source => !source.vent && source.radius > 0);
+  const all = lightSources(), vents = all.filter(source => source.vent || source.unseen), sources = all.filter(source => !source.vent && !source.unseen && source.radius > 0);
   // Away from every vent all light is the player's, which is nearly everywhere: no need to look further
   const ventReach2 = (LIGHT_RADIUS_TILES * VENT_LIGHT) ** 2 * 2;
   const nearVent = (i: number, j: number): boolean => vents.some(vent => (i - vent.i) ** 2 + (j - vent.j) ** 2 <= ventReach2);

@@ -712,3 +712,41 @@ export function drawIntro(frame: Uint8ClampedArray, viewWidth: number, viewHeigh
   const promptX = Math.round((width - textWidth(prompt) * UI) / 2);
   text(prompt, promptX, top + lines.length * lineHeight + 3 * unit, introColors.prompt, 1, true, faded);
 }
+
+// ---------- Scenes and barks ----------
+
+// A line of a scene (scenes.ts) at the foot of the view over a dark band, in the story's lettering: the speaker's name
+// in gold above it, the text revealed letter by letter (`shown` letters of it), and a hint to go on once it is all
+// there. The cave above stays as it is, paused.
+const sceneColors = { name: rgb('#e0b860'), band: rgb('#08070b') };
+export interface SceneState { speaker: string; text: string; shown: number; prompt: string }
+export function drawScene(frame: Uint8ClampedArray, viewWidth: number, viewHeight: number, { speaker, text: said, shown, prompt }: SceneState): void {
+  out = frame; width = viewWidth; height = viewHeight;
+  const size = width >= 560 ? 2 : 1, unit = UI * size, lineHeight = 9 * unit;
+  const limit = Math.min(150, Math.floor(width / unit) - 16);
+  const lines = wrap(said, limit);
+  const bandHeight = (lines.length + 1) * lineHeight + 14 * UI, top = height - bandHeight;
+  // The band fades into the cave over its top few pixels
+  for (let k = 0; k < 8; k++) block(0, top - (8 - k) * UI, width, UI, sceneColors.band, 0.1 * k);
+  block(0, top, width, bandHeight, sceneColors.band, 0.85);
+  const left = Math.round((width - limit * unit) / 2);
+  text(speaker, left, top + 4 * UI, sceneColors.name, 1, true);
+  let remaining = shown;
+  lines.forEach((line, k) => {
+    const visible = line.slice(0, Math.max(0, remaining));
+    remaining -= line.length + 1;
+    text(visible, left, top + 4 * UI + 7 * UI + k * lineHeight, introColors.text, size, true);
+  });
+  if (shown >= said.length) text(prompt, left + limit * unit - textWidth(prompt) * UI, height - 7 * UI, introColors.prompt, 1, true);
+}
+
+// A short line said in passing, over the one who says it at (x, y) in game pixels, fading in and out with `alpha`
+export function drawBark(frame: Uint8ClampedArray, viewWidth: number, viewHeight: number, said: string, x: number, y: number, alpha: number): void {
+  out = frame; width = viewWidth; height = viewHeight;
+  const lines = wrap(said, 90), lineHeight = 7 * UI;
+  const top = Math.round(y - lines.length * lineHeight);
+  lines.forEach((line, k) => {
+    const lineX = Math.round(Math.min(Math.max(x - textWidth(line) * UI / 2, 4), width - textWidth(line) * UI - 4));
+    text(line, lineX, top + k * lineHeight, introColors.text, 1, true, alpha);
+  });
+}

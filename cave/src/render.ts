@@ -9,6 +9,7 @@ import type { Lurker } from './lurkers.ts';
 import type { Party } from './parties.ts';
 import type { Caravan } from './caravans.ts';
 import type { Newcomer } from './newcomers.ts';
+import type { Protagonist, Opening } from './protagonist.ts';
 import type { SampleRegion } from './light.ts';
 import type { Color, PlacedTent, Point, RiftPixel, TentModel } from './static.ts';
 import { WORKING, FORGE_CREW, MINE_CREW, canWork } from './people.ts';
@@ -447,7 +448,8 @@ export interface FuelMark { i: number; j: number; fuel: number }
 export interface StockMark { i: number; j: number; share: number; kind: BarKind; above?: number }
 export interface PartyMark { party: Party; chosen: boolean }
 // `text` is the hint for the HUD, which the renderer doesn't draw
-export interface Overlay { footprint?: FootprintMark; range?: Set<TileKey>; party?: PartyMark; fuel?: FuelMark; stock?: StockMark; text?: string }
+export interface HeroMark { chosen: boolean }
+export interface Overlay { footprint?: FootprintMark; range?: Set<TileKey>; party?: PartyMark; hero?: HeroMark; fuel?: FuelMark; stock?: StockMark; text?: string }
 export type DrawOver = (pixels: Uint8ClampedArray, width: number, height: number) => void;
 export function render(now: number, overlay: Overlay | null, between: number, drawOver?: DrawOver): void {
   const camX = camera.x, camY = camera.y;
@@ -563,6 +565,8 @@ export function render(now: number, overlay: Overlay | null, between: number, dr
       const i = caravan.fromI + (caravan.i - caravan.fromI) * between, j = caravan.fromJ + (caravan.j - caravan.fromJ) * between;
       return { depth: depthOf(Math.floor(i), Math.floor(j)) + 0.5, draw: () => drawParty(caravan, i, j, now) };
     }),
+    ...openingSprites(now),
+    ...(world.protagonist && world.protagonist.health > 0 ? [heroSprite(world.protagonist, between, now)] : []),
     ...(world.lurkers ?? []).map(lurker => {
       const i = lurker.fromI + (lurker.i - lurker.fromI) * between, j = lurker.fromJ + (lurker.j - lurker.fromJ) * between;
       return { depth: depthOf(Math.floor(i), Math.floor(j)) + 0.5, draw: () => { throughRock = false; drawLurker(lurker, i, j, now); throughRock = true; } };
@@ -575,6 +579,7 @@ export function render(now: number, overlay: Overlay | null, between: number, dr
   for (const fissure of world.fissures) drawFissure(fissure, now);
   drawGhosts();
   if (anyUnknown) drawFog(camX, camY);
+  drawFireThroughFog(now);
 
   if (overlay?.footprint) {
     const footprint = overlay.footprint;
@@ -585,6 +590,7 @@ export function render(now: number, overlay: Overlay | null, between: number, dr
   }
   if (overlay?.range) drawRange(overlay.range);
   if (overlay?.party) drawPartyMarks(overlay.party, between);
+  if (overlay?.hero && world.protagonist) drawHeroMarks(world.protagonist, overlay.hero, between);
   if (overlay?.fuel) drawFuelBar(overlay.fuel);
   if (overlay?.stock) drawStockBar(overlay.stock);
 
@@ -950,14 +956,14 @@ const offsetOnScreen = (dx: number, dy: number): [number, number] => [(dx / HALF
 
 // The party at (i, j): one person behind the donkey on its far side, the donkey, one behind it, and one in front
 // carrying the lantern on a pole, which glows while it burns. A caravan has two people: no one on the far side.
-function drawParty(party: Party | Caravan, i: number, j: number, now: number) {
+function drawParty(party: Pick<Party | Caravan, 'people' | 'path' | 'facing' | 'light' | 'phase'> & { follows?: boolean }, i: number, j: number, now: number) {
   const [x, y] = iso(i, j);
   const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y), facing = party.facing;
   if (sx < -20 || sy < -20 || sx > VIEW_W + 20 || sy > VIEW_H + 20) return;
   const walking = party.path.length > 0 && !reducedMotion;
   const person = (index: number): Figure => ({ ...party.people[index], path: party.path, task: null, carrying: false });
   const at = (dx: number, dy: number): [number, number] => { const [di, dj] = offsetOnScreen(dx * facing, dy); return [i + di, j + dj]; };
-  const threeOfThem = party.people.length > 2;
+  const threeOfThem = party.people.length > 2, alone = party.people.length === 0;
   if (threeOfThem) drawPerson(person(1), ...at(-1, -3), now);
   // The donkey, its pixels marked for the ghosts like a person's
   const shade = shadedByLight(lightAt(i - 0.5, j - 0.5));
@@ -977,10 +983,13 @@ function drawParty(party: Party | Caravan, i: number, j: number, now: number) {
   rows.forEach((row, r) => {
     for (let c = 0; c < row.length; c++) if (row[c] !== '.') draw(sx + (c - 5) * facing, sy - rows.length + r, shade(donkeyColors[row[c]]));
   });
+  // A donkey on its own (the dead man's, waiting) has nobody round it
+  if (alone) return;
   drawPerson(person(threeOfThem ? 2 : 1), ...at(-9, 1), now);
-  // The leader, with the lantern held up on a pole in front
+  // The leader, with the lantern held up on a pole in front; those who follow the protagonist go by their lantern
   const [leaderI, leaderJ] = at(7, 1);
   drawPerson(person(0), leaderI, leaderJ, now);
+  if ('follows' in party && party.follows) return;
   const [lx, ly] = iso(leaderI, leaderJ);
   const poleX = Math.round(lx - camera.x) + 2 * facing, poleY = Math.round(ly - camera.y);
   const leaderDepth = depthOf(Math.floor(leaderI), Math.floor(leaderJ)) + 1;
@@ -1015,6 +1024,110 @@ function drawPartyMarks({ party, chosen }: PartyMark, between: number) {
   const goal = party.path[party.path.length - 1];
   if (goal) outline(Math.floor(goal.i), Math.floor(goal.j), 0.5);
 }
+
+// ---------- The protagonist and the opening ----------
+
+// Where cave point (i, j) is on screen, for what is drawn over the frame (a bark over whoever says it)
+export const screenOf = (i: number, j: number): [number, number] => { const [x, y] = iso(i, j); return [Math.round(x - camera.x), Math.round(y - camera.y)]; };
+
+// The protagonist: a person in a hooded cloak, a pixel taller than the others, holding their lantern out at their
+// side. The cloak is a muted moss green, darker than the floor in firelight and warm-free, so they are told apart
+// from their people at a glance.
+const heroRows = ['.k.', 'kkk', 'ksk', 'kkk', 'kck', 'kkk'];
+const heroColors: Record<string, Color> = { k: rgb('#3f5a44'), s: rgb('#c49a78'), c: rgb('#6b5a3a') };
+function heroSprite(hero: Protagonist, between: number, now: number) {
+  const i = hero.fromI + (hero.i - hero.fromI) * between, j = hero.fromJ + (hero.j - hero.fromJ) * between;
+  return { depth: depthOf(Math.floor(i), Math.floor(j)) + 0.5, draw: () => drawHero(hero, i, j, now) };
+}
+function drawHero(hero: Protagonist, i: number, j: number, now: number) {
+  const [x, y] = iso(i, j);
+  const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y);
+  if (sx < -10 || sy < -4 || sx > VIEW_W + 10 || sy > VIEW_H + 12) return;
+  const shade = shadedByLight(lightAt(i - 0.5, j - 0.5));
+  const depth = depthOf(Math.floor(i), Math.floor(j)) + 1;
+  const step = hero.path.length && !reducedMotion ? Math.floor(now / 180) % 2 : 0;
+  const rows = [...heroRows, ...walkingLegs[step]];
+  const palette: Record<string, Color> = { k: shade(heroColors.k), s: shade(heroColors.s), c: shade(heroColors.c), p: shade(trousers), b: shade(boots) };
+  const draw = (px: number, py: number, color: Color) => {
+    if (px < 0 || py < 0 || px >= VIEW_W || py >= VIEW_H) return;
+    ghost[py * VIEW_W + px] = put(px, py, color, 1, depth) ? SHOWN : HIDDEN;
+  };
+  put(sx - 1, sy, [0, 0, 0], 0.35, depth); put(sx, sy, [0, 0, 0], 0.35, depth); put(sx + 1, sy, [0, 0, 0], 0.35, depth);
+  rows.forEach((row, r) => {
+    for (let c = 0; c < 3; c++) if (row[c] !== '.') draw(sx - 1 + c, sy - rows.length + r, palette[row[c]]);
+  });
+  // The lantern, held out on the side they face
+  const lx = sx + 2 * hero.facing, ly = sy - 5, burning = hero.light > 0;
+  if (burning) {
+    const flicker = reducedMotion ? 0 : Math.sin(now * 0.006 + hero.phase) * 0.06;
+    glow(lx, ly + 1, fireGlow, 8, 0.35 + 0.3 * fireStrength(hero.light) + flicker, depth);
+  }
+  draw(lx, ly - 1, shade(lanternFrame));
+  draw(lx, ly, burning ? lanternCore : shade(lanternDark)); draw(lx, ly + 1, burning ? lanternLit : shade(lanternDark));
+}
+
+// Over the protagonist when hovered or chosen: their lantern, coloured like a fire's fuel, and their health in red
+// under it; for the chosen one also their tile and where they are going
+function drawHeroMarks(hero: Protagonist, { chosen }: HeroMark, between: number) {
+  const i = hero.fromI + (hero.i - hero.fromI) * between, j = hero.fromJ + (hero.j - hero.fromJ) * between;
+  const [sx, sy] = screenOf(i, j);
+  drawBar(sx, sy - 18, hero.light, hero.light > 0.5 ? validColor : hero.light > 0.2 ? barAmber : invalidColor);
+  if (hero.health < 1) drawBar(sx, sy - 14, hero.health, healthRed);
+  if (!chosen) return;
+  const outline = (ti: number, tj: number, alpha: number) => {
+    const corners = [iso(ti, tj), iso(ti + 1, tj), iso(ti + 1, tj + 1), iso(ti, tj + 1)];
+    for (let k = 0; k < 4; k++) line(corners[k], corners[(k + 1) % 4], validColor, alpha);
+  };
+  outline(Math.floor(i), Math.floor(j), 0.6);
+  const goal = hero.path[hero.path.length - 1];
+  if (goal) outline(Math.floor(goal.i), Math.floor(goal.j), 0.5);
+}
+const healthRed = rgb('#d8432f');
+
+// The dead man, on his side in the dirt with his cold lantern beside him; the donkey waiting by him until it is found;
+// the three survivors round their fire, and the fire itself, until they join
+const deadRows = ['..cccpb', 'hscccpb'];
+function openingSprites(now: number): { depth: number; draw: () => void }[] {
+  const opening = world.opening;
+  if (!opening) return [];
+  const sprites = [{ depth: depthOf(opening.dead.i, opening.dead.j) + 0.4, draw: () => drawDead(opening) }];
+  if (opening.stage === 'alone') {
+    const { i, j } = opening.donkey, donkey = { people: [], path: [], facing: -1, light: 0, phase: 0 };
+    sprites.push({ depth: depthOf(i, j) + 0.5, draw: () => drawParty(donkey, i + 0.5, j + 0.5, now) });
+  }
+  const { i, j } = opening.fire;
+  sprites.push({ depth: depthOf(i, j), draw: () => drawFlames({ key: keyOf(i, j), i, j, kind: 'fire', phase: 37, fuel: opening.fuel, settlement: undefined }, now) });
+  opening.survivors.forEach((looks, k) => {
+    const spot = opening.spots[k];
+    sprites.push({ depth: depthOf(Math.floor(spot.i), Math.floor(spot.j)) + 0.5, draw: () => drawPerson({ ...looks, path: [], task: null, carrying: false }, spot.i, spot.j, now) });
+  });
+  return sprites;
+}
+function drawDead(opening: Opening) {
+  const [x, y] = iso(opening.dead.i + 0.5, opening.dead.j + 0.5);
+  const sx = Math.round(x - camera.x) - 3, sy = Math.round(y - camera.y) - 1;
+  if (sx < -10 || sy < -10 || sx > VIEW_W + 10 || sy > VIEW_H + 10) return;
+  const shade = shadedByLight(lightAt(opening.dead.i, opening.dead.j));
+  const depth = depthOf(opening.dead.i, opening.dead.j) + 1;
+  const looks = opening.deadLooks;
+  const palette: Record<string, Color> = { h: shade(colorOf(looks.hair)), s: shade(colorOf(looks.skin)), c: shade(colorOf(looks.shirt)), p: shade(trousers), b: shade(boots) };
+  deadRows.forEach((row, r) => {
+    for (let c = 0; c < row.length; c++) if (row[c] !== '.') put(sx + c, sy + r, palette[row[c]], 1, depth);
+  });
+  // The lantern, fallen over and out
+  put(sx + 8, sy + 1, shade(lanternFrame), 1, depth); put(sx + 9, sy + 1, shade(lanternDark), 1, depth); put(sx + 10, sy + 1, shade(lanternFrame), 1, depth);
+}
+
+// The survivors' fire as a speck of flame in the unknown, drawn over the fog: the first thing the player sees of them
+function drawFireThroughFog(now: number) {
+  const opening = world.opening;
+  if (!opening || opening.fuel <= 0 || world.seen[keyOf(opening.fire.i, opening.fire.j)] >= 200) return;
+  const [sx, sy] = screenOf(opening.fire.i + 0.5, opening.fire.j + 0.5);
+  const flicker = reducedMotion ? 0 : Math.sin(now * 0.004) * 0.08 + Math.sin(now * 0.011) * 0.05;
+  glow(sx, sy - 2, fireGlow, 4, 0.3 + flicker, Infinity);
+  put(sx, sy - 2, emberSpeck, 0.9);
+}
+const emberSpeck = rgb('#ffb85c');
 
 // ---------- Magma vents ----------
 

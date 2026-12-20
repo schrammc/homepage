@@ -11,6 +11,7 @@ import { footprintInRange, tooCloseToAnother } from './range.ts';
 import { updatePeople, updateWorks, doorSpots } from './people.ts';
 import { updateLurkers } from './lurkers.ts';
 import { updateParties, PARTY_SUPPLIES } from './parties.ts';
+import { updateProtagonist, updateOpening } from './protagonist.ts';
 import { updateCaravans } from './caravans.ts';
 import { updateNewcomers, leaveOne } from './newcomers.ts';
 import { updateBlackdamp, smothering } from './blackdamp.ts';
@@ -26,6 +27,8 @@ const BARREN_GRASS = 0.4, BARREN_GRASS_AT_MOST = 0.3;
 export function step(): TileKey[] {
   world.time += STEP;
   burnFires(STEP / 1000);
+  updateOpening(STEP);
+  updateProtagonist(STEP);
   updateParties(STEP);
   updateCaravans(STEP);
   updatePeople(STEP);

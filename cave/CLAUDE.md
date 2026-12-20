@@ -38,6 +38,9 @@ uses it.
 - `explored.ts` – what the player has seen of the cave: the fog over the unknown.
 - `parties.ts` – exploration parties: a donkey, three people and a lantern, walked through the dark to found a
   settlement.
+- `protagonist.ts` – the protagonist (the one the player steers: a lantern, health, walking) and the opening laid out
+  from the seed (the dead man and his donkey, the survivors at their dying fire).
+- `scenes.ts` – the story's scenes and barks, as data: who says what.
 - `caravans.ts` – trading posts' caravans: two people, a donkey and a lantern, carrying goods on routes the player
   sets.
 - `ruins.ts` – the dwarves' ruins: outposts, settlements or cities laid over the cave from the seed, their buildings,
@@ -82,7 +85,9 @@ needs a third kind of action (clicking to harvest, steering a soldier, selling b
 
 Exceptions are made on purpose and named here; there will probably be others. **The exploration party**
 (December 2026) is steered by hand: the player walks it through the dark and says where it founds a new
-settlement. Settlements are meant to stay small and apart, and something has to carry a new one out into the dark.
+settlement. Settlements are meant to stay small and apart, and something has to carry a new one out into the dark. **The
+protagonist** (December 2026, a prototype) is steered by hand too: they carry the story, meet people and lead them
+(see Protagonist and opening).
 
 - **Infrastructure** is everything built or taken away: fires (light is what you build), campgrounds (room for people,
   not people), stockpiles, fields,
@@ -444,13 +449,14 @@ the light pass, the halos around flames and the tent candles dithered against th
   the new game's cave, dimmed and paused (`STORY` and `storyFaded` in `main.ts`, drawn by `drawIntro` in `hud.ts` in
   the HUD's pixel font, twice its size in a window 560 game pixels wide and more): "It is the year 1038 of the Second
   Era. The last stronghold of the dwarves has fallen to the dark that rose from below. The survivors wander the
-  caverns, hiding, searching for light. This is the story of a party that is alone in the dark." It explains why
+  caverns, hiding, searching for light. This is the story of one who is alone in the dark." (It said "a party" until the protagonist.) It explains why
   people wander in from the dark. "Click to skip" fades in below it, then reads "Click to begin". A click or any key
   but M starts the game at any moment. With reduced motion the text is there at once with the drum. The cave's own
   sounds wait through the black and come in with the fade (`storySound` in `sound.ts` holds `master` at nothing and
   ramps it up; skipping brings them back at once, `storyOver`). Revised from Christof's first draft (light instead of
   hope, alone instead of stranded). The people are drawn as humans for now, which the story doesn't explain yet.
-  **Game Over** (December 2026): the game is lost when nobody is left and nobody can come (`anyoneLeft` in
+  **Game Over** (December 2026): the game is lost when the protagonist dies, or, once the survivors have joined them,
+  when nobody is left and nobody can come (`anyoneLeft` in
   `newcomers.ts`): no one living in a camp or on the way in, no exploration party, and no camp that could still take
   someone in (a free lit bed and food to spare; nobody eats in an empty camp, so it waits until its light goes out or
   the lurkers eat its potatoes). Caravans don't count. Three seconds later (`GAME_OVER_AFTER`, so a party taken or the
@@ -527,6 +533,8 @@ the light pass, the halos around flames and the tent candles dithered against th
   holding a lantern on a pole. The game starts with one and nothing built, where the first fire would have stood
   (generate() still picks that spot, by mushroom beds; soil may be far) and chosen, so the first click sends it.
   The opening hint says that fields need soil and to lead the party to some.
+  Since the protagonist (see Protagonist and opening) the game starts with them alone instead; the first party is the
+  one that follows them after the opening, and founds the first camp the same way (Enter, with the protagonist chosen).
   A settlement equips more with the Party tool (6): 20 stalks, 10 potatoes and three of its people (`takeResidents`,
   the last beds first; refused while it has fewer than three living there), set out from a lit tile in its range. The
   game's first party is three people from nowhere.
@@ -552,6 +560,31 @@ the light pass, the halos around flames and the tent candles dithered against th
   leader in front with the lantern, glowing while it burns. The hint says when the lurkers took a party; when that
   was the last of the game, Game Over follows (see Start screen). A camp holds 10 minutes on the party's
   potatoes, so the first field is the first job (the starting base had 15).
+- **Protagonist and opening** (`protagonist.ts`, `scenes.ts`, December 2026; a first prototype of "A protagonist"
+  below, without powers or path choices). The game starts with the protagonist alone where the first fire would have
+  stood, chosen: a click sends them, through the dark as through the light (0.8 tiles a second alone, a party's 0.6
+  with followers, 0.32 groping with their lantern out). Their lantern is a party's (4 minutes in the dark, filling in a
+  fire's or vent's light). With it out in the dark the lurkers hunt them like a lost party, but a catch is a blow, not
+  the end: a quarter of their health (`PROTAGONIST_STRUCK`), the hunters run off, and no lurker strikes again for 15 s
+  (`STRUCK_GAP`); health comes back in place light over two minutes. Four blows kill: standing still in the dark,
+  about 70 s after the lantern went out on three caves. Their death ends the game. Drawn as a person a pixel taller in
+  a hooded moss-green cloak, holding the lantern out on the side they face; hovering or choosing them shows bars for
+  the lantern and health. They don't gather, carry or build, and stay a unit of their own after founding.
+  **The opening** (`placeOpening`, from random numbers of its own, so nothing else moved): the survivors' fire on open
+  floor 22–32 steps of walking from the start (`FIRE_AT`), and on the way there, 8–12 steps out, a dead man on his side
+  with his lantern out, his donkey beside him (`DEAD_AT`). The fire burns at 0.16 (`OPENING_FIRE_FUEL`), a small circle
+  of light the lurkers close round, and never goes out before the scene; its glow doesn't reveal the fog, but a speck
+  of it shows through the unknown from the start (`drawFireThroughFog`). Reaching the dead man (`FINDS_WITHIN`) the
+  protagonist says "His light went out..." (a bark, over them for 4.5 s) and the donkey follows them from then on: a
+  party with no people and `follows`, which walks to them when more than 1.5 tiles off and shares their lantern (it is
+  no light of its own). Reaching the fire without the donkey, the survivors say once that Yarrick went out with it.
+  With it, a scene plays (`AT_THE_FIRE` in scenes.ts): the game paused, the camera on the fire, a dark band at the
+  foot of the view with the speaker's name in gold and the line in the story's parchment, letter by letter (32 a
+  second, a line can wait a beat first), a click, Enter or Space for the whole line or the next, Escape to skip.
+  Afterwards the three join the donkey's party (`survivorsJoin`), the fire dies out over 45 s, and Enter with the
+  protagonist chosen founds the first camp (not within a second of the scene's end, so Enter pressed through the
+  lines doesn't found it). A cave with no room for the opening starts the protagonist with their party. The survivors'
+  names (Maren, Oswin) and the protagonist's label ("You") are placeholders.
 - **Trading posts** (`caravans.ts`, December 2026): a stall of planks under an awning striped red and cream, 2 × 2,
   6 stalks, one to a settlement ("Mossnook has its trading post already"). It goes by its camp's name (see Camp
   names), so routes read from camp to camp.
@@ -1022,7 +1055,8 @@ the light pass, the halos around flames and the tent candles dithered against th
   the lurkers (their calm included), the fissures (new ones open during a game) with when the next opens, the
   blackdamp on every tile, the camps' names, the tally and what has been seen; about 390 KB, nearly all of it grass and blackdamp. Derived
   things (occupancy, light, ranges, the lurkers' fields, the static layer) are worked out again. A save names its
-  format (`dark-cave`) and version (`SAVE_VERSION`, 18 since the brutes). Since December 2026 only a save of the current version loads:
+  format (`dark-cave`) and version (`SAVE_VERSION`, 19 since the protagonist and the opening, which are saved as
+  they are). Since December 2026 only a save of the current version loads:
   saves aren't kept anywhere yet, so a change to the state raises `SAVE_VERSION` without steps to bring older saves
   up to date (until then there were such steps, from version 1 to 11). A save that isn't one, is of another
   version, or is for another cave size is refused before anything is touched ("This game was saved by an older
@@ -1142,7 +1176,8 @@ ending is complete and worth seeing, a tragedy rather than a fail screen. The di
   still judged by whether it makes the colony more interesting to run. The places the endings need (a shaft or a
   sealed stair, the pit or one special rift) would come from the seed like the ruins, far from the start.
 
-**A protagonist (being considered, not decided).** A character the player controls, who carries the story. Their
+**A protagonist (being considered, not decided; a first prototype without powers exists, see Protagonist and
+opening).** A character the player controls, who carries the story. Their
 weight is access, not strength: only they can talk to certain people, make certain choices and learn certain things.
 The colony stays the core of the game, and the protagonist gives it meaning.
 
@@ -1213,7 +1248,8 @@ the checks that open the page start Vite's dev server on a free port and import 
 - `node tools/check.ts snapshots <dir>` plays a fixed scenario on seed 424242 (build fires and tents,
   wait 40 s, remove a fire, pan) on Playwright's fake clock with a seeded `Math.random`, and saves the canvas
   at its own size (700 × 425 in the check's 1400 × 850 window) after each step. The game starts with an
-  exploration party, so the scenario first presses Enter to found the camp (`1-founded`, with the box to name it), then
+  exploration party, so the scenario first lets the three survivors join the protagonist where they stand (skipping
+  the opening), then presses Enter to found the camp (`1-founded`, with the box to name it), then
   Enter again to keep the name offered. The same code always gives the same pixels.
 - `node tools/check.ts compare <dirA> <dirB>` counts differing pixels. A refactor that should change
   nothing must come out identical: take snapshots before and after.
@@ -1257,7 +1293,8 @@ the checks that open the page start Vite's dev server on a free port and import 
   second at 130–150 ms became a redraw of 0.8 ms, and the slowest frame went from 153 to 17 ms. With a fire
   on every fourth tile of that cave, a frame took 58 ms and now takes 27 ms (light only for what is on
   screen). On the cave of 56 × 56 nothing got slower.
-- `node tools/check.ts roundtrip` saves five games after 4 minutes, plays each on for 4 more, then plays
+- `node tools/check.ts roundtrip` saves five games (with the protagonist sent off into the dark and the opening laid
+  out) after 4 minutes, plays each on for 4 more, then plays
   another cave, loads the save and plays the same 4 minutes: both must end the same, down to every number (they
   do, a lost base included; leaving out the random state is caught). Each game also sends an exploration party into
   the dark, whose lantern goes out as the game is saved, so the lurkers hunt it across the save, and founds a second camp about

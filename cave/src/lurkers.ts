@@ -26,6 +26,8 @@ import type { Ruin } from './ruins.ts';
 import type { TileKey, BuildingType } from './world.ts';
 import type { CostField, TileStep } from './paths.ts';
 import type { Party } from './parties.ts';
+import { protagonistLost, strikeProtagonist } from './protagonist.ts';
+import type { Protagonist } from './protagonist.ts';
 import type { Caravan } from './caravans.ts';
 import type { Newcomer } from './newcomers.ts';
 
@@ -197,7 +199,7 @@ function updateFields(): void {
   const prey = travellers();
   toCaravan = prey.length ? walkingDistances(prey.map(traveller => keyOf(Math.floor(traveller.i), Math.floor(traveller.j))), STALKS_WITHIN, unsheltered).cost : null;
   // A party with its lantern out, in the dark: the HUNTERS lurkers nearest to it, wherever they are, go for it
-  const lost = lostParties();
+  const lost: { i: number; j: number }[] = [...lostParties(), ...lostHero()];
   toParty = lost.length ? walkingDistances(lost.map(party => keyOf(Math.floor(party.i), Math.floor(party.j))), Infinity, dark).cost : null;
   if (toParty && world.lurkers) {
     const field = toParty, costAt = (lurker: Lurker) => field[keyOf(Math.floor(lurker.i), Math.floor(lurker.j))];
@@ -227,6 +229,9 @@ const denAt = (tile: TileKey): number | null => {
 };
 
 const lostParties = (): Party[] => world.parties.filter(party => party.light === 0 && dark(Math.floor(party.i), Math.floor(party.j)));
+// The protagonist, with their lantern out in the dark and not just struck: hunted like a lost party, but a catch is a
+// blow, not the end (protagonist.ts)
+const lostHero = (): Protagonist[] => (protagonistLost() && dark(Math.floor(world.protagonist!.i), Math.floor(world.protagonist!.j)) ? [world.protagonist!] : []);
 
 // The neighbouring dark tile furthest from the light, for withdrawing, or null
 function awayFromLight(i: number, j: number): TileStep | null {
@@ -404,14 +409,19 @@ function updateLurker(lurker: Lurker, delta: number): void {
       lurker.until = world.time;
     }
   } else if (lurker.state === 'hunt') {
-    // The lost party nearest to it: caught once it is that close, and gone
-    let party: Party | null = null, distance = Infinity;
-    for (const lost of lostParties()) {
+    // The lost party nearest to it: caught once it is that close, and gone. The protagonist is struck instead, and
+    // every hunter runs off.
+    let party: Party | Protagonist | null = null, distance = Infinity;
+    for (const lost of [...lostParties(), ...lostHero()]) {
       const away = Math.hypot(lost.i - lurker.i, lost.j - lurker.j);
       if (away < distance) { party = lost; distance = away; }
     }
     if (!party || !toParty || !Number.isFinite(toParty[tile])) { lurker.state = 'rest'; lurker.until = world.time; return; }
-    if (distance < CATCHES_WITHIN) {
+    if (distance < CATCHES_WITHIN && party === world.protagonist) {
+      if (strikeProtagonist()) for (const hunter of world.lurkers!) if (hunter.state === 'hunt') runOff(hunter);
+      return;
+    }
+    if (distance < CATCHES_WITHIN && 'people' in party) {
       world.parties.splice(world.parties.indexOf(party), 1);
       world.tally.partiesLost++;
       lurker.state = 'rest'; lurker.until = world.time + between(REST_SECONDS);

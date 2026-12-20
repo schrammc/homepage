@@ -3,7 +3,7 @@
 // The cave itself (rock, wall heights, stalagmites, where the mushroom beds are) follows from the seed, so it isn't
 // stored: loading generates the cave from the seed again and then puts back everything that changes while the game
 // runs. That is the clock, the simulation's random numbers, the grass, the mushrooms, every object, the people,
-// the exploration parties, the caravans, the newcomers, the lurkers, the fissures (new ones open) and the blackdamp, the tally,
+// the exploration parties, the protagonist and the opening round their start, the caravans, the newcomers, the lurkers, the fissures (new ones open) and the blackdamp, the tally,
 // and what the player has seen of the cave. What is worked out from the state (occupancy, light, ranges, the lurkers' fields,
 // the static picture) isn't stored either; it is worked out again after loading.
 //
@@ -21,12 +21,13 @@ import { refreshFields } from './lurkers.ts';
 import type { TileKey, Building, Tally, Fissure, SeededRandom } from './world.ts';
 import type { Person } from './people.ts';
 import type { Party } from './parties.ts';
+import type { Protagonist, Opening } from './protagonist.ts';
 import type { Caravan } from './caravans.ts';
 import type { Newcomer } from './newcomers.ts';
 import type { Lurker } from './lurkers.ts';
 
 export const SAVE_FORMAT = 'dark-cave';
-export const SAVE_VERSION = 18;
+export const SAVE_VERSION = 19;
 
 // What isn't the world's but is saved with it, such as where the camera looks
 export type SaveExtra = Record<string, unknown>;
@@ -50,6 +51,8 @@ export interface SavedGame {
   objects: [TileKey, Building][];
   people: SavedPerson[];
   parties: Party[];
+  protagonist: Protagonist | null;
+  opening: Opening | null;
   caravans: Caravan[];
   newcomers: Newcomer[];
   newcomerDue: Record<number, number>;
@@ -104,6 +107,8 @@ export function saveGame(extra: SaveExtra = {}): SavedGame {
     // A person's mushroom bed is a reference to the patch; stored as its place in the list
     people: world.people.map(person => ({ ...copy({ ...person, patch: null }), patch: person.patch ? patchIndex.get(person.patch)! : null })),
     parties: copy(world.parties),
+    protagonist: copy(world.protagonist),
+    opening: copy(world.opening),
     caravans: copy(world.caravans),
     newcomers: copy(world.newcomers),
     newcomerDue: copy(world.newcomerDue),
@@ -151,6 +156,8 @@ export function loadGame(saved: unknown): SaveExtra {
   world.objects = new Map(data.objects.map(([key, object]) => [key, copy(object)]));
   world.people = data.people.map(person => ({ ...copy(person), patch: person.patch === null ? null : world.fungus[person.patch] }));
   world.parties = copy(data.parties);
+  world.protagonist = copy(data.protagonist);
+  world.opening = copy(data.opening);
   world.caravans = copy(data.caravans);
   world.newcomers = copy(data.newcomers);
   world.newcomerDue = copy(data.newcomerDue);

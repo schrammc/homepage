@@ -24,6 +24,9 @@ export interface Party {
   light: number; facing: number; phase: number; people: Looks[];
   // The settlement it founded, once it has (simulation.js, foundCamp)
   settlement?: number;
+  // The party that walks with the protagonist (protagonist.ts): it has no lantern of its own, shares theirs, and is
+  // led by them, not sent
+  follows?: boolean;
 }
 
 export const PARTY_LIGHT_SECONDS = 240;  // as long as a fire burns
@@ -59,25 +62,32 @@ export function sendParty(party: Party, i: number, j: number): boolean {
 export function updateParties(delta: number): void {
   for (const party of world.parties) {
     party.fromI = party.i; party.fromJ = party.j;
+    // The protagonist's party keeps close to them and shares their lantern (protagonist.ts): it only walks here
+    if (party.follows) { walkOn(party, delta); continue; }
     const before = partyStrength(party), burns = delta / 1000 / PARTY_LIGHT_SECONDS;
     if (inPlaceLight(Math.floor(party.i), Math.floor(party.j))) party.light = Math.min(1, party.light + burns * PARTY_REFILLS);
     else party.light = Math.max(0, party.light - burns);
     if (partyStrength(party) !== before) world.lightChanges++;
     // Without light it goes nowhere: it huddles where it is and waits
     if (party.light === 0) party.path = [];
-    if (!party.path.length) continue;
-    const tileI = Math.floor(party.i), tileJ = Math.floor(party.j);
-    let distance = PARTY_SPEED * delta;
-    while (party.path.length) {
-      const target = party.path[0], di = target.i - party.i, dj = target.j - party.j, left = Math.hypot(di, dj);
-      // Facing where it goes on screen, which runs along i - j
-      if (Math.abs(di - dj) > 0.01) party.facing = di - dj > 0 ? 1 : -1;
-      if (left > distance) { party.i += di / left * distance; party.j += dj / left * distance; break; }
-      party.i = target.i; party.j = target.j; distance -= left;
-      party.path.shift();
-    }
-    if (Math.floor(party.i) !== tileI || Math.floor(party.j) !== tileJ) world.lightChanges++;
+    walkOn(party, delta);
   }
+}
+
+// A party walks on along its path, if it has one. Its light follows it tile by tile.
+function walkOn(party: Party, delta: number): void {
+  if (!party.path.length) return;
+  const tileI = Math.floor(party.i), tileJ = Math.floor(party.j);
+  let distance = PARTY_SPEED * delta;
+  while (party.path.length) {
+    const target = party.path[0], di = target.i - party.i, dj = target.j - party.j, left = Math.hypot(di, dj);
+    // Facing where it goes on screen, which runs along i - j
+    if (Math.abs(di - dj) > 0.01) party.facing = di - dj > 0 ? 1 : -1;
+    if (left > distance) { party.i += di / left * distance; party.j += dj / left * distance; break; }
+    party.i = target.i; party.j = target.j; distance -= left;
+    party.path.shift();
+  }
+  if (Math.floor(party.i) !== tileI || Math.floor(party.j) !== tileJ) world.lightChanges++;
 }
 
 // The party on tile (i, j) or right beside it, the nearest, or null: the sprite is small, so a click near it counts
