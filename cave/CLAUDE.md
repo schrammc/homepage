@@ -1129,7 +1129,23 @@ certain things. The colony stays the core of the game, and the protagonist gives
     lived near the dark, how well fed it is and how close the damp is, so earlier play shapes who follows. Afterwards
     the game is almost a different one (hiding, leading, maybe raiding), perhaps only as this path's late game, with
     the early game the same for everyone.
-  - **Magic:** the people come to fear the protagonist; some flee, and the rituals ask for sacrifices.
+  - **Magic: the villain's path (a possible version).** The one path that promises a clear win over the dark: it
+    lets the player **seal rifts**, removing a source of the damp for good, which nothing else can do. Fire holds the
+    dark back, symbiosis belongs to it, magic ends it. That promise is why anyone would walk it.
+    - **One settlement is kept.** The protagonist turns one settlement to their side. The others turn away because of
+      what is done there. Unlike the symbiosis split, the player decides this, and the blame is theirs.
+    - **Human sacrifice keeps it running.** Sacrificing their own people shrinks the stronghold, a slow trap, so the
+      people come from outside: raids on the settlements that turned away. The magic stronghold preys on its former
+      friends. Shown indirectly, as the rest of the game is: a small figure walks into the pit's light, a cold flash,
+      one fewer person. No gore. The power should be strong enough to tempt.
+    - **It escalates.** The damp hates magic, so every seal makes the remaining rifts surge harder (one value, how
+      disturbed the damp is, see the rule for the damp above). Bigger and later seals cost more sacrifices. The closer
+      the player gets, the more violent the cave becomes.
+    - **The last seal is the pit** before the great hall, where the dwarves tried the same and failed. The ruins warn
+      about this path the whole game.
+    - **The promise is real.** The player can win, and has become the dwarves on the way. A path that secretly can't
+      win would feel like a cheat; one that works is more unsettling. The stronghold hardens toward the look of the
+      ruins as it goes.
   - **Fire and technology:** quieter. Nothing dramatic is lost, but the path is bound to the economy: if the supply
     lines fail, so does it.
 - **Powers, if any, come later and stay few.** Ideas so far, at most one per path to start: magic, the protagonist
