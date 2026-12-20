@@ -944,12 +944,13 @@ function drawFissure(fissure, now) {
 // The fog itself, over everything on the ground and the people in it, after the light: rolling, billowing masses in
 // two layers of slow noise fixed to the cave, drifting at different speeds and directions, so it looks like banks
 // rolling over each other rather than a flat tint. The density (frameDamp) sets how thick it is: dark at the core,
-// fraying at the edge. Their crests catch a little cold grey, so the fog shows even in the dark; very occasionally a
-// small blue ripple runs through it, the rift's glow showing through, more often while a surge is out. In dithered
-// steps like the light. With reduced motion it stands still and doesn't ripple.
+// fraying at the edge. Their crests catch a little cold grey, so the fog shows even in the dark. Blue ripples spread
+// out through it from the rifts, the rift's glow showing through: a wave that follows the rift's shape, leaving its
+// edge and widening as it fades, one with each flash of a quiet fissure and one every RIPPLE_EVERY while a surge
+// stirs it. In dithered steps like the light. With reduced motion it stands still and doesn't ripple.
 const fogAmount = new Float32Array(GRID * GRID), fogCrest = new Float32Array(GRID * GRID), fogBlue = new Float32Array(GRID * GRID);
 const fogDark = rgb('#08090f'), fogLight = rgb('#262c3c'), fogRipple = rgb('#3cb4d8');
-const RIPPLE_CELL = 5, RIPPLE_SLOT = 700, RIPPLE_LIFE = 1400;
+const RIPPLE_LIFE = 2600, RIPPLE_SPEED = 2.6, RIPPLE_WIDTH = 0.26, RIPPLE_EVERY = 1800, RIPPLE_STIRRED = 0.3;
 
 // Smooth noise from 0 to 1 over a lattice of whole numbers
 function valueNoise(x, y, salt) {
@@ -960,28 +961,57 @@ function valueNoise(x, y, salt) {
   return top + (bottom - top) * sy;
 }
 
-// A blue ripple at world point (i, j): a ring that widens and fades within RIPPLE_LIFE. Each cell of the cave may have
-// one in each slot of time, by chance, at a place within the cell, fixed by the cell and the slot.
-function rippleAt(i, j, now, chance) {
-  const cellI = Math.floor(i / RIPPLE_CELL), cellJ = Math.floor(j / RIPPLE_CELL), slot = Math.floor(now / RIPPLE_SLOT);
+// The waves out of each fissure near the view this frame: its tiles' centres and the ages of its waves (0 to 1), or
+// none. A wave leaves with each flash (flashOf's slots, before its own reduced-motion check), and while the fissure
+// is stirred enough, one every RIPPLE_EVERY.
+function rippleSources(now, view) {
+  const sources = [];
+  for (const fissure of world.fissures) {
+    const centres = fissure.tiles.map(key => { const [i, j] = tileOf(key); return [i + 0.5, j + 0.5]; });
+    if (!centres.some(([i, j]) => i > view.i0 && i < view.i1 && j > view.j0 && j < view.j1)) continue;
+    const ages = [];
+    const flashSlot = Math.floor(now / FLASH_SLOT);
+    for (let back = 0; back * FLASH_SLOT < RIPPLE_LIFE + FLASH_SLOT; back++) {
+      const when = flashSlot - back;
+      if (hash(fissure.id, when, 91) >= FLASH_CHANCE) continue;
+      const age = (now - when * FLASH_SLOT - hash(fissure.id, when, 92) * (FLASH_SLOT - 100)) / RIPPLE_LIFE;
+      if (age >= 0 && age < 1) ages.push(age);
+    }
+    if (stirring(fissure) >= RIPPLE_STIRRED) {
+      for (let back = 0; back * RIPPLE_EVERY < RIPPLE_LIFE; back++) {
+        const age = ((now % RIPPLE_EVERY) + back * RIPPLE_EVERY) / RIPPLE_LIFE;
+        if (age < 1) ages.push(age);
+      }
+    }
+    if (ages.length) sources.push({ centres, ages });
+  }
+  return sources;
+}
+
+// How strongly the waves light world point (i, j): a ring at a distance from the rift's edge that grows with the
+// wave's age, fading as it goes
+const RIPPLE_REACH = 0.1 + RIPPLE_SPEED * RIPPLE_LIFE / 1000 + RIPPLE_WIDTH;
+function rippleAt(i, j, sources) {
   let strongest = 0;
-  for (let back = 0; back * RIPPLE_SLOT < RIPPLE_LIFE; back++) {
-    const when = slot - back;
-    if (hash(cellI * 131 + when, cellJ, 97) >= chance) continue;
-    const age = (now - when * RIPPLE_SLOT) / RIPPLE_LIFE;
-    if (age >= 1) continue;
-    const ci = (cellI + 0.25 + 0.5 * hash(cellI, cellJ * 7 + when, 98)) * RIPPLE_CELL, cj = (cellJ + 0.25 + 0.5 * hash(cellI * 7 + when, cellJ, 99)) * RIPPLE_CELL;
-    const ring = Math.abs(Math.hypot(i - ci, j - cj) - (0.2 + 0.9 * age));
-    if (ring < 0.35) strongest = Math.max(strongest, (1 - age) * (1 - ring / 0.35) * 0.6);
+  for (const { centres, ages } of sources) {
+    let nearest = Infinity;
+    for (const [ci, cj] of centres) nearest = Math.min(nearest, (i - ci) ** 2 + (j - cj) ** 2);
+    const fromEdge = Math.max(0, Math.sqrt(nearest) - 0.45);
+    if (fromEdge > RIPPLE_REACH) continue;
+    for (const age of ages) {
+      const ring = Math.abs(fromEdge - (0.1 + RIPPLE_SPEED * age * RIPPLE_LIFE / 1000));
+      if (ring < RIPPLE_WIDTH) strongest = Math.max(strongest, (1 - age) ** 1.5 * (1 - ring / RIPPLE_WIDTH) * 0.6);
+    }
   }
   return strongest;
 }
 
 function drawBlackdamp(now, { u0, u1, v0, v1 }, camX, camY) {
   const time = reducedMotion ? 0 : now;
-  // Ripples come a little more often while any fissure is out in a surge
-  const surging = world.fissures.some(fissure => stirring(fissure) > 0.5);
-  const chance = reducedMotion ? 0 : surging ? 0.05 : 0.018;
+  const sources = reducedMotion ? [] : rippleSources(now, {
+    i0: u0 / SAMPLES - MARGIN - RIPPLE_REACH - 1, i1: u1 / SAMPLES - MARGIN + RIPPLE_REACH + 1,
+    j0: v0 / SAMPLES - MARGIN - RIPPLE_REACH - 1, j1: v1 / SAMPLES - MARGIN + RIPPLE_REACH + 1,
+  });
   let any = false;
   for (let u = u0; u <= u1; u++) {
     const i = u / SAMPLES - MARGIN, row = u * GRID;
@@ -993,7 +1023,7 @@ function drawBlackdamp(now, { u0, u1, v0, v1 }, camX, camY) {
         + 0.4 * valueNoise(i * 0.85 - time * 0.00007, j * 0.85 + time * 0.00011, 502);
       fogAmount[at] = Math.min(0.92, density * (0.3 + billow));
       fogCrest[at] = Math.max(0, billow - 0.55) * 2.2 * Math.min(1, density * 1.5);
-      fogBlue[at] = chance && density > 0.25 ? rippleAt(i, j, now, chance) * Math.min(1, density * 1.3) : 0;
+      fogBlue[at] = sources.length && density > 0.2 ? rippleAt(i, j, sources) * Math.min(1, density * 1.4) : 0;
       any = true;
     }
   }

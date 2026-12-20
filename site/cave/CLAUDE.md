@@ -782,8 +782,10 @@ the light pass, the halos around flames and the tent candles dithered against th
   smoked too, which made the cave busy. Bluer and colder than the mushrooms' cyan, and a line rather than dots. The fog (`drawBlackdamp`, after the people, before the ghosts and
   the unknown's fog) is two layers of slow noise fixed to the cave, drifting at different speeds and directions, over
   the density, so banks of it roll over each other, thick at the core and fraying at the edge; the crests catch a
-  little cold grey, so it shows in the dark; very occasionally a small blue ring ripples through it (cells of 5 tiles,
-  a chance each 0.7 s; more often while a surge is out). In dithered steps fixed to the cave. Only the samples and
+  little cold grey, so it shows in the dark; blue ripples spread out through it from the rifts (`rippleSources`, `rippleAt`): a wave that
+  follows the rift's shape, leaving its edge and widening at 2.6 tiles a second as it fades over 2.6 s, one with each
+  flash of a quiet fissure and one every 1.8 s while a surge stirs it (0.3 and more); they show only where the fog is
+  thick enough. Until December 2026 they were small rings at random places in the fog, which looked like drips. In dithered steps fixed to the cave. Only the samples and
   screen rows near tiles with damp are worked: a frame with a full surge on screen took the same 13–14 ms, and the
   stress check's frames stayed at 15–16 ms. With reduced motion the fog stands still, doesn't ripple and the seam
   doesn't breathe, spark, flash or smoke. Hovering a fissure says what it is doing (quiet, gathering, surging and how far, ebbing),
