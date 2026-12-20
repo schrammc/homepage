@@ -1034,6 +1034,76 @@ the light pass, the halos around flames and the tent candles dithered against th
 - Camera: drag with the mouse, or arrow keys / WASD.
 - The seed is in the address (`/cave/?seed=424242`), so a cave can be reloaded or shared.
 
+## Lore and three paths (not decided)
+
+Christof's direction from a discussion in December 2026, kept here so later sessions start from it. Nothing of it is
+in the game's text yet: the ruins' hints carry it without saying it (see Ruins, Hints), and it stays that way until
+it is decided. Read it as a direction, not a spec.
+
+**The blackdamp is alive.** An alien life form from below, not evil. It doesn't act out of malice toward people with
+fire: light is only a problem for it (fire already thins it, `THINS`; it withdraws from light rather than attacking
+it). What it hates is the dwarves' magic. The opening story's "dark that rose from below" is its answer to that magic.
+It reacts, it has no voice and sends no messages: players read its nature from its behaviour, as they read the ruins.
+
+**The dwarves** worked a dark magic and did something they had better not have. The blackdamp rose and their last
+stronghold fell. The ruins can be read this way without changing them: the sealed pit before the great hall is where
+the magic was worked, or where the damp came up in answer; the fissure in the city's streets its way in; the bricked
+doors perhaps dwarves walling in their own, those who tried to live with the damp or were changed by it.
+
+**The humans are caught in the middle**, between a dwarven civilisation that fell and a life from below. That would
+explain why the people are drawn as humans (an earlier idea: they were the dwarves' workers or slaves). The story
+could say so once this is decided.
+
+**Three paths**, three answers to the question the game keeps asking, what to do about the dark, each changing the
+relationship to light (the core idea), each a tech tree that unlocks infrastructure and roles, never actions by hand
+(see How it plays). Salvage from the ruins would be the shared way in.
+
+- **Fire and technology: push the dark back.** The neutral path and the one the game has now: braziers, coal, iron and
+  the forge are its first steps; further ones could be better lamps, mirrors and lenses, light that lasts longer. The
+  damp doesn't hate it; people are only in its way, and it in theirs, a force like weather. Its enemy stays the
+  lurkers. Looks: warm, square, wood and iron, bright pools of light with hard edges.
+- **Dark magic and ritual: use the dark.** The dwarves' road, repeated. Power without light (holding ground, keeping
+  lurkers off, burning the fissures' power), paid for later. Its enemy is the cave striking back: every ritual draws
+  surges, fissures open near it, the brutes and in the end the pit stir. Looks: angular and geometric, the dwarves'
+  hexagons and slits, cold blue with an accent of its own that nothing else uses (a sickly violet, not in the palette
+  yet), hard, concentrated light with a ring of shadow round it, as if it drew the light in; stillness, then jerks. A
+  magic camp hardens over a game toward the look of the ruins.
+- **Dark symbiosis: live with the dark.** Peace with the blackdamp: the people learn to live in it and to see in the
+  dark. The existing rules turned round: the damp is the territory (where it lies thick is the range, as light is
+  now) and the defence (lanterns already fail in it, `LANTERN_FAILS_AT`), the fissures are what a camp settles round,
+  a surge is the territory growing, and light is the problem (in it the people stop working and withdraw). The lurkers
+  tolerate such a camp. Its enemy is the survivors of the light, humans and dwarves with lanterns, who are afraid of
+  people living in the deadly fog: fear, not evil, on both sides; most of the lurkers' logic (stalking, waiting at the
+  edge, striking in packs) could serve them with light and dark swapped. Not a villain's path. Looks: grown and round,
+  hardly any light, faint cyan-green threads and dots in the floor, the people's eyes glowing; the damp the same blue
+  but calmer, slow even pulses, no flashes. Seen through a "dark vision" inside the damp: no warm light, cold faint
+  shapes, the outsiders' lanterns blinding. A symbiosis camp all but vanishes into the cave.
+
+**One rule for the damp:** it reacts to what the player does. Fire pushes it back a little, magic provokes it, symbiosis
+calms it. Its surges, their reach and where new fissures open would follow from one value, how disturbed it is. Few,
+predictable rules (see How it plays).
+
+**How the paths should differ to the eye,** in this order of strength: shape (grown against cut against built),
+how the light behaves (soft and spread, hard with a shadow ring, warm pools), movement (slow growth, stillness and
+jerks, flicker), colour (the fungus's cyan-green `#5fe0cf`, never the interface's turquoise; the fissures' blue toward
+white with a violet accent; the fires' amber), and over a whole game what becomes of the camp (overgrown, hardened,
+as now). The people could take on the look of their path.
+
+**Open questions**
+- Is the choice final (one path per game, the deeper steps of the others shut), or mixed? Per game is clearer;
+  per camp would make camps of different paths natural enemies, at the cost of the player fighting themselves.
+- When does it come? Probably after the first ruin is found and salvaged, so magic is offered once the player has seen
+  what it did. A moment of text like the opening story when it is chosen.
+- How does a symbiosis camp grow, when nobody comes to a camp in the blackdamp on their own? People taken from the
+  dark (a darker tone than the rest of the game), or grown out of the damp (uncanny, not cruel)?
+- Where do the hostile survivors come from: outsiders from the edge of the cave (simpler), or the player's own fire
+  camps?
+- The lurkers: the damp's creatures (then symbiosis means peace with them too; simpler) or a party of their own?
+- The brutes: what the damp left of the dwarves, or its guards where the magic was worked? Either would explain why
+  they never leave the ruins.
+- Scope: symbiosis is a second rule set (territory, threat and picture), by far the largest. A suggested order:
+  salvage, the fire tree, the magic tree, then symbiosis after a design of its own.
+
 ## Checking changes
 
 `tools/check.ts` (Node and Playwright, run from `cave/`, `node tools/check.ts <command>` or `npm run check -- <command>`;
