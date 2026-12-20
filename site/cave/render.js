@@ -8,7 +8,7 @@ import { standing } from './lurkers.js?v=ASSET_VERSION';
 import { updateExplored } from './explored.js?v=ASSET_VERSION';
 import { lightAt, LIGHT_TO_WORK_IN, updateFrameLight, frameLight, frameDamp, fireStrength, SAMPLES, MARGIN, GRID } from './light.js?v=ASSET_VERSION';
 import { stirring } from './blackdamp.js?v=ASSET_VERSION';
-import { ventPixels, riftPixels, RIFT_SEAM, RIFT_DEEP, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, FORGE_MOUTH, BRAZIER_BOWL, CAMP_RIDGE, campTentPoint } from './static.js?v=ASSET_VERSION';
+import { ventPixels, riftPixels, RIFT_SEAM, RIFT_DEEP, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, FORGE_MOUTH, BRAZIER_BOWL, campTentModel, campTentDoor } from './static.js?v=ASSET_VERSION';
 
 // The picture's size in game pixels: as much as fills the window at PIXEL_SIZE (set in fitToWindow)
 export let VIEW_W = 480, VIEW_H = 270;
@@ -529,15 +529,13 @@ function candleLevels(i, j, tent) {
 function drawCandles(i, j, tent, now) {
   const layer = depthOf(i + TENT_LENGTH - 1, j + TENT_DEPTH - 1);
   candleLevels(i, j, tent).forEach((level, bed) => {
-    if (level > 0) drawCandle({ ...CAMP_TENTS[bed], ci: i + CAMP_TENTS[bed].i, cj: j + CAMP_TENTS[bed].j }, level, layer, now, bed);
+    if (level > 0) drawCandle({ ...CAMP_TENTS[bed], ci: i + CAMP_TENTS[bed].i, cj: j + CAMP_TENTS[bed].j }, campTentModel(i, j, bed), level, layer, now, bed);
   });
 }
 
-function drawCandle(tent, level, layer, now, bed) {
-  // The door as drawCampground in static.js shapes it: a triangle at the end of the ridge
-  const length = tent.alongJ ? tent.depth : tent.length, width = tent.alongJ ? tent.length : tent.depth;
-  const corners = [campTentPoint(tent, length, width * 0.28), campTentPoint(tent, length, width / 2, CAMP_RIDGE * 0.62), campTentPoint(tent, length, width * 0.72)]
-    .map(([x, y]) => [x - camera.x, y - camera.y]);
+function drawCandle(tent, model, level, layer, now, bed) {
+  // The door as drawCampground in static.js shapes it, for each kind of tent: a convex outline from the ground up
+  const corners = campTentDoor(tent, model).map(([x, y]) => [x - camera.x, y - camera.y]);
   const xs = corners.map(([x]) => x), ys = corners.map(([, y]) => y);
   const left = Math.floor(Math.min(...xs)), right = Math.ceil(Math.max(...xs)), top = Math.floor(Math.min(...ys)), bottom = Math.ceil(Math.max(...ys));
   if (right < 0 || left > VIEW_W || bottom < 0 || top > VIEW_H) return;
@@ -545,16 +543,18 @@ function drawCandle(tent, level, layer, now, bed) {
   const flicker = reducedMotion ? 1 : 0.85 + 0.15 * Math.sin(now * 0.011 + tent.ci * 3.1 + tent.cj + bed) * Math.sin(now * 0.0047 + tent.cj + bed * 2);
   const strength = Math.min(1, level * 1.6) * flicker, color = level < 0.35 ? candleEmber : candleWarm;
   const side = ([ax, ay], [bx, by], x, y) => (bx - ax) * (y - ay) - (by - ay) * (x - ax);
-  const [a, b, c] = corners, turn = Math.sign(side(a, b, ...c));
+  const turn = Math.sign(side(corners[0], corners[1], ...corners[2]));
+  const edges = corners.map((corner, k) => [corner, corners[(k + 1) % corners.length]]);
   for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) {
     const px = x + 0.5, py = y + 0.5;
-    if (side(a, b, px, py) * turn < 0 || side(b, c, px, py) * turn < 0 || side(c, a, px, py) * turn < 0) continue;
+    if (edges.some(([from, to]) => side(from, to, px, py) * turn < 0)) continue;
     // Brightest low down, where the candle stands, fading up into the peak; dithered into whole steps
     const height = (bottom - y) / Math.max(1, bottom - top);
     const shade = Math.floor((1 - 0.75 * height) * strength * 4 + bayer[((y + camera.y) & 3) * 4 + ((x + camera.x) & 3)]) / 4;
     if (shade > 0) put(x, y, color, Math.min(1, shade) * 0.85, layer);
   }
   // The flame itself, a speck at the foot of the door, and a faint warmth on the ground before it
+  const [a, c] = [corners[0], corners[corners.length - 1]];
   const fx = Math.round((a[0] + c[0]) / 2), fy = Math.round((a[1] + c[1]) / 2) - 1;
   if (level >= 0.35) { put(fx, fy, candleCore, strength, layer); put(fx, fy - 1, candleWarm, strength * 0.8, layer); }
   glow(fx + (tent.alongJ ? -2 : 2), fy + 2, candleWarm, 4, 0.22 * strength, layer);

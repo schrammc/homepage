@@ -429,31 +429,113 @@ function drawSpire(i, j) {
   polygon([[x, y], [x + width, y], [x, y - height]], spireDark);
 }
 
-// A campground over 3 x 2 tiles: three small ridge tents (CAMP_TENTS), each in its own canvas, with a dark door at
-// the end of its ridge. Whether someone lives in one shows by the candle in its door, drawn each frame (render.js).
-export const CAMP_RIDGE = 13;
+// A campground over 3 x 2 tiles: three small tents (CAMP_TENTS), each of one of four kinds, so no two camps look
+// alike, with a dark door at the end that faces open ground. Whether someone lives in one shows by the candle in its
+// door, drawn each frame (render.js), which takes the door's shape from campTentDoor.
+// A ridge tent of canvas, a wall tent (low walls under a pitched roof), a round tent of patched hides and a lean-to,
+// a tarp on poles sloping from a high back to the ground, open at its end.
+export const TENT_MODELS = ['ridge', 'wall', 'hide', 'lean'];
+// Chosen by the tent's place, not stored, so a loaded game, a redraw and the candles all agree
+export const campTentModel = (i, j, k) => TENT_MODELS[Math.floor(hash(i * 3 + k, j, 4100) * TENT_MODELS.length)];
+const CAMP_RIDGE = 13, WALL_HEIGHT = 5, WALL_PEAK = 12, HIDE_HEIGHT = 11, LEAN_HEIGHT = 12;
+const hideColors = ['#6b5040', '#5e4a3c', '#74563e'].map(rgb), hidePatch = rgb('#8a6c4e'), hideStitch = rgb('#a88a64');
 // A point on a small tent: `along` its ridge from the back end, `across` it from the far side, `up` in pixels
-export function campTentPoint(tent, along, across, up = 0) {
+function campTentPoint(tent, along, across, up = 0) {
   return tent.alongJ ? iso(tent.ci + across, tent.cj + along, up) : iso(tent.ci + along, tent.cj + across, up);
 }
+const tentLength = tent => (tent.alongJ ? tent.depth : tent.length), tentWidth = tent => (tent.alongJ ? tent.length : tent.depth);
+// The round tent's cross-section: a half ellipse over its width, sampled from the far side to the near side
+const HIDE_STEPS = 8;
+const hideProfile = width => Array.from({ length: HIDE_STEPS + 1 }, (_, n) => {
+  const t = n / HIDE_STEPS;
+  return [t * width, HIDE_HEIGHT * Math.sqrt(Math.max(0, 1 - (2 * t - 1) ** 2))];
+});
+// The door in the near end, as a convex outline in cave pixels: it starts and ends on the ground
+export function campTentDoor(tent, model) {
+  const length = tentLength(tent), width = tentWidth(tent);
+  const at = (across, up) => campTentPoint(tent, length, across, up);
+  if (model === 'wall') return [at(width * 0.3, 0), at(width * 0.3, WALL_HEIGHT + 1), at(width / 2, WALL_PEAK * 0.72), at(width * 0.7, WALL_HEIGHT + 1), at(width * 0.7, 0)];
+  if (model === 'hide') return [at(width * 0.3, 0), at(width * 0.3, HIDE_HEIGHT * 0.45), at(width * 0.42, HIDE_HEIGHT * 0.66), at(width * 0.58, HIDE_HEIGHT * 0.66), at(width * 0.7, HIDE_HEIGHT * 0.45), at(width * 0.7, 0)];
+  if (model === 'lean') return [at(width * 0.1, 0), at(width * 0.1, LEAN_HEIGHT * 0.78), at(width * 0.78, 0)];
+  return [at(width * 0.28, 0), at(width / 2, CAMP_RIDGE * 0.62), at(width * 0.72, 0)];
+}
 function drawCampground(i, j, variant) {
-  CAMP_TENTS.forEach((place, k) => {
-    const color = canvasColors[(variant + k) % canvasColors.length];
-    const tent = { ...place, ci: i + place.i, cj: j + place.j };
-    const length = place.alongJ ? place.depth : place.length, width = place.alongJ ? place.length : place.depth, middle = width / 2;
+  const tents = CAMP_TENTS.map((place, k) => ({ ...place, k, ci: i + place.i, cj: j + place.j }));
+  // Back to front, so a tent further back never covers one in front of it (each tent's i and j extent are
+  // `length` and `depth` whichever way it is turned)
+  tents.sort((a, b) => (a.ci + a.length / 2 + a.cj + a.depth / 2) - (b.ci + b.length / 2 + b.cj + b.depth / 2));
+  for (const tent of tents) {
+    const model = campTentModel(i, j, tent.k);
+    const color = model === 'hide' ? hideColors[(variant + tent.k) % hideColors.length] : canvasColors[(variant + tent.k) % canvasColors.length];
     const at = (along, across, up) => campTentPoint(tent, along, across, up);
-    polygon([at(0, 0), at(length, 0), at(length, middle, CAMP_RIDGE), at(0, middle, CAMP_RIDGE)], shade(color, 0.8));
-    polygon([at(0, middle, CAMP_RIDGE), at(length, middle, CAMP_RIDGE), at(length, width), at(0, width)], color);
-    // A seam down the near slope, where the canvas panels meet
-    for (let t = 0.15; t < 1; t += 0.08) dot(...at(length / 2, middle + t * middle, CAMP_RIDGE * (1 - t)), shade(color, 0.85));
-    polygon([at(length, 0), at(length, middle, CAMP_RIDGE), at(length, width)], shade(color, 1.12));
-    polygon([at(length, width * 0.28), at(length, middle, CAMP_RIDGE * 0.62), at(length, width * 0.72)], shade(color, 0.42));
-    // Tent poles poking out above the ridge at both ends
-    for (const end of [0, length]) {
-      const [x, y] = at(end, middle, CAMP_RIDGE);
-      dot(x, y - 1, logDark); dot(x, y - 2, logDark);
-    }
-  });
+    const length = tentLength(tent), width = tentWidth(tent), door = campTentDoor(tent, model);
+    if (model === 'ridge') drawRidgeTent(at, length, width, color);
+    if (model === 'wall') drawWallTent(at, length, width, color);
+    if (model === 'hide') drawHideTent(at, length, width, color, hash(tent.ci * 7, tent.cj * 7, 4101));
+    if (model === 'lean') drawLeanTo(at, length, width, color);
+    polygon(door, shade(color, model === 'lean' ? 0.3 : 0.42));
+  }
+}
+function drawRidgeTent(at, length, width, color) {
+  const middle = width / 2;
+  polygon([at(0, 0), at(length, 0), at(length, middle, CAMP_RIDGE), at(0, middle, CAMP_RIDGE)], shade(color, 0.8));
+  polygon([at(0, middle, CAMP_RIDGE), at(length, middle, CAMP_RIDGE), at(length, width), at(0, width)], color);
+  // A seam down the near slope, where the canvas panels meet
+  for (let t = 0.15; t < 1; t += 0.08) dot(...at(length / 2, middle + t * middle, CAMP_RIDGE * (1 - t)), shade(color, 0.85));
+  polygon([at(length, 0), at(length, middle, CAMP_RIDGE), at(length, width)], shade(color, 1.12));
+  // Tent poles poking out above the ridge at both ends
+  for (const end of [0, length]) {
+    const [x, y] = at(end, middle, CAMP_RIDGE);
+    dot(x, y - 1, logDark); dot(x, y - 2, logDark);
+  }
+}
+function drawWallTent(at, length, width, color) {
+  const middle = width / 2, eave = 0.07;
+  polygon([at(0, 0, WALL_HEIGHT), at(length, 0, WALL_HEIGHT), at(length, middle, WALL_PEAK), at(0, middle, WALL_PEAK)], shade(color, 0.78));
+  polygon([at(0, width, 0), at(length, width, 0), at(length, width, WALL_HEIGHT), at(0, width, WALL_HEIGHT)], shade(color, 0.9));
+  // The roof is a fly over the walls, overhanging them a little, with a darker hem where it ends
+  polygon([at(0, middle, WALL_PEAK), at(length, middle, WALL_PEAK), at(length, width + eave, WALL_HEIGHT - 1), at(0, width + eave, WALL_HEIGHT - 1)], shade(color, 1.04));
+  for (let t = 0; t <= 1; t += 0.05) dot(...at(t * length, width + eave, WALL_HEIGHT - 1), shade(color, 0.72));
+  polygon([at(length, 0, 0), at(length, 0, WALL_HEIGHT), at(length, middle, WALL_PEAK), at(length, width, WALL_HEIGHT), at(length, width, 0)], shade(color, 1.15));
+  // The ridge pole showing at the front, and a guy line from the corner of the fly down to a peg
+  const [x, y] = at(length, middle, WALL_PEAK);
+  dot(x, y - 1, logDark);
+  const [cornerX, cornerY] = at(length, width + eave, WALL_HEIGHT - 1), [pegX, pegY] = at(length + 0.05, width + 0.12, 0);
+  for (let t = 0; t <= 1; t += 0.15) dot(cornerX + (pegX - cornerX) * t, cornerY + (pegY - cornerY) * t, logDark);
+}
+function drawHideTent(at, length, width, color, seed) {
+  const profile = hideProfile(width), half = HIDE_STEPS / 2;
+  for (let n = 0; n < HIDE_STEPS; n++) {
+    const [a0, z0] = profile[n], [a1, z1] = profile[n + 1];
+    // Darker away from the viewer, lightest on the shoulder of the near side
+    const light = n < half ? 0.74 + 0.04 * n : 1.06 - 0.05 * Math.abs(n - half - 1);
+    polygon([at(0, a0, z0), at(length, a0, z0), at(length, a1, z1), at(0, a1, z1)], shade(color, light));
+  }
+  // Hides sewn together: a patch of a paler one or two on the near side, stitched round
+  const patches = 1 + Math.floor(seed * 2);
+  for (let p = 0; p < patches; p++) {
+    const along = length * (0.18 + 0.5 * ((seed * (p + 3) * 7.31) % 1)), step = half + 1 + p;
+    const [a0, z0] = profile[step], [a1, z1] = profile[step + 1];
+    const corners = [at(along, a0, z0), at(along + 0.26, a0, z0), at(along + 0.26, a1, z1), at(along, a1, z1)];
+    polygon(corners, hidePatch);
+    for (const [x, y] of corners) dot(x, y, hideStitch);
+  }
+  polygon(profile.map(([across, up]) => at(length, across, up)), shade(color, 1.12));
+  // A seam over the top, and the frame's poles crossing above it at the door
+  for (let t = 0.1; t < 1; t += 0.12) dot(...at(t * length, width / 2, HIDE_HEIGHT), shade(color, 0.7));
+  const [x, y] = at(length, width / 2, HIDE_HEIGHT);
+  dot(x - 1, y - 1, logDark); dot(x + 1, y - 1, logDark); dot(x - 2, y - 2, logDark); dot(x + 2, y - 2, logDark);
+}
+function drawLeanTo(at, length, width, color) {
+  // The tarp, sagging a little between its poles, then the open end with the dark inside
+  polygon([at(0, 0, LEAN_HEIGHT), at(length, 0, LEAN_HEIGHT), at(length, width, 0), at(0, width, 0)], color);
+  for (let t = 0.12; t < 1; t += 0.1) dot(...at(length / 2, t * width, LEAN_HEIGHT * (1 - t) - 1), shade(color, 0.86));
+  polygon([at(length, 0, 0), at(length, 0, LEAN_HEIGHT), at(length, width, 0)], shade(color, 0.55));
+  // The ridge pole along the high edge, standing on a post at each end and poking out past them
+  for (let t = -0.04; t <= 1.04; t += 0.04) dot(...at(t * length, 0, LEAN_HEIGHT + 1), log);
+  // (the back post is behind the tarp but for its top)
+  for (let up = 0; up <= LEAN_HEIGHT + 2; up++) dot(...at(length, 0, up), logDark);
+  for (let up = LEAN_HEIGHT + 1; up <= LEAN_HEIGHT + 2; up++) dot(...at(0, 0, up), logDark);
 }
 
 // A stockpile: a dark bed with a post at each corner and a pennant on the back one, green for stalks and pale

@@ -168,8 +168,8 @@ drawn darker or lighter than the floor (the blackened brazier, the light grey do
 nothing the rules see; only `light.js` decides what is lit. Glows are dithered halos, not soft gradients.
 
 **Scale and detail.** Tiles are 24 × 12, isometric; tall rock about 20 pixels and more. People 3 × 7 (hair, skin, an
-outfit colour, dark trousers and boots, nothing else), a lurker 8 × 5, the donkey 10 × 8, a campground's tents a
-few pixels each. Detail goes where the eye should go and is a pixel or two, not a texture: a ripe stalk's 2 × 2 bud, a
+outfit colour, dark trousers and boots, nothing else), a lurker 8 × 5, the donkey 10 × 8, a campground's tents
+about 13 pixels high. Detail goes where the eye should go and is a pixel or two, not a texture: a ripe stalk's 2 × 2 bud, a
 lantern on a pole, a pennant's colour, the fill of a pile. A thing is recognised by silhouette and colour at that
 size, so a new object first gets a clear shape, then one or two accents.
 
@@ -475,13 +475,18 @@ the light pass, the halos around flames and the tent candles dithered against th
   the stalks wither over 15 s; in between the two thresholds they hold. State per patch in `world.fungus`
   (`green`, `stalks` from 0 to 1, 1 is ripe), ready for harvesting. No grass grows on a mushroom bed, and the
   stalks are a cooler green than grass, which the warm light turns olive, so they stand out.
-- **Campgrounds** (December 2026; before, one big ridge tent stood on the 3 × 2 tiles): three small ridge tents in
-  canvas of different shades (`CAMP_TENTS` in `world.js`, `drawCampground` in `static.js`), two on the right with
-  their doors at the +i end and one along the left, turned, with its door at the +j end, so no door faces another
-  tent. Each is a bed (`tent.beds`, bed k is tent k): the looks of who lives there, or null for a free one, marked
-  `arriving` while a newcomer is on the way in.
+- **Campgrounds** (December 2026; before, one big ridge tent stood on the 3 × 2 tiles): three small tents
+  (`CAMP_TENTS` in `world.js`, `drawCampground` in `static.js`), two on the right with their doors at the +i end and
+  one along the left, turned, with its door at the +j end, so no door faces another tent. Each is one of four kinds
+  (`TENT_MODELS`), chosen by its place (`campTentModel`, not stored, so redraws, loaded games and the candles agree): a
+  ridge tent of canvas with a seam and poles; a wall tent, low walls under a pitched fly with a dark hem and a guy line;
+  a round tent of dark hides sewn together, with a paler patch or two and poles crossed over its door; and a lean-to,
+  a tarp sloping from a ridge pole on two posts down to the ground, open at its end. Canvas in four dull shades, hides
+  in three darker browns. The tents are drawn back to front: until December 2026 the left one was drawn last and,
+  standing furthest back, cut into the one in front of it. Each is a bed (`tent.beds`, bed k is tent k): the looks of
+  who lives there, or null for a free one, marked `arriving` while a newcomer is on the way in.
 - **Tent candles** (December 2026, only for the eye): a candle burns in each small tent where someone lives, seen
-  through its door as a warm glow, brightest low down where the candle stands, with a speck of flame and a faint
+  through its door as a warm glow (the door's shape for each kind from `campTentDoor`), brightest low down where the candle stands, with a speck of flame and a faint
   warmth on the ground in front, flickering a little (not with reduced motion). It lights nothing the rules see. In the
   dark (the campground's centre below 0.2) or once its bed is empty it burns down over a minute
   (`CANDLE_GOES_OUT_SECONDS`), the last third as a dim red ember, and goes out; back in the light, or with someone
