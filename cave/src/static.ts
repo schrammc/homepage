@@ -539,7 +539,8 @@ function wallFace(point: (t: number, z: number) => Point, along0: number, along1
 // A building still whole is solid, a flat roof behind a parapet; one without its roof, or only its foundations, is
 // four thin walls round its floor, the walls' tops broken where they have fallen.
 function drawRuinBlock(i: number, j: number, ruin: Ruin): void {
-  if (ruin.state === 'intact' || ruin.kind === 'wall') drawSolidRuin(i, j, ruin);
+  if (ruin.kind === 'wall') drawCityWall(i, j, ruin);
+  else if (ruin.state === 'intact') drawSolidRuin(i, j, ruin);
   else { drawRuinFloor(i, j, ruin); drawRuinWalls(i, j, ruin); }
   drawWindows(i, j, ruin);
   if (keyOf(i, j) === ruin.door && doorTop(ruin) >= DOOR_ROWS.length + 4) faceOpening(i, j, ruin.doorSide, 1, DOOR_ROWS, opening, slateTrim);
@@ -600,21 +601,83 @@ function drawSolidRuin(i: number, j: number, ruin: Ruin): void {
     if (!inRuin(i, j + 1)) for (const u of [0.1, 0.6]) merlon(i + u, j + 0.8, i + u + 0.3, j + 1);
     if (!inRuin(i + 1, j)) for (const v of [0.1, 0.6]) merlon(i + 0.8, j + v, i + 1, j + v + 0.3);
   }
-  // The city's wall, where it still stands to its full height, is crenellated: a parapet of merlons along both its
-  // sides, the walk between them, running the way the wall runs (both ways at a corner or a lone stretch). The back
-  // row first, so the front one stands before it.
-  if (ruin.kind === 'wall' && ruin.state === 'intact') {
-    const standing = (a: number, b: number) => {
-      const index = world.ruinAt.get(keyOf(a, b));
-      return index !== undefined && (world.ruins[index].kind === 'wall' || world.ruins[index].kind === 'tower');
-    };
-    const alongI = standing(i - 1, j) || standing(i + 1, j), alongJ = standing(i, j - 1) || standing(i, j + 1);
-    const both = alongI === alongJ;
-    for (const back of [true, false]) {
-      if (alongI || both) for (const u of [0.1, 0.6]) merlon(i + u, back ? j : j + 0.78, i + u + 0.3, back ? j + 0.22 : j + 1);
-      if (alongJ || both) for (const v of [0.1, 0.6]) merlon(back ? i : i + 0.78, j + v, back ? i + 0.22 : i + 1, j + v + 0.3);
+}
+
+// The city's wall, a tile at a time, in four slices along the way it runs, each of its own height: whole, it stands
+// at its full height with merlons on every other slice along both its sides (a parapet each side of the walk), and
+// where the stretch beside it has fallen its end breaks off in a step or two, jagged. A stretch fallen to a stump has
+// a ragged top, a few pixels up and down from slice to slice, with loose blocks lying on it, and rises toward a
+// whole stretch beside it, as the stones came down in a slope. A corner, or a stretch alone, is one block.
+const WALL_SLICES = 4;
+function drawCityWall(i: number, j: number, ruin: Ruin): void {
+  const seed = world.seed, full = fullHeight(ruin), stump = world.heights[i][j];
+  const ruinAt = (a: number, b: number) => { const index = world.ruinAt.get(keyOf(a, b)); return index === undefined ? null : world.ruins[index]; };
+  const standing = (a: number, b: number) => { const other = ruinAt(a, b); return other !== null && (other.kind === 'wall' || other.kind === 'tower'); };
+  const whole = (a: number, b: number) => { const other = ruinAt(a, b); return other !== null && other.state !== 'shell' && (other.kind === 'tower' || other.kind === 'wall'); };
+  const alongI = standing(i - 1, j) || standing(i + 1, j), alongJ = standing(i, j - 1) || standing(i, j + 1);
+  const corner = alongI === alongJ, intact = ruin.state === 'intact';
+  const slices = corner ? 1 : WALL_SLICES;
+  const [bi, bj] = alongI ? [i - 1, j] : [i, j - 1], [ai, aj] = alongI ? [i + 1, j] : [i, j + 1];
+  const wholeBefore = whole(bi, bj), wholeAfter = whole(ai, aj);
+  const jitter = (k: number, salt: number, range: number) => Math.floor(hash(i * 4 + k, j, seed + salt) * range);
+  const heights: number[] = [];
+  for (let k = 0; k < slices; k++) {
+    let height: number;
+    if (intact) {
+      height = full;
+      if (!corner && !wholeAfter && k === slices - 1) height = full - 5 - jitter(k, 6960, 5);
+      if (!corner && !wholeAfter && k === slices - 2) height = full - jitter(k, 6961, 3);
+      if (!corner && !wholeBefore && k === 0) height = full - 5 - jitter(k, 6962, 5);
+      if (!corner && !wholeBefore && k === 1) height = Math.min(height, full - jitter(k, 6963, 3));
+    } else {
+      height = stump - 1 + jitter(k, 6964, 4);
+      const slope = Math.round(full * 0.6) + jitter(k, 6965, 3);
+      if (!corner && wholeAfter && k === slices - 1) height = Math.max(height, slope);
+      if (!corner && wholeAfter && k === slices - 2) height = Math.max(height, Math.round((stump + slope) / 2));
+      if (!corner && wholeBefore && k === 0) height = Math.max(height, slope);
+      if (!corner && wholeBefore && k === 1) height = Math.max(height, Math.round((stump + slope) / 2));
     }
+    heights.push(Math.max(3, height));
   }
+  heights.forEach((height, k) => {
+    const [u0, u1, v0, v1] = corner ? [i, i + 1, j, j + 1]
+      : alongI ? [i + k / slices, i + (k + 1) / slices, j, j + 1] : [i, i + 1, j + k / slices, j + (k + 1) / slices];
+    const top = height === full;
+    wallFace((t, z) => iso(u0 + t * (u1 - u0), v1, z), u0, u1, height, slateLeft, false);
+    wallFace((t, z) => iso(u1, v0 + t * (v1 - v0), z), v0, v1, height, slateRight, false);
+    polygon([iso(u0, v0, height), iso(u1, v0, height), iso(u1, v1, height), iso(u0, v1, height)], slateTop);
+    if (top) {
+      // The coping along the wall's sides, and the merlons on every other slice (on a corner, two along each edge)
+      line(iso(u0, v1, height), iso(u1, v1, height), slateTrim);
+      line(iso(u1, v0, height), iso(u1, v1, height), slateTrim);
+      const merlon = (m0: number, n0: number, m1: number, n1: number) => {
+        polygon([iso(m0, n1, height + 3), iso(m1, n1, height + 3), iso(m1, n1, height), iso(m0, n1, height)], slateLeft);
+        polygon([iso(m1, n0, height + 3), iso(m1, n1, height + 3), iso(m1, n1, height), iso(m1, n0, height)], slateRight);
+        polygon([iso(m0, n0, height + 3), iso(m1, n0, height + 3), iso(m1, n1, height + 3), iso(m0, n1, height + 3)], slateTrim);
+      };
+      for (const back of [true, false]) {
+        if (corner) {
+          for (const u of [0.1, 0.6]) merlon(i + u, back ? j : j + 0.78, i + u + 0.3, back ? j + 0.22 : j + 1);
+          for (const v of [0.1, 0.6]) merlon(back ? i : i + 0.78, j + v, back ? i + 0.22 : i + 1, j + v + 0.3);
+        } else if (k % 2 === 0) {
+          if (alongI) merlon(u0 + 0.02, back ? j : j + 0.78, u1 - 0.02, back ? j + 0.22 : j + 1);
+          else merlon(back ? i : i + 0.78, v0 + 0.02, back ? i + 0.22 : i + 1, v1 - 0.02);
+        }
+      }
+    } else {
+      // A broken top: cracks, and now and then a loose block left lying on it
+      for (let crack = 0; crack < 2; crack++) {
+        const [x, y] = iso(u0 + (u1 - u0) * hash(i * 4 + k, j + crack, seed + 6966), v0 + (v1 - v0) * hash(j * 4 + k, i + crack, seed + 6967), height);
+        dot(x, y, rubbleDark);
+      }
+      if (hash(i * 4 + k, j, seed + 6968) < 0.4) {
+        const cu = u0 + (u1 - u0) * 0.3, cv = v0 + (v1 - v0) * (0.2 + hash(i, j * 4 + k, seed + 6969) * 0.5), size = 0.16;
+        polygon([iso(cu, cv + size, height + 2), iso(cu + size, cv + size, height + 2), iso(cu + size, cv + size, height), iso(cu, cv + size, height)], slateLeft);
+        polygon([iso(cu + size, cv, height + 2), iso(cu + size, cv + size, height + 2), iso(cu + size, cv + size, height), iso(cu + size, cv, height)], slateRight);
+        polygon([iso(cu, cv, height + 2), iso(cu + size, cv, height + 2), iso(cu + size, cv + size, height + 2), iso(cu, cv + size, height + 2)], rubbleLight);
+      }
+    }
+  });
 }
 
 // One stretch of a thin wall, WALL_STEP long: its face toward the viewer (the façade on a front wall, the inside of a
@@ -814,6 +877,13 @@ function drawDebris(i: number, j: number, kind: DebrisKind): void {
       const along = k % 2 ? 'i' : 'j';
       brokenPlank(u - 0.2 + k * 0.12, v - 0.15 + hash(i, j + k, seed + 6857) * 0.3, along, 0.22, i + j * 5 + k);
     }
+  }
+  if (kind === 'merlon') {
+    // A merlon fallen off the wall, lying askew in the rubble
+    const size = 0.2, tilt = flip ? 0.05 : -0.05;
+    polygon([iso(u, v + size, 3), iso(u + size, v + size + tilt, 3), iso(u + size, v + size + tilt, 0), iso(u, v + size, 0)], slateLeft);
+    polygon([iso(u + size, v + tilt, 3), iso(u + size, v + size + tilt, 3), iso(u + size, v + size + tilt, 0), iso(u + size, v + tilt, 0)], slateRight);
+    polygon([iso(u, v, 3), iso(u + size, v + tilt, 3), iso(u + size, v + size + tilt, 3), iso(u, v + size, 3)], slateTrim);
   }
   if (kind === 'wheel') {
     // A cart's wheel fallen flat, a stretch of its rim gone, a spoke or two with it

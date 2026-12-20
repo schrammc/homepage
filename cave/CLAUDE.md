@@ -278,8 +278,14 @@ the light pass, the halos around flames and the tent candles dithered against th
   the whole, so courses, trim and windows run on and nothing changes from one tile to the next. The first version drew
   every tile as a block of its own height and shade, and Christof found the buildings looked like collections of
   wall-columns. A building still whole is solid (`drawSolidRuin`): one height, a plinth, a band of trim under the top,
-  a flat roof behind a parapet, merlons on a tower; the city's wall is of one height too, and crenellated where it stands
-  whole: two rows of merlons, 3 px high, along both its sides with the walk between, running the way the wall runs. One without its roof, or only
+  a flat roof behind a parapet, merlons on a tower; the city's wall is drawn on its own (`drawCityWall`), a tile
+  at a time in four slices along the way it runs: whole, it is crenellated, merlons 3 px high on every other slice
+  along both its sides with the walk between (two along each edge at a corner); where the stretch beside it has fallen,
+  its end breaks off in a step or two. A stretch fallen to a stump (a fifth of them; 7 % more are gone to rubble) has
+  a ragged top, a few pixels up and down from slice to slice, with cracks and loose blocks on it, and rises toward a
+  whole stretch beside it, as the stones came down in a slope. At its foot rubble (`RUBBLE` on six tiles in ten beside
+  it) and merlons that fell with it (debris `merlon`, on 45 %). Until December 2026 a stump was a neat low box with a
+  flat top and its trim, and Christof asked what those squares were. One without its roof, or only
   its foundations, is four thin walls (`WALL_THICKNESS`, 0.3 of a tile) round its floor (`drawWalledRuin`,
   `wallStretch`): the façades toward +i and +j, the back walls' insides in shadow. How high each wall still stands comes
   from `wallTop` in ruins.ts, in quarters of a tile, which the rules' heights read too: nearly whole and a little broken,
@@ -301,7 +307,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   sockets, ribs either side of the spine, an arm flung out, the legs apart; 18 × 7, a dwarf's big head), now and then
   with a helmet fallen beside it, skulls and scattered long bones, splintered planks fallen across each other (light
   top, dark edge, paler fibres where they broke), staved-in barrels (their hoops in the dirt, staves over them) and
-  cart wheels fallen flat with a stretch of rim gone. Inside the buildings there is more wood (the roofs came down) and
+  cart wheels fallen flat with a stretch of rim gone, and merlons fallen off the city's wall. Inside the buildings there is more wood (the roofs came down) and
   more of the dead, who hid there; never on a column, a fallen drum or a door's tile. On the floor at depth 1, like a
   field, so people walk over it. Bone `#bdb6a2` and `#8a8474`, pale but not white, so it reads in the firelight
   without glowing; wood `#6b4b2e`, `#3f2c1b`, splinters `#9c7a4e`. Bleached bone, no gore (see Mood). On seed 424242's two

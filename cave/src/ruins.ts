@@ -29,8 +29,14 @@ export interface Ruin {
 // Paving codes in world.paving
 export const PAVED = 1, PAVED_DRUM = 2, RUBBLE = 3;
 // What lies about the ruins, in world.debris: a skeleton (with a helmet now and then), scattered bones, splintered
-// planks, a staved-in barrel, a cart wheel
-export type DebrisKind = 'skeleton' | 'helmeted' | 'bones' | 'planks' | 'barrel' | 'wheel';
+// planks, a staved-in barrel, a cart wheel, a merlon fallen off the city's wall
+export type DebrisKind = 'skeleton' | 'helmeted' | 'bones' | 'planks' | 'barrel' | 'wheel' | 'merlon';
+// Whether a tile is a stretch of the city's wall that has fallen to a stump
+const brokenWallAt = (i: number, j: number): boolean => {
+  const index = world.ruinAt.get(keyOf(i, j));
+  return index !== undefined && world.ruins[index].kind === 'wall' && world.ruins[index].state === 'shell';
+};
+const SIDES: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 // How likely each is on a floor tile of a site, in the open and inside a building: more wood inside, where the roof
 // came down, and a little more of the dead, who hid there
 const DEBRIS_CHANCES: { kind: DebrisKind; street: number; inside: number }[] = [
@@ -111,6 +117,8 @@ function strewDebris(site: Site): void {
     if (world.tiles[ti]?.[tj] !== FLOOR || world.spires.has(key) || world.paving[key] === PAVED_DRUM) continue;
     const ruin = world.ruinAt.get(key);
     if (ruin !== undefined && world.ruins[ruin].door === key) continue;
+    // At the foot of a fallen stretch of wall, the merlons that came down with it
+    if (SIDES.some(([a, b]) => brokenWallAt(ti + a, tj + b)) && hash(ti, tj, seed + 6610) < 0.45) { world.debris.set(key, 'merlon'); continue; }
     let roll = hash(ti, tj, seed + 6600);
     for (const { kind, street, inside } of DEBRIS_CHANCES) {
       const chance = ruin === undefined ? street : inside;
@@ -424,6 +432,12 @@ function layCity(site: Site): void {
   const toward = (a: number, b: number, length: number, depth: number): 'i' | 'j' =>
     at(site, a + length, b) === STREET ? 'i' : at(site, a, b + depth) === STREET ? 'j' : random() < 0.5 ? 'i' : 'j';
   placeHouses(site, 14 + Math.floor(random() * 6), 5, wall + 2, inner - 1, toward);
+  // Rubble at the foot of every stretch of the wall that has fallen
+  for (let a = 0; a < size; a++) for (let b = 0; b < size; b++) {
+    const ti = site.i + a, tj = site.j + b, key = keyOf(ti, tj);
+    if (at(site, a, b) === BUILT || world.paving[key] || world.tiles[ti][tj] !== FLOOR) continue;
+    if (SIDES.some(([x, y]) => brokenWallAt(ti + x, tj + y)) && hash(ti, tj, world.seed + 6510) < 0.6) world.paving[key] = RUBBLE;
+  }
   scatter(site, 0.1);
 }
 
