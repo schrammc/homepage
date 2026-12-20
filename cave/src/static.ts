@@ -3,8 +3,8 @@
 // The frame (render.js) copies the visible part of it each frame and lights it.
 
 import type { TileKey, Footprint, Fissure, Campground, Pile, Mine, MineYields } from './world.ts';
-import type { Ruin } from './ruins.ts';
-import { ruinWindows, PAVED, PAVED_DRUM, RUBBLE } from './ruins.ts';
+import type { Ruin, WallSide } from './ruins.ts';
+import { ruinWindows, wallTop, wallLength, WALL_SIDES, WALL_STEP, WALL_THICKNESS, PAVED, PAVED_DRUM, RUBBLE } from './ruins.ts';
 import { world, MAP, WALL, WATER, campTentsOf, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, POST_SIZE, MINE_SIZE, GOODS, MINE_HOLDS, hash, keyOf, tileOf, footprint } from './world.ts';
 
 export const HALF_W = 12, HALF_H = 6;          // tiles are 24 x 12 pixels
@@ -473,7 +473,7 @@ function drawSpire(i: number, j: number): void {
 // windows and doors are near black, so they stay black in any light.
 const slateTop = rgb('#4a4f5c'), slateLeft = rgb('#2f333d'), slateRight = rgb('#3a3f4a'), slateTrim = rgb('#868c9c');
 const slateCourse = rgb('#262a32'), opening = rgb('#08080c'), ruinInside = rgb('#1d1c22'), beamWood = rgb('#4a3424');
-const rubbleLight = rgb('#5c616e'), rubbleDark = rgb('#2a2d35');
+const rubbleLight = rgb('#5c616e'), rubbleDark = rgb('#2a2d35'), shellFloor = rgb('#3e3d45');
 const paveColors = ['#575963', '#4f515b', '#5f616a'].map(rgb), mortar = rgb('#2e2d33'), paveEdge = rgb('#6c6e78');
 const columnLight = rgb('#6e7484'), columnMid = rgb('#575c6a'), columnDark = rgb('#3c404b');
 
@@ -497,62 +497,122 @@ function faceOpening(i: number, j: number, side: 'i' | 'j', bottomZ: number, row
   }
 }
 
-// Courses of stone on a face: a dark line every five pixels up, and joints between the stones, offset by course
-function faceCourses(i: number, j: number, side: 'i' | 'j', height: number): void {
-  for (let z = 5; z < height - 1; z += 5) {
-    const [xa, ya] = facePoint(i, j, side, 0, z), [xb] = facePoint(i, j, side, 1, z);
-    const step = side === 'j' ? 1 : -1, slope = side === 'j' ? 0.5 : -0.5;
-    for (let k = 0; k <= Math.abs(xb - xa); k++) dot(xa + k * step, ya + k * slope, slateCourse);
-    const course = z / 5, joint = (course % 2 ? 0.25 : 0.75);
-    for (let dz = 1; dz < 5 && z + dz < height - 1; dz++) dot(...facePoint(i, j, side, joint, z + dz), slateCourse);
+function line(from: Point, to: Point, color: Color): void {
+  const steps = Math.max(Math.abs(to[0] - from[0]), Math.abs(to[1] - from[1]), 1);
+  for (let k = 0; k <= steps; k++) dot(from[0] + (to[0] - from[0]) * k / steps, from[1] + (to[1] - from[1]) * k / steps, color);
+}
+
+// A stretch of wall face, flat in its plane: `point(t, z)` gives the screen point `t` of the way along it (0 to 1) and
+// `z` pixels up; `along0` and `along1` are where the stretch starts and ends along the whole wall, in tiles, so the
+// courses and joints run on from one stretch and tile to the next. A darker plinth at its foot and, on a building
+// still whole, a band of trim under its top.
+function wallFace(point: (t: number, z: number) => Point, along0: number, along1: number, height: number, color: Color, cornice: boolean): void {
+  if (height <= 0) return;
+  polygon([point(0, height), point(1, height), point(1, 0), point(0, 0)], color);
+  if (height > 6) polygon([point(0, 3), point(1, 3), point(1, 0), point(0, 0)], shade(color, 0.8));
+  for (let z = 7; z < height - 1; z += 5) {
+    line(point(0, z), point(1, z), slateCourse);
+    const course = (z - 7) / 5;
+    for (let joint = Math.ceil((along0 - course * 0.25) / 0.5) * 0.5 + course * 0.25; joint < along1; joint += 0.5) {
+      const t = (joint - along0) / (along1 - along0);
+      if (t <= 0 || t >= 1) continue;
+      for (let dz = 1; dz < 5 && z + dz < height - 1; dz++) dot(...point(t, z + dz), slateCourse);
+    }
+  }
+  if (cornice && height > 8) {
+    polygon([point(0, height), point(1, height), point(1, height - 2), point(0, height - 2)], shade(slateTrim, 0.75));
   }
 }
 
+// A building drawn tile by tile as one: the rules see rock, of the heights of its walls (ruins.ts), but each tile
+// draws its own share of the building, so the courses, trim and windows run on and nothing changes from tile to tile.
+// A building still whole is solid, a flat roof behind a parapet; one without its roof, or only its foundations, is
+// four thin walls round its floor, the walls' tops broken where they have fallen.
 function drawRuinBlock(i: number, j: number, ruin: Ruin): void {
-  const { tiles, heights, seed } = world, height = heights[i][j], key = keyOf(i, j);
-  const variation = 0.92 + 0.16 * hash(i, j, seed + 6700);
-  const inRuin = (a: number, b: number) => world.ruinAt.get(keyOf(a, b)) === world.ruinAt.get(key);
-  const shows = (a: number, b: number) => tiles[a]?.[b] !== WALL || heights[a][b] < height;
-  for (const side of ['j', 'i'] as const) {
-    const [ni, nj] = side === 'j' ? [i, j + 1] : [i + 1, j];
-    if (!shows(ni, nj)) continue;
-    polygon([facePoint(i, j, side, 0, height), facePoint(i, j, side, 1, height), facePoint(i, j, side, 1, 0), facePoint(i, j, side, 0, 0)],
-      shade(side === 'j' ? slateLeft : slateRight, variation));
-    faceCourses(i, j, side, height);
-    // A door on the outside of a building that still stands: a tall hexagon, a step of trim at its foot
-    if (key === ruin.door && side === ruin.doorSide && !inRuin(ni, nj) && height >= 16) {
-      faceOpening(i, j, side, 1, DOOR_ROWS, opening, slateTrim);
-    }
-  }
+  if (ruin.state === 'intact' || ruin.kind === 'wall') drawSolidRuin(i, j, ruin);
+  else drawWalledRuin(i, j, ruin);
   for (const window of ruinWindows(ruin)) {
     if (window.i === i && window.j === j) faceOpening(i, j, window.side, window.z - WINDOW_ROWS.length / 2, WINDOW_ROWS, opening, slateTrim);
   }
-  const top = [iso(i, j, height), iso(i + 1, j, height), iso(i + 1, j + 1, height), iso(i, j + 1, height)];
-  const interior = ruin.state === 'roofless' && ruin.length > 2 && ruin.depth > 2 && i > ruin.i && j > ruin.j && i < ruin.i + ruin.length - 1 && j < ruin.j + ruin.depth - 1;
-  if (interior) {
-    // Looking down into a house whose roof has fallen in: dark, with the roof's stones on the floor and a beam
-    polygon(top, ruinInside);
-    for (let k = 0; k < 5; k++) {
-      const [x, y] = iso(i + 0.15 + hash(i, j, seed + 6710 + k) * 0.7, j + 0.15 + hash(j, i, seed + 6720 + k) * 0.7, height);
-      dot(x, y, k % 2 ? rubbleLight : rubbleDark); dot(x + 1, y, rubbleDark);
-    }
-    if (hash(i, j, seed + 6730) < 0.35) {
-      const along = hash(i, j, seed + 6731) < 0.5;
-      const [xa, ya] = along ? iso(i + 0.1, j + 0.3, height + 1) : iso(i + 0.3, j + 0.1, height + 1);
-      const [xb, yb] = along ? iso(i + 0.9, j + 0.6, height + 3) : iso(i + 0.6, j + 0.9, height + 3);
-      const steps = Math.max(Math.abs(xb - xa), Math.abs(yb - ya));
-      for (let k = 0; k <= steps; k++) dot(xa + (xb - xa) * k / steps, ya + (yb - ya) * k / steps, beamWood);
-    }
-    return;
+  if (keyOf(i, j) === ruin.door) {
+    const side = ruin.doorSide, along = side === 'i' ? j - ruin.j + 0.5 : i - ruin.i + 0.5;
+    const top = ruin.state === 'intact' ? world.heights[i][j] : wallTop(ruin, side === 'i' ? 'front-i' : 'front-j', along);
+    if (top >= DOOR_ROWS.length + 4) faceOpening(i, j, side, 1, DOOR_ROWS, opening, slateTrim);
   }
-  polygon(top, shade(slateTop, ruin.state === 'shell' ? variation * 0.85 : variation));
-  if (ruin.state === 'shell') {
-    for (let k = 0; k < 4; k++) dot(...iso(i + 0.15 + hash(i, j, seed + 6740 + k) * 0.7, j + 0.15 + hash(j, i, seed + 6750 + k) * 0.7, height), rubbleDark);
-    return;
+}
+
+function drawSolidRuin(i: number, j: number, ruin: Ruin): void {
+  const { tiles, heights } = world, height = heights[i][j], key = keyOf(i, j);
+  const inRuin = (a: number, b: number) => world.ruinAt.get(keyOf(a, b)) === world.ruinAt.get(key);
+  const shows = (a: number, b: number) => !inRuin(a, b) && (tiles[a]?.[b] !== WALL || heights[a][b] < height);
+  const building = ruin.kind !== 'wall';
+  if (shows(i, j + 1)) wallFace((t, z) => iso(i + t, j + 1, z), i - ruin.i, i - ruin.i + 1, height, slateLeft, building);
+  if (shows(i + 1, j)) wallFace((t, z) => iso(i + 1, j + t, z), j - ruin.j, j - ruin.j + 1, height, slateRight, building);
+  polygon([iso(i, j, height), iso(i + 1, j, height), iso(i + 1, j + 1, height), iso(i, j + 1, height)], shade(slateTop, building ? 0.85 : 1));
+  // The parapet round the roof, or the coping along the wall: a raised rim of trim where the building ends
+  const rim = (from: Point, to: Point) => line(from, to, slateTrim);
+  if (!inRuin(i, j + 1)) rim(iso(i, j + 1, height), iso(i + 1, j + 1, height));
+  if (!inRuin(i + 1, j)) rim(iso(i + 1, j, height), iso(i + 1, j + 1, height));
+  if (building && !inRuin(i, j - 1)) rim(iso(i, j, height + 1), iso(i + 1, j, height + 1));
+  if (building && !inRuin(i - 1, j)) rim(iso(i, j, height + 1), iso(i, j + 1, height + 1));
+  // A tower keeps its battlements: merlons along its front edges
+  if (ruin.kind === 'tower') {
+    const merlon = (u0: number, v0: number, u1: number, v1: number) => {
+      polygon([iso(u0, v1, height + 3), iso(u1, v1, height + 3), iso(u1, v1, height), iso(u0, v1, height)], slateLeft);
+      polygon([iso(u1, v0, height + 3), iso(u1, v1, height + 3), iso(u1, v1, height), iso(u1, v0, height)], slateRight);
+      polygon([iso(u0, v0, height + 3), iso(u1, v0, height + 3), iso(u1, v1, height + 3), iso(u0, v1, height + 3)], slateTrim);
+    };
+    if (!inRuin(i, j + 1)) for (const u of [0.1, 0.6]) merlon(i + u, j + 0.8, i + u + 0.3, j + 1);
+    if (!inRuin(i + 1, j)) for (const v of [0.1, 0.6]) merlon(i + 0.8, j + v, i + 1, j + v + 0.3);
   }
-  // Trim along the top's front edges: a roof's parapet, a wall's coping
-  if (!inRuin(i, j + 1)) { const [xa, ya] = iso(i, j + 1, height), [xb] = iso(i + 1, j + 1, height); for (let k = 0; k < xb - xa; k++) dot(xa + k, ya + k / 2, slateTrim); }
-  if (!inRuin(i + 1, j)) { const [xa, ya] = iso(i + 1, j, height), [xb] = iso(i + 1, j + 1, height); for (let k = 0; k < xa - xb; k++) dot(xa - k, ya + k / 2, slateTrim); }
+}
+
+// One stretch of a thin wall, WALL_STEP long: its face toward the viewer (the façade on a front wall, the inside of a
+// back one, in shadow), its broken end where the wall beyond it stands lower, and its top
+function wallStretch(ruin: Ruin, side: WallSide, along: number): void {
+  const height = wallTop(ruin, side, along), next = wallTop(ruin, side, along + WALL_STEP);
+  const length = wallLength(ruin, side), last = along + WALL_STEP >= length - 1e-6;
+  const lower = last ? 0 : next, thick = WALL_THICKNESS, inside = side.startsWith('back');
+  if (side.endsWith('j')) {
+    // Along i, at the back or front edge in j
+    const v0 = side === 'back-j' ? ruin.j : ruin.j + ruin.depth - thick, v1 = v0 + thick;
+    const u0 = ruin.i + along, u1 = u0 + WALL_STEP;
+    wallFace((t, z) => iso(u0 + t * WALL_STEP, v1, z), along, along + WALL_STEP, height, inside ? shade(slateLeft, 0.7) : slateLeft, false);
+    if (lower < height) polygon([iso(u1, v0, height), iso(u1, v1, height), iso(u1, v1, lower), iso(u1, v0, lower)], slateRight);
+    polygon([iso(u0, v0, height), iso(u1, v0, height), iso(u1, v1, height), iso(u0, v1, height)], slateTop);
+  } else {
+    const u0 = side === 'back-i' ? ruin.i : ruin.i + ruin.length - thick, u1 = u0 + thick;
+    const v0 = ruin.j + along, v1 = v0 + WALL_STEP;
+    wallFace((t, z) => iso(u1, v0 + t * WALL_STEP, z), along, along + WALL_STEP, height, inside ? shade(slateRight, 0.7) : slateRight, false);
+    if (lower < height) polygon([iso(u0, v1, height), iso(u1, v1, height), iso(u1, v1, lower), iso(u0, v1, lower)], slateLeft);
+    polygon([iso(u0, v0, height), iso(u1, v0, height), iso(u1, v1, height), iso(u0, v1, height)], slateTop);
+  }
+}
+
+function drawWalledRuin(i: number, j: number, ruin: Ruin): void {
+  const seed = world.seed, a = i - ruin.i, b = j - ruin.j;
+  // The floor inside: dark where the roof has fallen in, with its stones and now and then a beam; the old flagstones
+  // where only the foundations are left
+  polygon([iso(i, j), iso(i + 1, j), iso(i + 1, j + 1), iso(i, j + 1)], ruin.state === 'shell' ? shellFloor : ruinInside);
+  for (let k = 0; k < 5; k++) {
+    const [x, y] = iso(i + 0.15 + hash(i, j, seed + 6710 + k) * 0.7, j + 0.15 + hash(j, i, seed + 6720 + k) * 0.7);
+    dot(x, y, k % 2 ? rubbleLight : rubbleDark); dot(x + 1, y, rubbleDark);
+  }
+  if (ruin.state === 'roofless' && hash(i, j, seed + 6730) < 0.3) {
+    const along = hash(i, j, seed + 6731) < 0.5;
+    line(along ? iso(i + 0.1, j + 0.3, 1) : iso(i + 0.3, j + 0.1, 1), along ? iso(i + 0.9, j + 0.6, 3) : iso(i + 0.6, j + 0.9, 3), beamWood);
+  }
+  // The great hall's columns, two rows of them, standing in its roofless nave
+  if (ruin.kind === 'hall' && a % 2 === 1 && (b === 1 || b === ruin.depth - 2) && a < ruin.length - 1) {
+    drawColumn(i, j, hash(i, j, seed + 6740) < 0.4 ? 'standing' : 'broken');
+  }
+  // The walls on this tile, back to front, a stretch at a time
+  for (const side of WALL_SIDES) {
+    const onIt = side === 'back-i' ? a === 0 : side === 'back-j' ? b === 0 : side === 'front-i' ? a === ruin.length - 1 : b === ruin.depth - 1;
+    if (!onIt) continue;
+    const from = side.endsWith('i') ? b : a;
+    for (let along = from; along < from + 1 - 1e-6; along += WALL_STEP) wallStretch(ruin, side, along);
+  }
 }
 
 // Hexagonal paving: stones of a hexagonal grid on the floor, fixed to the cave, each its own shade, some gone. A stone

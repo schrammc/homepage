@@ -261,20 +261,30 @@ the light pass, the halos around flames and the tent candles dithered against th
   settlement two streets crossing at a plaza with a column at each corner and 6–10 houses along them, a path of paving
   from each door; a city a ring wall (16–22 px, a tile fallen here and there) with a gate between two towers on its +i
   side, towers at most corners, an avenue from the gate to a great hall (6 × 6, roofless) with columns along it, cross
-  streets and houses in the blocks. Very few buildings stand whole: a house is intact 8 % of the time (a flat roof with
-  trim), roofless 52 % (jagged walls, now and then a breach, the inside low and dark with fallen stone and a beam) and
-  only foundations 40 %; towers 15 / 60 / 25 %. Buildings are rock to every rule: WALL tiles with heights of their own
-  (`world.ruins`, `world.ruinAt`), so they block, cast shadows from 20 px, and the light reads their faces by tile;
-  explored.ts sees a building whole once one of its walls is seen. Columns are stalagmites to the rules (in
-  `world.spires`, kinds in `world.columns`). Paving is floor (`world.paving`: paved, paved with a fallen drum, or
-  rubble); vents and fissures keep off it and ore and coal off the buildings. All from the seed, nothing saved.
-  Drawn in the static layer (`drawRuinBlock`, `drawPaving`, `drawColumn`, `drawDrum`, `drawRubble`): a dark, cool
-  slate (`#4a4f5c` top, `#2f333d` and `#3a3f4a` sides) in courses, with hexagons for every opening: windows
-  (`ruinWindows`, on about half the faces that are seen and tall enough) and a taller door, both near black with a
-  ring of trim, sheared onto the face; a pointed hexagon of 5 × 9 rounded into an oval, so they have a flat top and
-  bottom (`WINDOW_ROWS`, `DOOR_ROWS`). Hexagonal paving stones on a grid fixed to the cave, each its own shade, a few
-  missing, laid where a stone's middle lies on a paved tile, so the edge follows the stones. Columns of hexagonal
-  section on a plinth under a capital, 28–32 px, or broken stumps. Lurkers rest in the houses (see Lurkers). The
+  streets and houses in the blocks. Very few buildings stand whole: a house is intact 8 % of the time, roofless 52 % and only foundations 40 %; towers
+  15 / 60 / 25 %. Buildings are rock to every rule: WALL tiles (`world.ruins`, `world.ruinAt`) as high as the walls on
+  them stand (`raise`), the floor inside a roofless building 2 px, so they block, cast shadows from 20 px, and the light
+  reads their faces by tile; explored.ts sees a building whole once one of its walls is seen. Columns are stalagmites
+  to the rules (in `world.spires`, kinds in `world.columns`). Paving is floor (`world.paving`: paved, paved with a
+  fallen drum, or rubble); vents and fissures keep off it and ore and coal off the buildings. All from the seed, nothing
+  saved.
+  Drawn in the static layer tile by tile as one building (`drawRuinBlock`): each tile draws its share of a design for
+  the whole, so courses, trim and windows run on and nothing changes from one tile to the next. The first version drew
+  every tile as a block of its own height and shade, and Christof found the buildings looked like collections of
+  wall-columns. A building still whole is solid (`drawSolidRuin`): one height, a plinth, a band of trim under the top,
+  a flat roof behind a parapet, merlons on a tower; the city's wall is of one height too. One without its roof, or only
+  its foundations, is four thin walls (`WALL_THICKNESS`, 0.3 of a tile) round its floor (`drawWalledRuin`,
+  `wallStretch`): the façades toward +i and +j, the back walls' insides in shadow. How high each wall still stands comes
+  from `wallTop` in ruins.ts, in quarters of a tile, which the rules' heights read too: nearly whole and a little broken,
+  the corners highest, and on most walls one stretch fallen in (more often at the front, so one looks in, never at the
+  door); the foundations a course of 4–7 px. The roofless hall has two rows of columns in its nave. Slate in a dark,
+  cool grey (`#4a4f5c` top, `#2f333d` and `#3a3f4a` sides) in courses, with hexagons for every opening: a row of windows
+  along each façade, one to a tile (`ruinWindows`; two rows on a tower, every other tile on the hall), and a taller
+  door, near black with a ring of trim, sheared onto the face, with a flat top and bottom, as a pointed hexagon of 5 ×
+  9 rounded into an oval (`WINDOW_ROWS`, `DOOR_ROWS`). Hexagonal paving stones on a grid fixed to the cave, each its own
+  shade, a few missing, laid where a stone's middle lies on a paved tile, so the edge follows the stones
+  (`drawPaving`). Columns of hexagonal section on a plinth under a capital, 28–32 px, or broken stumps (`drawColumn`).
+  Lurkers rest in the houses (see Lurkers). The
   static layer's full build took about the same on four caves with and without them (the machine was too noisy to
   tell; a few tens of ms at most). Salvage from the ruins and faster walking on the streets are ideas for later.
 - **Iron ore** (`world.ore`, `generateOre` in `world.ts`, `drawOre` in `static.ts`, December 2026): veins in the

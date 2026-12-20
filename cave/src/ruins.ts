@@ -161,26 +161,75 @@ function build(site: Site, kind: RuinKind, a: number, b: number, length: number,
   return ruin;
 }
 
-// The tiles of a building become rock of the building's heights: whole and level when intact, jagged with a breach or
-// two when the roof has gone (the inside low with fallen stone), knee high when only the foundations are left
-function raise(ruin: Ruin): void {
-  const { i, j, length, depth, state, kind } = ruin, seed = world.seed;
-  const tall = kind === 'tower' ? 34 + Math.floor(hash(i, j, seed + 6200) * 7)
-    : kind === 'hall' ? 30 + Math.floor(hash(i, j, seed + 6201) * 10)
-    : kind === 'wall' ? 16 + Math.floor(hash(i, j, seed + 6202) * 7)
-    : 24 + Math.floor(hash(i, j, seed + 6203) * 5);
-  for (let a = 0; a < length; a++) for (let b = 0; b < depth; b++) {
-    const ti = i + a, tj = j + b, key = keyOf(ti, tj), edge = a === 0 || b === 0 || a === length - 1 || b === depth - 1;
-    const roll = hash(ti, tj, seed + 6210);
-    let height = tall;
-    if (state === 'shell') height = 4 + Math.floor(roll * 6);
-    else if (state === 'roofless') {
-      if (!edge && length > 2 && depth > 2) height = 3 + Math.floor(roll * 3);
-      else if (key !== ruin.door && roll < 0.12) height = 6 + Math.floor(hash(ti, tj, seed + 6211) * 5);  // a breach
-      else height = tall - 8 + Math.floor(hash(ti, tj, seed + 6212) * 13);
+// How tall a building stands where it stands whole: a tower over the roofs, the hall over the houses, the city's wall
+// lower, all of one height along its length
+export function fullHeight(ruin: Ruin): number {
+  const { i, j, kind } = ruin, seed = world.seed;
+  if (kind === 'tower') return 34 + Math.floor(hash(i, j, seed + 6200) * 7);
+  if (kind === 'hall') return 32 + Math.floor(hash(i, j, seed + 6201) * 7);
+  if (kind === 'wall') return 19;
+  return 24 + Math.floor(hash(i, j, seed + 6203) * 5);
+}
+
+// The four walls of a building, by the edge they stand on: the back ones (toward -i and -j, seen from inside once the
+// roof has gone) and the front ones (toward +i and +j, the façades). An 'i' wall runs along j, a 'j' wall along i.
+export type WallSide = 'back-i' | 'back-j' | 'front-i' | 'front-j';
+export const WALL_SIDES: WallSide[] = ['back-j', 'back-i', 'front-j', 'front-i'];
+// Walls without a roof on them are drawn this thick, in tiles: thin walls round a floor, not blocks
+export const WALL_THICKNESS = 0.3;
+// The walls' tops are worked out in quarters of a tile
+export const WALL_STEP = 0.25;
+export const wallLength = (ruin: Ruin, side: WallSide): number => (side.endsWith('i') ? ruin.depth : ruin.length);
+// Where along its façade the door is, in tiles from the wall's start, or null if it isn't on this wall
+function doorAlong(ruin: Ruin, side: WallSide): number | null {
+  if (ruin.door === null || side !== `front-${ruin.doorSide}`) return null;
+  return ruin.doorSide === 'i' ? ruin.door % MAP - ruin.j + 0.5 : Math.floor(ruin.door / MAP) - ruin.i + 0.5;
+}
+
+// How high a wall still stands at `along` tiles from its start. Whole, it is the building's full height all along.
+// Without its roof it keeps nearly that, a little broken along the top, the corners standing highest, and on most
+// walls one stretch fallen in, down to a third of its height or less: more often at the front, so one can look in,
+// never where the door is. Of the foundations a knee-high course is left.
+export function wallTop(ruin: Ruin, side: WallSide, along: number): number {
+  const full = fullHeight(ruin), seed = world.seed, length = wallLength(ruin, side);
+  if (ruin.state === 'intact' || ruin.kind === 'wall') return full;
+  const wall = WALL_SIDES.indexOf(side), step = Math.floor(along / WALL_STEP);
+  const middle = (step + 0.5) * WALL_STEP;
+  const rough = hash(ruin.i * 4 + wall, ruin.j * 64 + step, seed + 6220);
+  if (ruin.state === 'shell') return 4 + Math.floor(rough * 4);
+  if (middle < 0.5 || middle > length - 0.5) return full + 1;
+  let top = full - 3 + rough * 4;
+  const front = side.startsWith('front');
+  if (length >= 2 && hash(ruin.i + wall, ruin.j, seed + 6221) < (front ? 0.8 : 0.45)) {
+    const centre = 0.8 + hash(ruin.i, ruin.j + wall, seed + 6222) * Math.max(0, length - 1.6);
+    const reach = 0.7 + hash(ruin.i + wall, ruin.j + 1, seed + 6223) * 1.1;
+    const door = doorAlong(ruin, side);
+    if (door === null || Math.abs(centre - door) > reach + 0.6) {
+      const drop = full * (0.45 + 0.35 * hash(ruin.i + 2, ruin.j + wall, seed + 6224));
+      top -= drop * Math.max(0, 1 - Math.abs(middle - centre) / reach) * 1.4;
     }
-    world.tiles[ti][tj] = WALL;
-    world.heights[ti][tj] = Math.max(3, Math.min(tall + 4, height));
+  }
+  return Math.max(3, Math.min(full, Math.round(top)));
+}
+
+// The tiles of a building become rock: as high as the walls on them stand (for the shadows and the see-through), the
+// floor inside a building without its roof low
+function raise(ruin: Ruin): void {
+  const { i, j, length, depth } = ruin;
+  for (let a = 0; a < length; a++) for (let b = 0; b < depth; b++) {
+    const key = keyOf(i + a, j + b);
+    let height = ruin.state === 'intact' || ruin.kind === 'wall' ? fullHeight(ruin) : 2;
+    if (ruin.state !== 'intact' && ruin.kind !== 'wall') {
+      for (const side of WALL_SIDES) {
+        const onIt = side === 'back-i' ? a === 0 : side === 'back-j' ? b === 0 : side === 'front-i' ? a === length - 1 : b === depth - 1;
+        if (!onIt) continue;
+        const from = side.endsWith('i') ? b : a;
+        for (let along = from; along < from + 1; along += WALL_STEP) height = Math.max(height, wallTop(ruin, side, along));
+      }
+    }
+    if (ruin.kind === 'wall' && ruin.state === 'shell') height = 5 + Math.floor(hash(i, j, world.seed + 6210) * 4);
+    world.tiles[i + a][j + b] = WALL;
+    world.heights[i + a][j + b] = height;
     world.spires.delete(key);
   }
 }
@@ -328,27 +377,32 @@ export function doorstep(ruin: Ruin): TileKey | null {
 // Houses and towers that still stand high enough to hide something inside: where the lurkers make their dens
 export const isDen = (ruin: Ruin): boolean => (ruin.kind === 'house' || ruin.kind === 'tower' || ruin.kind === 'hall') && ruin.state !== 'shell' && ruin.door !== null;
 
-// The windows of a building: one on each face that is seen (toward +i or +j, where nothing as tall stands in front),
-// tall enough, and not the door's, on about two faces in three. Static.ts draws them, render.ts puts eyes in them.
+// The windows of a building: a row along each façade, one to a tile, where the wall still stands high enough, nothing
+// as tall stands in front and the door isn't. Static.ts draws them, render.ts puts eyes in them.
 // `z` is the height of the window's middle above the floor, in pixels.
 export const WINDOW_HALF_WIDTH = 3, WINDOW_HALF_HEIGHT = 3;
 export interface RuinWindow { i: number; j: number; side: 'i' | 'j'; z: number }
 export function ruinWindows(ruin: Ruin): RuinWindow[] {
   const windows: RuinWindow[] = [];
   if (ruin.kind === 'wall' || ruin.state === 'shell') return windows;
-  const { tiles, heights, seed } = world;
-  const faces: [number, number, 'i' | 'j'][] = [];
-  for (let b = 0; b < ruin.depth; b++) faces.push([ruin.i + ruin.length - 1, ruin.j + b, 'i']);
-  for (let a = 0; a < ruin.length; a++) faces.push([ruin.i + a, ruin.j + ruin.depth - 1, 'j']);
-  for (const [i, j, side] of faces) {
-    const key = keyOf(i, j), height = heights[i][j];
-    if (key === ruin.door && side === ruin.doorSide) continue;
-    if (hash(i * 2 + (side === 'i' ? 1 : 0), j, seed + 6600) > 0.55) continue;
-    const z = ruin.kind === 'tower' ? height - 10 : Math.min(14, height - WINDOW_HALF_HEIGHT - 3);
-    if (z < 9 || height < z + WINDOW_HALF_HEIGHT + 2) continue;
-    const [ni, nj] = side === 'i' ? [i + 1, j] : [i, j + 1];
-    if (tiles[ni]?.[nj] === WALL && heights[ni][nj] > z - WINDOW_HALF_HEIGHT) continue;
-    windows.push({ i, j, side, z });
+  const { tiles, heights } = world, full = fullHeight(ruin);
+  // A row of windows at the height of a storey, a second over it in a tower and in the hall
+  const rows = full >= 32 ? [14, 26] : [14];
+  for (const side of ['front-i', 'front-j'] as const) {
+    for (let along = 0; along < wallLength(ruin, side); along++) {
+      const [i, j] = side === 'front-i' ? [ruin.i + ruin.length - 1, ruin.j + along] : [ruin.i + along, ruin.j + ruin.depth - 1];
+      const face = side === 'front-i' ? 'i' : 'j';
+      if (keyOf(i, j) === ruin.door && face === ruin.doorSide) continue;
+      // The hall's are tall and far apart: one to every other tile
+      if (ruin.kind === 'hall' && along % 2 === 0) continue;
+      const lowest = Math.min(wallTop(ruin, side, along + 0.3), wallTop(ruin, side, along + 0.5), wallTop(ruin, side, along + 0.7));
+      const [ni, nj] = face === 'i' ? [i + 1, j] : [i, j + 1];
+      for (const z of rows) {
+        if (lowest < z + WINDOW_HALF_HEIGHT + 2) continue;
+        if (tiles[ni]?.[nj] === WALL && heights[ni][nj] > z - WINDOW_HALF_HEIGHT) continue;
+        windows.push({ i, j, side: face, z });
+      }
+    }
   }
   return windows;
 }
