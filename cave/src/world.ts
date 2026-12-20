@@ -7,7 +7,7 @@ import type { Lurker } from './lurkers.ts';
 import type { Party } from './parties.ts';
 import type { Caravan } from './caravans.ts';
 import type { Newcomer } from './newcomers.ts';
-import type { Ruin, RuinStyle } from './ruins.ts';
+import type { Ruin, RuinStyle, DebrisKind } from './ruins.ts';
 import { generateRuins } from './ruins.ts';
 
 export const MAP = 168;
@@ -151,6 +151,7 @@ export interface World {
   ruinAt: Map<TileKey, number>;
   paving: Uint8Array;
   columns: Map<TileKey, 'standing' | 'broken'>;
+  debris: Map<TileKey, DebrisKind>;
   ruinStyle: RuinStyle;
   objectChanges: number;
   lightChanges: number;
@@ -217,12 +218,13 @@ export const world: World = {
   // How much of each tile the player has seen, 0 to 255 (explored.js)
   seen: new Uint8Array(0),
   // The dwarves' ruins (ruins.ts), from the seed: the buildings, which building each of their tiles belongs to, the
-  // paving on each tile (0 none, or PAVED, PAVED_DRUM, RUBBLE), the columns (also in spires, so they block) and which
-  // kind of ruins this cave has
+  // paving on each tile (0 none, or PAVED, PAVED_DRUM, RUBBLE), the columns (also in spires, so they block), what lies
+  // about (only for the eye) and which kind of ruins this cave has
   ruins: [],
   ruinAt: new Map(),
   paving: new Uint8Array(0),
   columns: new Map(),
+  debris: new Map(),
   ruinStyle: 'none',
   // Counters that derived things check to know when to update: objectChanges counts changes to which objects
   // stand where (ranges, paths), lightChanges anything that moves the light (a fire built, removed, burning
@@ -457,6 +459,9 @@ export function roomFor(target: Footprint, overVent = false): boolean {
     if (i < 0 || j < 0 || i >= MAP || j >= MAP) return false;
     const key = keyOf(i, j);
     if (world.tiles[i][j] !== FLOOR || world.spires.has(key) || (world.vents?.has(key) && !overVent) || world.rifts?.has(key) || world.occupied.has(key)) return false;
+    // Nothing is built in a ruin's doorway: it is the way in, and its wall is drawn over it
+    const ruin = world.ruinAt.get(key);
+    if (ruin !== undefined && world.ruins[ruin].door === key) return false;
   }
   return true;
 }
@@ -836,7 +841,7 @@ const FIRST_SURGE_MINUTES = [3, 9], FIRST_RIFT_MINUTES = [10, 15];
 const STEPS_8 = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
 
 export const riftAllowed = (i: number, j: number): boolean => i > 2 && j > 2 && i < MAP - 3 && j < MAP - 3 && world.tiles[i][j] === FLOOR
-  && !world.soil[keyOf(i, j)] && !world.paving[keyOf(i, j)] && !world.spires.has(keyOf(i, j)) && !world.mushroomTiles.has(keyOf(i, j))
+  && !world.soil[keyOf(i, j)] && !world.paving[keyOf(i, j)] && !world.ruinAt.has(keyOf(i, j)) && !world.spires.has(keyOf(i, j)) && !world.mushroomTiles.has(keyOf(i, j))
   && !world.vents.has(keyOf(i, j)) && !world.rifts.has(keyOf(i, j)) && !world.occupied?.has(keyOf(i, j));
 
 // A fissure from (i, j): a jagged line that keeps roughly to one direction, four to nine tiles, and a branch or two

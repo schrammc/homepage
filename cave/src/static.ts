@@ -3,8 +3,8 @@
 // The frame (render.js) copies the visible part of it each frame and lights it.
 
 import type { TileKey, Footprint, Fissure, Campground, Pile, Mine, MineYields } from './world.ts';
-import type { Ruin, WallSide } from './ruins.ts';
-import { ruinWindows, wallTop, wallLength, WALL_SIDES, WALL_STEP, WALL_THICKNESS, PAVED, PAVED_DRUM, RUBBLE } from './ruins.ts';
+import type { Ruin, WallSide, DebrisKind } from './ruins.ts';
+import { ruinWindows, wallTop, fullHeight, wallLength, WALL_SIDES, WALL_STEP, WALL_THICKNESS, PAVED, PAVED_DRUM, RUBBLE } from './ruins.ts';
 import { world, MAP, WALL, WATER, campTentsOf, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, POST_SIZE, MINE_SIZE, GOODS, MINE_HOLDS, hash, keyOf, tileOf, footprint } from './world.ts';
 
 export const HALF_W = 12, HALF_H = 6;          // tiles are 24 x 12 pixels
@@ -308,6 +308,9 @@ function drawSoil(i: number, j: number, floor: Color): void {
 }
 
 function drawFloor(i: number, j: number): void {
+  // Inside a ruin that can be entered, its own floor
+  const ruin = world.ruinAt.get(keyOf(i, j));
+  if (ruin !== undefined) { drawRuinFloor(i, j, world.ruins[ruin]); return; }
   const floor = hash(i, j, world.seed + 12) < 0.35 ? floorAlt : floorColor;
   if (nearWater(i, j)) drawShore(i, j, floor);
   else if (nearSoil(i, j)) drawSoil(i, j, floor);
@@ -488,14 +491,20 @@ export const facePoint = (i: number, j: number, side: 'i' | 'j', u: number, z: n
 // with a flat top and bottom (at this size a pointed one rounds into an oval).
 const WINDOW_ROWS: [number, number][] = Array.from({ length: 7 }, (): [number, number] => [0, 0]);
 const DOOR_ROWS: [number, number][] = [[-1, 1], [-2, 2], ...Array.from({ length: 8 }, (): [number, number] => [-3, 3]), [-2, 2], [-1, 1]];
-function faceOpening(i: number, j: number, side: 'i' | 'j', bottomZ: number, rows: [number, number][], fill: Color, frame: Color): void {
+// The pixels of an opening and of its ring of trim, in the static buffer
+function openingPixels(i: number, j: number, side: 'i' | 'j', bottomZ: number, rows: [number, number][]): { x: number; y: number; open: boolean }[] {
   const [x0, y0] = facePoint(i, j, side, 0.5, bottomZ), slope = side === 'j' ? 0.5 : -0.5;
   const inside = (dx: number, row: number) => row >= 0 && row < rows.length && dx >= rows[row][0] && dx <= rows[row][1];
+  const pixels: { x: number; y: number; open: boolean }[] = [];
   for (let row = -1; row <= rows.length; row++) for (let dx = -4; dx <= 4; dx++) {
     const open = inside(dx, row);
     const ring = !open && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => inside(dx + a, row + b));
-    if (open || ring) dot(Math.round(x0) + dx, Math.round(y0 + dx * slope) - row, open ? fill : frame);
+    if (open || ring) pixels.push({ x: Math.round(x0) + dx, y: Math.round(y0 + dx * slope) - row, open });
   }
+  return pixels;
+}
+function faceOpening(i: number, j: number, side: 'i' | 'j', bottomZ: number, rows: [number, number][], fill: Color, frame: Color): void {
+  for (const { x, y, open } of openingPixels(i, j, side, bottomZ, rows)) dot(x, y, open ? fill : frame);
 }
 
 function line(from: Point, to: Point, color: Color): void {
@@ -531,15 +540,40 @@ function wallFace(point: (t: number, z: number) => Point, along0: number, along1
 // four thin walls round its floor, the walls' tops broken where they have fallen.
 function drawRuinBlock(i: number, j: number, ruin: Ruin): void {
   if (ruin.state === 'intact' || ruin.kind === 'wall') drawSolidRuin(i, j, ruin);
-  else drawWalledRuin(i, j, ruin);
+  else { drawRuinFloor(i, j, ruin); drawRuinWalls(i, j, ruin); }
+  drawWindows(i, j, ruin);
+  if (keyOf(i, j) === ruin.door && doorTop(ruin) >= DOOR_ROWS.length + 4) faceOpening(i, j, ruin.doorSide, 1, DOOR_ROWS, opening, slateTrim);
+}
+function drawWindows(i: number, j: number, ruin: Ruin): void {
   for (const window of ruinWindows(ruin)) {
     if (window.i === i && window.j === j) faceOpening(i, j, window.side, window.z - WINDOW_ROWS.length / 2, WINDOW_ROWS, opening, slateTrim);
   }
-  if (keyOf(i, j) === ruin.door) {
-    const side = ruin.doorSide, along = side === 'i' ? j - ruin.j + 0.5 : i - ruin.i + 0.5;
-    const top = ruin.state === 'intact' ? world.heights[i][j] : wallTop(ruin, side === 'i' ? 'front-i' : 'front-j', along);
-    if (top >= DOOR_ROWS.length + 4) faceOpening(i, j, side, 1, DOOR_ROWS, opening, slateTrim);
+}
+// How high the wall stands over a building's door
+function doorTop(ruin: Ruin): number {
+  const [i, j] = tileOf(ruin.door!), side = ruin.doorSide, along = side === 'i' ? j - ruin.j + 0.5 : i - ruin.i + 0.5;
+  return ruin.state === 'intact' ? fullHeight(ruin) : wallTop(ruin, side === 'i' ? 'front-i' : 'front-j', along);
+}
+
+// The door of a building that can be entered: its tile is floor to the rules and drawn as floor, the walls on it
+// over that, and the doorway a real opening: whatever lay there before the walls were drawn (the floor inside, the
+// far wall, people in there) shows through it, framed in trim. Where the wall over it has fallen too low for a door
+// there is a gap in the wall instead.
+function drawRuinDoorway(i: number, j: number, ruin: Ruin): void {
+  if (doorTop(ruin) < DOOR_ROWS.length + 4 || ruin.state === 'shell') { drawRuinWalls(i, j, ruin, true); drawWindows(i, j, ruin); return; }
+  const pixels = openingPixels(i, j, ruin.doorSide, 1, DOOR_ROWS), kept: number[][] = [];
+  for (const { x, y, open } of pixels) {
+    const index = y * SW + x;
+    if (open && x >= clip.left && y >= clip.top && x < clip.right && y < clip.bottom) {
+      kept.push([index, staticBuffer[index], depthBuffer[index], ownerOf[index], objectDepth[index]]);
+    }
   }
+  drawRuinWalls(i, j, ruin);
+  drawWindows(i, j, ruin);
+  for (const [index, color, depth, owner, object] of kept) {
+    staticBuffer[index] = color; depthBuffer[index] = depth; ownerOf[index] = owner; objectDepth[index] = object;
+  }
+  for (const { x, y, open } of pixels) if (!open) dot(x, y, slateTrim);
 }
 
 function drawSolidRuin(i: number, j: number, ruin: Ruin): void {
@@ -590,10 +624,10 @@ function wallStretch(ruin: Ruin, side: WallSide, along: number): void {
   }
 }
 
-function drawWalledRuin(i: number, j: number, ruin: Ruin): void {
-  const seed = world.seed, a = i - ruin.i, b = j - ruin.j;
-  // The floor inside: dark where the roof has fallen in, with its stones and now and then a beam; the old flagstones
-  // where only the foundations are left
+// The floor inside: dark where the roof has fallen in, with its stones and now and then a beam; the old flagstones
+// where only the foundations are left
+function drawRuinFloor(i: number, j: number, ruin: Ruin): void {
+  const seed = world.seed;
   polygon([iso(i, j), iso(i + 1, j), iso(i + 1, j + 1), iso(i, j + 1)], ruin.state === 'shell' ? shellFloor : ruinInside);
   for (let k = 0; k < 5; k++) {
     const [x, y] = iso(i + 0.15 + hash(i, j, seed + 6710 + k) * 0.7, j + 0.15 + hash(j, i, seed + 6720 + k) * 0.7);
@@ -603,14 +637,15 @@ function drawWalledRuin(i: number, j: number, ruin: Ruin): void {
     const along = hash(i, j, seed + 6731) < 0.5;
     line(along ? iso(i + 0.1, j + 0.3, 1) : iso(i + 0.3, j + 0.1, 1), along ? iso(i + 0.9, j + 0.6, 3) : iso(i + 0.6, j + 0.9, 3), beamWood);
   }
-  // The great hall's columns, two rows of them, standing in its roofless nave
-  if (ruin.kind === 'hall' && a % 2 === 1 && (b === 1 || b === ruin.depth - 2) && a < ruin.length - 1) {
-    drawColumn(i, j, hash(i, j, seed + 6740) < 0.4 ? 'standing' : 'broken');
-  }
-  // The walls on this tile, back to front, a stretch at a time
+}
+
+// The walls on a tile of a building without its roof, back to front, a stretch at a time; `gap` leaves out the façade
+// with the door in it, where the door's tile is a way in and the wall over it has fallen
+function drawRuinWalls(i: number, j: number, ruin: Ruin, gap = false): void {
+  const a = i - ruin.i, b = j - ruin.j;
   for (const side of WALL_SIDES) {
     const onIt = side === 'back-i' ? a === 0 : side === 'back-j' ? b === 0 : side === 'front-i' ? a === ruin.length - 1 : b === ruin.depth - 1;
-    if (!onIt) continue;
+    if (!onIt || (gap && side === `front-${ruin.doorSide}`)) continue;
     const from = side.endsWith('i') ? b : a;
     for (let along = from; along < from + 1 - 1e-6; along += WALL_STEP) wallStretch(ruin, side, along);
   }
@@ -674,6 +709,108 @@ function drawRubble(i: number, j: number): void {
     const [x, y] = iso(i + 0.2 + hash(i, j, world.seed + 6820 + k) * 0.6, j + 0.2 + hash(j, i, world.seed + 6830 + k) * 0.6);
     const wide = 2 + Math.floor(hash(i, j, world.seed + 6840 + k) * 2);
     for (let dx = 0; dx < wide; dx++) { dot(x + dx, y, rubbleDark); dot(x + dx, y - 1, dx === 0 ? rubbleLight : columnMid); }
+  }
+}
+
+// What lies about the ruins (ruins.ts): the dead in bleached bone, and splintered wood. Flat on the floor at depth 1,
+// like a field, so people walk over it and the grass repainted around it leaves it alone. Bone is pale but not white,
+// so it reads in the firelight without glowing.
+const bone = rgb('#bdb6a2'), boneShade = rgb('#8a8474'), socket = rgb('#24211d');
+const plank = rgb('#6b4b2e'), plankDark = rgb('#3f2c1b'), splinter = rgb('#9c7a4e');
+const hoopIron = rgb('#6e6058'), helmetIron = rgb('#5d5a66'), helmetRim = rgb('#8e8b98');
+const DEBRIS_COLORS: Record<string, Color> = { b: bone, d: boneShade, x: socket, i: helmetIron, r: helmetRim };
+// Lying on its back, the skull at the left: ribs either side of the spine, an arm flung out, the legs apart
+const SKELETON = [
+  '..bbb.............',
+  '.bbbbb..b.b.b.....',
+  '.bxbxbddddddbbb...',
+  '..bbb.d.b.b.b.bd..',
+  '.......d.......d.d',
+  '........d......d..d',
+  '..............d....',
+];
+// A skull and a few long bones, scattered
+const BONES = [
+  '.bbb......d..',
+  'bbbbb....b...',
+  'bxbxb...b....',
+  '.bbb...d...b.',
+  '..........b..',
+  '.dbbbbd..d...',
+];
+// A dwarf's helmet, fallen off beside its skull
+const HELMET = ['.iii.', 'iiiii', 'rrrrr'];
+function sprite(rows: string[], x: number, y: number, flip: boolean): void {
+  const width = Math.max(...rows.map(row => row.length));
+  rows.forEach((row, dy) => {
+    for (let dx = 0; dx < row.length; dx++) {
+      const color = DEBRIS_COLORS[row[dx]];
+      if (color) dot(x + (flip ? width - 1 - dx : dx), y + dy, color);
+    }
+  });
+}
+// A plank lying along the floor, a pixel's light top over its dark edge, splintered at one end: its fibres stick out
+// unevenly and paler where it broke
+function brokenPlank(u: number, v: number, along: 'i' | 'j', length: number, seed: number): void {
+  const [x0, y0] = iso(u, v), [x1, y1] = along === 'i' ? iso(u + length, v) : iso(u, v + length);
+  const steps = Math.round(Math.abs(x1 - x0));
+  for (let k = 0; k <= steps; k++) {
+    const x = x0 + (x1 - x0) * k / steps, y = y0 + (y1 - y0) * k / steps;
+    dot(x, y - 2, plank); dot(x, y - 1, plank); dot(x, y, plankDark);
+  }
+  const sx = Math.sign(x1 - x0), sy = (y1 - y0) / Math.max(1, Math.abs(x1 - x0));
+  for (let fibre = 0; fibre < 3; fibre++) {
+    const reach = 1 + Math.floor(hash(seed, fibre, 6870) * 3);
+    for (let k = 1; k <= reach; k++) dot(x1 + sx * k, y1 + sy * k - 2 + fibre, fibre === 2 ? plankDark : splinter);
+  }
+}
+// An ellipse lying flat on the floor, by its points: `gap` leaves a stretch of it out
+function flatRing(x: number, y: number, radius: number, color: Color, gap: number): void {
+  for (let step = 0; step < 32; step++) {
+    const angle = step / 32 * Math.PI * 2;
+    if (gap >= 0 && Math.abs(((angle - gap + Math.PI * 3) % (Math.PI * 2)) - Math.PI) < 0.6) continue;
+    dot(x + Math.cos(angle) * radius, y + Math.sin(angle) * radius / 2, color);
+  }
+}
+function drawDebris(i: number, j: number, kind: DebrisKind): void {
+  const seed = world.seed, flip = hash(i, j, seed + 6850) < 0.5;
+  const u = i + 0.3 + hash(i, j, seed + 6851) * 0.4, v = j + 0.3 + hash(j, i, seed + 6852) * 0.4;
+  const [x, y] = iso(u, v);
+  if (kind === 'skeleton' || kind === 'helmeted') {
+    sprite(SKELETON, Math.round(x) - 9, Math.round(y) - 3, flip);
+    if (kind === 'helmeted') sprite(HELMET, Math.round(x) + (flip ? 10 : -15), Math.round(y) - 3, false);
+  }
+  if (kind === 'bones') sprite(BONES, Math.round(x) - 6, Math.round(y) - 3, flip);
+  if (kind === 'planks') {
+    // Two or three planks from a roof or a door, broken and fallen across each other
+    const count = 2 + Math.floor(hash(i, j, seed + 6853) * 2);
+    for (let k = 0; k < count; k++) {
+      const along = (k + (flip ? 1 : 0)) % 2 ? 'i' : 'j';
+      const length = 0.6 + hash(i + k, j, seed + 6854) * 0.35;
+      const offset = (hash(i, j + k, seed + 6855) - 0.5) * 0.4;
+      brokenPlank(along === 'i' ? u - length / 2 : u + offset, along === 'i' ? v + offset : v - length / 2, along, length, i * 7 + j + k);
+    }
+  }
+  if (kind === 'barrel') {
+    // Staved in: its hoops lying in the dirt and its staves scattered over them
+    flatRing(x, y, 3.5, hoopIron, -1);
+    flatRing(x + (flip ? -5 : 5), y + 2, 2.5, hoopIron, hash(i, j, seed + 6856) * 6);
+    for (let k = 0; k < 3; k++) {
+      const along = k % 2 ? 'i' : 'j';
+      brokenPlank(u - 0.2 + k * 0.12, v - 0.15 + hash(i, j + k, seed + 6857) * 0.3, along, 0.22, i + j * 5 + k);
+    }
+  }
+  if (kind === 'wheel') {
+    // A cart's wheel fallen flat, a stretch of its rim gone, a spoke or two with it
+    const gap = hash(i, j, seed + 6858) * Math.PI * 2;
+    flatRing(x, y, 6, plank, gap);
+    flatRing(x, y + 1, 6, plankDark, gap);
+    for (let spoke = 0; spoke < 6; spoke++) {
+      const angle = spoke / 6 * Math.PI * 2 + 0.3;
+      if (Math.abs(((angle - gap + Math.PI * 3) % (Math.PI * 2)) - Math.PI) < 0.7) continue;
+      line([x, y], [x + Math.cos(angle) * 5, y + Math.sin(angle) * 2.5], plank);
+    }
+    dot(x, y, plankDark); dot(x + 1, y, plankDark);
   }
 }
 
@@ -1149,6 +1286,10 @@ function drawTile(i: number, j: number, drawAt: Map<TileKey, TileKey>): void {
   const paving = world.paving[key];
   if (paving === PAVED_DRUM) drawDrum(i, j);
   if (paving === RUBBLE) drawRubble(i, j);
+  const debris = world.debris.get(key);
+  if (debris) { drawingDepth = 1; drawDebris(i, j, debris); drawingDepth = raised; }
+  const ruin = world.ruinAt.get(key);
+  if (ruin !== undefined && world.ruins[ruin].door === key) { drawingOwner = key + 1; drawRuinDoorway(i, j, world.ruins[ruin]); drawingOwner = 0; }
   const column = world.columns.get(key);
   if (column) { drawingOwner = key + 1; drawColumn(i, j, column); drawingOwner = 0; }
   else if (world.spires.has(key)) { drawingOwner = key + 1; drawSpire(i, j); drawingOwner = 0; }

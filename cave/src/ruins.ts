@@ -7,7 +7,10 @@
 //
 // Buildings are rock to every rule: their tiles are WALL with heights of their own, so nobody walks through them,
 // tall walls cast shadows, explored.ts sees them with the ground in front, and the static layer remembers which tile
-// drew each pixel. Columns are stalagmites to the rules (in world.spires) and drawn as columns. Paving is floor.
+// drew each pixel. The larger ones whose roofs have gone can be entered (`enterable`): their walls stay rock, but the
+// floor inside them and the tile of their door are floor, so anyone walks in through the door, and the walls still
+// keep the light out. Skeletons, splintered wood and other leavings lie about the streets and in the houses
+// (`world.debris`), only for the eye. Columns are stalagmites to the rules (in world.spires) and drawn as columns. Paving is floor.
 // Nothing here is saved: it all follows from the seed.
 
 import { world, MAP, WALL, FLOOR, WATER, keyOf, hash, seededRandom } from './world.ts';
@@ -25,6 +28,19 @@ export interface Ruin {
 }
 // Paving codes in world.paving
 export const PAVED = 1, PAVED_DRUM = 2, RUBBLE = 3;
+// What lies about the ruins, in world.debris: a skeleton (with a helmet now and then), scattered bones, splintered
+// planks, a staved-in barrel, a cart wheel
+export type DebrisKind = 'skeleton' | 'helmeted' | 'bones' | 'planks' | 'barrel' | 'wheel';
+// How likely each is on a floor tile of a site, in the open and inside a building: more wood inside, where the roof
+// came down, and a little more of the dead, who hid there
+const DEBRIS_CHANCES: { kind: DebrisKind; street: number; inside: number }[] = [
+  { kind: 'skeleton', street: 0.006, inside: 0.03 },
+  { kind: 'helmeted', street: 0.004, inside: 0.012 },
+  { kind: 'bones', street: 0.01, inside: 0.03 },
+  { kind: 'planks', street: 0.02, inside: 0.1 },
+  { kind: 'barrel', street: 0.008, inside: 0.03 },
+  { kind: 'wheel', street: 0.006, inside: 0 },
+];
 
 // How a cave's ruins are chosen: outposts on about half the caves, settlements on a third, cities on the rest
 const STYLE_CHANCES: [RuinStyle, number][] = [['outposts', 0.5], ['settlements', 0.35], ['cities', 0.15]];
@@ -57,6 +73,7 @@ export function generateRuins(start: [number, number]): void {
   world.ruinAt = new Map();
   world.paving = new Uint8Array(MAP * MAP);
   world.columns = new Map();
+  world.debris = new Map();
   const random = seededRandom(world.seed ^ 0xD3A7F);
   const style = pick(random, STYLE_CHANCES);
   world.ruinStyle = 'none';
@@ -82,6 +99,25 @@ export function generateRuins(start: [number, number]): void {
     for (let a = 0; a < ruin.length; a++) for (let b = 0; b < ruin.depth; b++) world.ruinAt.set(keyOf(ruin.i + a, ruin.j + b), index);
   });
   for (const site of placed) cutNaturalWalls(site);
+  for (const site of placed) strewDebris(site);
+}
+
+// The leavings of a people that fell, from hashes alone, so nothing else here moves: on open floor of the site and
+// inside its buildings, never on a column, a fallen drum or a door's tile, where they would be in the way of the eye
+function strewDebris(site: Site): void {
+  const seed = world.seed;
+  for (let ti = site.i - 1; ti <= site.i + site.size; ti++) for (let tj = site.j - 1; tj <= site.j + site.size; tj++) {
+    const key = keyOf(ti, tj);
+    if (world.tiles[ti]?.[tj] !== FLOOR || world.spires.has(key) || world.paving[key] === PAVED_DRUM) continue;
+    const ruin = world.ruinAt.get(key);
+    if (ruin !== undefined && world.ruins[ruin].door === key) continue;
+    let roll = hash(ti, tj, seed + 6600);
+    for (const { kind, street, inside } of DEBRIS_CHANCES) {
+      const chance = ruin === undefined ? street : inside;
+      if (roll < chance) { world.debris.set(key, kind); break; }
+      roll -= chance;
+    }
+  }
 }
 
 function siteFits(i: number, j: number, size: number, floorShare: number, start: [number, number], placed: Site[]): boolean {
@@ -158,6 +194,14 @@ function build(site: Site, kind: RuinKind, a: number, b: number, length: number,
   const ruin: Ruin = { kind, state, i, j, length, depth, door, doorSide };
   world.ruins.push(ruin);
   raise(ruin);
+  // The great hall's nave: two rows of columns inside, which stand in the way like any column
+  if (kind === 'hall') {
+    for (let x = 1; x < length - 1; x += 2) for (const y of [1, depth - 2]) {
+      const key = keyOf(i + x, j + y);
+      world.columns.set(key, hash(i + x, j + y, world.seed + 6740) < 0.4 ? 'standing' : 'broken');
+      world.spires.add(key);
+    }
+  }
   return ruin;
 }
 
@@ -212,12 +256,29 @@ export function wallTop(ruin: Ruin, side: WallSide, along: number): number {
   return Math.max(3, Math.min(full, Math.round(top)));
 }
 
+// Whether a building can be walked into: a house, tower or hall without its roof, with floor inside its walls (3 x 3
+// and more). The small houses stay closed, as do those still roofed.
+export const enterable = (ruin: Ruin): boolean =>
+  ruin.kind !== 'wall' && ruin.state !== 'intact' && ruin.door !== null && ruin.length >= 3 && ruin.depth >= 3;
+// Whether a tile of a building is floor to the rules: inside the walls of one that can be entered, or its door
+export function openInside(ruin: Ruin, a: number, b: number): boolean {
+  if (!enterable(ruin)) return false;
+  if (keyOf(ruin.i + a, ruin.j + b) === ruin.door) return true;
+  return a > 0 && b > 0 && a < ruin.length - 1 && b < ruin.depth - 1;
+}
+
 // The tiles of a building become rock: as high as the walls on them stand (for the shadows and the see-through), the
-// floor inside a building without its roof low
+// floor inside a building without its roof low; inside one that can be entered, and at its door, floor
 function raise(ruin: Ruin): void {
   const { i, j, length, depth } = ruin;
   for (let a = 0; a < length; a++) for (let b = 0; b < depth; b++) {
     const key = keyOf(i + a, j + b);
+    if (openInside(ruin, a, b)) {
+      world.tiles[i + a][j + b] = FLOOR;
+      world.heights[i + a][j + b] = 0;
+      world.spires.delete(key);
+      continue;
+    }
     let height = ruin.state === 'intact' || ruin.kind === 'wall' ? fullHeight(ruin) : 2;
     if (ruin.state !== 'intact' && ruin.kind !== 'wall') {
       for (const side of WALL_SIDES) {

@@ -41,7 +41,7 @@ uses it.
 - `caravans.ts` – trading posts' caravans: two people, a donkey and a lantern, carrying goods on routes the player
   sets.
 - `ruins.ts` – the dwarves' ruins: outposts, settlements or cities laid over the cave from the seed, their buildings,
-  paving, columns and windows.
+  paving, columns, windows and what lies about.
 - `lurkers.ts` – the creatures of the dark: lurking at the edge of the light, raiding what is left in the dark.
 - `blackdamp.ts` – the blackdamp: fissures that breathe a dark fog, its density, the surges, new fissures opening.
 - `paths.ts` – finding the way: A* on the tile grid, straightened into waypoints; walking distances and flow fields.
@@ -164,7 +164,7 @@ fixed to the world, not the screen, calm over flashy, `prefers-reduced-motion` r
 **Mood.** A small warm light held against a large cold dark. The dark is not black emptiness to be filled but the
 cave's own: it has depth (dim rock at the ambient light), and things live in it (eyes, fungus, the blackdamp's seams).
 Loss and scarcity carry the dark tone, not gore: a candle going out in an empty tent, a fire shrinking, a lantern
-moving off into the black. Few things move on screen at once.
+moving off into the black, bleached bones in a ruined street. Few things move on screen at once.
 
 **Colour language.** Colour says what something is before its shape does:
 - *Warm (amber, orange, gold) is people's:* firelight, embers, candles, lanterns, the forge's mouth, the title's gold.
@@ -264,8 +264,14 @@ the light pass, the halos around flames and the tent candles dithered against th
   streets and houses in the blocks. Very few buildings stand whole: a house is intact 8 % of the time, roofless 52 % and only foundations 40 %; towers
   15 / 60 / 25 %. Buildings are rock to every rule: WALL tiles (`world.ruins`, `world.ruinAt`) as high as the walls on
   them stand (`raise`), the floor inside a roofless building 2 px, so they block, cast shadows from 20 px, and the light
-  reads their faces by tile; explored.ts sees a building whole once one of its walls is seen. Columns are stalagmites
-  to the rules (in `world.spires`, kinds in `world.columns`). Paving is floor (`world.paving`: paved, paved with a
+  reads their faces by tile; explored.ts sees a building whole once one of its walls is seen. The larger ones without
+  their roof can be entered (`enterable`: a house, tower or the hall, roofless or down to its foundations, 3 × 3 and
+  more; 1–8 a cave on fifteen caves): the floor inside their walls and the tile of their door are floor to the rules
+  (`openInside`, height 0), the walls round them still rock, so anyone walks in through the door, the lurkers too, and
+  the walls keep the light out (a party's lantern lights the inside; a fire before the door only the doorway). Every
+  enterable inside was reachable from the start on fifteen caves. Nothing is built in a doorway (`roomFor`), and no
+  fissure opens inside (`riftAllowed`). The small houses and the roofed ones stay closed. Columns are stalagmites
+  to the rules (in `world.spires`, kinds in `world.columns`), the hall's two rows in its nave too. Paving is floor (`world.paving`: paved, paved with a
   fallen drum, or rubble); vents and fissures keep off it and ore and coal off the buildings. All from the seed, nothing
   saved.
   Drawn in the static layer tile by tile as one building (`drawRuinBlock`): each tile draws its share of a design for
@@ -277,7 +283,11 @@ the light pass, the halos around flames and the tent candles dithered against th
   `wallStretch`): the façades toward +i and +j, the back walls' insides in shadow. How high each wall still stands comes
   from `wallTop` in ruins.ts, in quarters of a tile, which the rules' heights read too: nearly whole and a little broken,
   the corners highest, and on most walls one stretch fallen in (more often at the front, so one looks in, never at the
-  door); the foundations a course of 4–7 px. The roofless hall has two rows of columns in its nave. Slate in a dark,
+  door); the foundations a course of 4–7 px. The roofless hall has two rows of columns in its nave. An enterable
+  building's floor is drawn as its own (`drawFloor` hands it to `drawRuinFloor`, so the grass's repaint keeps it), and
+  its door tile draws the walls on it over that and then puts back what lay in the doorway before (`drawRuinDoorway`),
+  so the doorway is a real opening: the floor inside, the far wall and anyone in there show through it, framed in trim.
+  Where the wall over a door has fallen too low, or only foundations are left, there is a gap in the wall instead. Slate in a dark,
   cool grey (`#4a4f5c` top, `#2f333d` and `#3a3f4a` sides) in courses. The windows are arrow slits, a pixel wide and
   seven tall with a ring of trim, a row along each façade, one to a tile (`ruinWindows`, `WINDOW_ROWS`; two rows on a
   tower, every other tile on the hall); they were hexagons of 5 × 9 at first, which read as ovals, and Christof wanted
@@ -285,9 +295,20 @@ the light pass, the halos around flames and the tent candles dithered against th
   Openings are near black and sheared onto the face. Hexagonal paving stones on a grid fixed to the cave, each its own
   shade, a few missing, laid where a stone's middle lies on a paved tile, so the edge follows the stones
   (`drawPaving`). Columns of hexagonal section on a plinth under a capital, 28–32 px, or broken stumps (`drawColumn`).
+  **What lies about** (`world.debris`, `strewDebris` and `DEBRIS_CHANCES` in ruins.ts, `drawDebris` in static.ts): the
+  leavings of a people that fell, only for the eye, from hashes alone. Skeletons lying on their backs (skull with its
+  sockets, ribs either side of the spine, an arm flung out, the legs apart; 18 × 7, a dwarf's big head), now and then
+  with a helmet fallen beside it, skulls and scattered long bones, splintered planks fallen across each other (light
+  top, dark edge, paler fibres where they broke), staved-in barrels (their hoops in the dirt, staves over them) and
+  cart wheels fallen flat with a stretch of rim gone. Inside the buildings there is more wood (the roofs came down) and
+  more of the dead, who hid there; never on a column, a fallen drum or a door's tile. On the floor at depth 1, like a
+  field, so people walk over it. Bone `#bdb6a2` and `#8a8474`, pale but not white, so it reads in the firelight
+  without glowing; wood `#6b4b2e`, `#3f2c1b`, splinters `#9c7a4e`. Bleached bone, no gore (see Mood). On seed 424242's two
+  cities about 70 pieces of wood and 30 of the dead, on seed 7's settlement about 20 and 15.
   Lurkers rest in the houses (see Lurkers). The
   static layer's full build took about the same on four caves with and without them (the machine was too noisy to
-  tell; a few tens of ms at most). Salvage from the ruins and faster walking on the streets are ideas for later.
+  tell; a few tens of ms at most); the render check with the doorways and debris stayed at 16 ms a frame with one fire
+  and 31 ms with 1051. Salvage from the ruins and faster walking on the streets are ideas for later.
 - **Iron ore** (`world.ore`, `generateOre` in `world.ts`, `drawOre` in `static.ts`, December 2026): veins in the
   rock, four to seven clusters of a few tall wall tiles each (8–19 tiles on ten caves), always walls that show a face
   to the floor, so someone can stand in front of them. At least 40 tiles from every vent (relaxed step by step where
