@@ -50,7 +50,7 @@ uses it.
 - `render.ts` – each frame: the light pass over the static layer, sprites, overlays; the camera.
 - `main.ts` – the entry point: the start screen's cave, the story told before a new game, tools, input, the main loop.
 - `title.ts` – the menu, over the start screen's cave or a paused game, and Game Over: the title and buttons in a gold blackletter of its own.
-- `sound.ts` – the sound, made in code: fires, lurkers, fissures, building, the story's drum.
+- `sound.ts` – the sound, made in code: fires, lurkers, fissures, the ruins' drone, building, the story's drum.
 - `save.ts` – saving and loading: the game as plain JSON and back.
 - `groups.ts` – tool groups on the HUD: one button for several tools, their stack, the key that steps through it and
   the wait that chooses.
@@ -971,6 +971,14 @@ the light pass, the halos around flames and the tent candles dithered against th
   breathing in and out about every five and a half seconds; while a fissure gathers and surges, a long hollow exhale
   of noise through a slowly moving band, and a faint shimmer of four high tones that are no harmonics of anything. No
   voices. As loud as the fissures in hearing are stirred up, placed like the fires.
+  The ruins (December 2026, `buildRuins`): a low drone near them, two tones a beat apart (44 and 44.7 Hz, a fifth
+  above faintly) throbbing slowly against each other, and air moving through empty halls, noise in a narrow band that
+  wanders; at a hall a deeper drone under it, 27.5 and 41.2 Hz on triangle waves, whose overtones carry it on small
+  speakers. As loud as the ruins in hearing are big (a hall counts 1, a tower 0.6, a house 0.25, a stretch of wall
+  0.05), placed like the fires; kept apart from the fissures' tones. Recorded at the great hall of seed 424242 it
+  is twice as loud as from the edge of the map, the 27.5 Hz tone the strongest. A fire inside a ruin's walls is heard
+  muffled through them: the crackle's lowpass closes from 12 kHz to 700 Hz with the share of what is heard that
+  burns inside, 40 % quieter, with fewer pops.
   The story's drum (`playDrum`, December 2026): a big skin struck once, three membrane modes (58 Hz and two
   inharmonic ones above it) sagging in pitch as they ring, a felted beater and a puff of air from the body, heard dry
   and through a convolver whose seven-second answer is made in code (`vastCave`: noise dying away and darkening, after

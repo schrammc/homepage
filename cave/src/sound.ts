@@ -1,13 +1,13 @@
 // The cave's sound, made in code with the Web Audio API, so there are no files: fires crackle as loud as
 // they burn, lurkers at the edge of the light growl now and then and snarl at what they raid, fissures hum and
-// exhale their blackdamp, building thuds. Everything is placed by
+// exhale their blackdamp, the dwarves' ruins drone, building thuds. Everything is placed by
 // where it is on screen (louder near the middle, panned left or right), so what is heard is what is seen,
 // and sound tells what the eye might miss: a crackle growing quiet, a snarl at the edge of the light.
 //
 // Sound is on by default, but browsers only allow it after a click or a key, so it starts with the first
 // one. M or Settings in the menu turns it off, and the choice is remembered. It stops in a hidden tab.
 
-import { world, fires, seededRandom, tileOf } from './world.ts';
+import { world, fires, seededRandom, tileOf, keyOf } from './world.ts';
 import type { BuildingType } from './world.ts';
 import type { Lurker, LurkerState } from './lurkers.ts';
 import { fireStrength } from './light.ts';
@@ -26,7 +26,8 @@ let context: AudioContext | null = null;
 // Made by build() along with the context, before anything reads them: everything that does runs only once the
 // context is there
 let master: GainNode, noise: AudioBuffer, drumLimiter: DynamicsCompressorNode;
-let crackleBed: GainNode, cracklePan: StereoPannerNode, rumble: GainNode;
+let crackleBed: GainNode, cracklePan: StereoPannerNode, rumble: GainNode, crackleTone: BiquadFilterNode;
+let ruinDrone: GainNode, hallDrone: GainNode, ruinWind: GainNode, ruinPan: StereoPannerNode, windBand: BiquadFilterNode;
 let dampHum: GainNode, dampExhale: GainNode, dampShimmer: GainNode, dampPan: StereoPannerNode, exhaleBand: BiquadFilterNode;
 let lastUpdate = 0;
 const lastState = new WeakMap<Lurker, LurkerState>();
@@ -80,7 +81,9 @@ function build(): void {
   cracklePan = context.createStereoPanner();
   cracklePan.connect(master);
   crackleBed = context.createGain(); crackleBed.gain.value = 0;
-  crackleBed.connect(cracklePan);
+  // Opened up, or closed down to a muffle when the fires heard burn inside the ruins' walls
+  crackleTone = filter('lowpass', 12000, 0.7);
+  crackleBed.connect(crackleTone).connect(cracklePan);
   const hiss = loopedNoise();
   const hissBand = filter('bandpass', 2500, 0.6);
   const hissLevel = context.createGain(); hissLevel.gain.value = 0.05;
@@ -89,6 +92,37 @@ function build(): void {
   const roar = loopedNoise();
   roar.connect(filter('lowpass', 220, 0.8)).connect(rumble).connect(cracklePan);
   buildDamp();
+  buildRuins();
+}
+
+// The dwarves' ruins: a low drone, two tones a beat apart that slowly throb against each other, and air moving
+// through empty halls, noise in a narrow band that wanders; at a hall a deeper drone under it, a low A and its fifth
+// on triangle waves, whose overtones carry it on small speakers. Kept apart from the fissures' hum (38, 53.7, 79 Hz).
+function buildRuins(): void {
+  const context = built();
+  ruinPan = context.createStereoPanner();
+  ruinPan.connect(master);
+  const low = filter('lowpass', 240, 0.6);
+  low.connect(ruinPan);
+  ruinDrone = context.createGain(); ruinDrone.gain.value = 0;
+  ruinDrone.connect(low);
+  for (const [frequency, level] of [[44, 0.5], [44.7, 0.5], [66.3, 0.12]]) {
+    const tone = context.createOscillator(), toneLevel = context.createGain();
+    tone.frequency.value = frequency; toneLevel.gain.value = level;
+    tone.connect(toneLevel).connect(ruinDrone);
+    tone.start();
+  }
+  hallDrone = context.createGain(); hallDrone.gain.value = 0;
+  hallDrone.connect(low);
+  for (const [frequency, level] of [[27.5, 0.6], [41.2, 0.3]]) {
+    const tone = context.createOscillator(), toneLevel = context.createGain();
+    tone.type = 'triangle'; tone.frequency.value = frequency; toneLevel.gain.value = level;
+    tone.connect(toneLevel).connect(hallDrone);
+    tone.start();
+  }
+  ruinWind = context.createGain(); ruinWind.gain.value = 0;
+  windBand = filter('bandpass', 320, 6);
+  loopedNoise().connect(windBand).connect(ruinWind).connect(ruinPan);
 }
 
 // The fissures: a very low hum that breathes in and out, two tones that don't fit each other; at a surge a long,
@@ -275,8 +309,9 @@ export function updateSound(): void {
   const elapsed = Math.min(now - lastUpdate, 0.2);
   lastUpdate = now;
 
-  // All fires in hearing add up to one crackle; it saturates, so ten fires aren't ten times as loud
-  let heard = 0, panSum = 0;
+  // All fires in hearing add up to one crackle; it saturates, so ten fires aren't ten times as loud. A fire inside
+  // the walls of a ruin is heard muffled, through them: the more of what is heard comes from inside, the duller
+  let heard = 0, panSum = 0, walled = 0;
   for (const fire of fires()) {
     const strength = fire.fuel > 0 ? fireStrength(fire.fuel) : 0;
     if (strength <= 0) continue;
@@ -284,9 +319,12 @@ export function updateSound(): void {
     const { gain, pan } = hearing(x, y);
     heard += strength * gain;
     panSum += strength * gain * pan;
+    if (world.ruinAt.has(keyOf(fire.i, fire.j))) walled += strength * gain;
   }
-  const loudness = 1 - Math.exp(-heard * 1.5);
+  const muffled = heard > 0 ? walled / heard : 0;
+  const loudness = (1 - Math.exp(-heard * 1.5)) * (1 - 0.4 * muffled);
   const pan = heard > 0 ? panSum / heard : 0;
+  crackleTone.frequency.setTargetAtTime(12000 * Math.pow(700 / 12000, muffled), now, 0.3);
   crackleBed.gain.setTargetAtTime(loudness, now, 0.3);
   rumble.gain.setTargetAtTime(loudness * 0.35, now, 0.3);
   cracklePan.pan.setTargetAtTime(pan, now, 0.3);
@@ -307,8 +345,24 @@ export function updateSound(): void {
   exhaleBand.frequency.setTargetAtTime(200 + 160 * Math.sin(now * 0.25), now, 0.5);
   if (fissuresHeard > 0) dampPan.pan.setTargetAtTime(fissurePan / fissuresHeard, now, 0.5);
 
-  // Pops, at random like real crackle, more of them the louder the fire
-  let pops = loudness * 9 * elapsed;
+  // The ruins in hearing: the bigger the building, the more it adds; the halls their own deeper drone
+  let ruinsHeard = 0, hallsHeard = 0, ruinsPan = 0;
+  for (const ruin of world.ruins) {
+    const weight = ruin.kind === 'hall' ? 1 : ruin.kind === 'tower' ? 0.6 : ruin.kind === 'house' ? 0.25 : 0.05;
+    const { gain, pan: towards } = hearing(...iso(ruin.i + ruin.length / 2, ruin.j + ruin.depth / 2));
+    if (gain <= 0) continue;
+    ruinsHeard += gain * weight; ruinsPan += gain * weight * towards;
+    if (ruin.kind === 'hall') hallsHeard += gain;
+  }
+  const ruinLevel = 1 - Math.exp(-ruinsHeard * 0.8), hallLevel = 1 - Math.exp(-hallsHeard * 2.5);
+  ruinDrone.gain.setTargetAtTime(ruinLevel * 0.16, now, 1.5);
+  hallDrone.gain.setTargetAtTime(hallLevel * 0.22, now, 1.5);
+  ruinWind.gain.setTargetAtTime(ruinLevel * 0.05, now, 1.5);
+  windBand.frequency.setTargetAtTime(320 + 140 * Math.sin(now * 0.13) + 60 * Math.sin(now * 0.31), now, 0.5);
+  if (ruinsHeard > 0) ruinPan.pan.setTargetAtTime(ruinsPan / ruinsHeard * 0.6, now, 0.8);
+
+  // Pops, at random like real crackle, more of them the louder the fire; few from fires inside walls
+  let pops = loudness * 9 * elapsed * (1 - 0.7 * muffled);
   while (pops > 0) {
     if (random() < pops) pop(now + 0.03 + random() * elapsed, loudness, pan);
     pops -= 1;
