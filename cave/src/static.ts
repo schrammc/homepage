@@ -482,10 +482,11 @@ const columnLight = rgb('#6e7484'), columnMid = rgb('#575c6a'), columnDark = rgb
 export const facePoint = (i: number, j: number, side: 'i' | 'j', u: number, z: number): Point =>
   side === 'j' ? iso(i + u, j + 1, z) : iso(i + 1, j + u, z);
 
-// Openings on a face, as rows of pixels from the bottom up, each [from, to] across the opening's middle: a hexagon
-// with a flat top and bottom (at this size a pointed one rounds into an oval). Sheared along the face, with a ring of
-// trim round it.
-const WINDOW_ROWS: [number, number][] = [[-1, 1], [-2, 2], [-3, 3], [-3, 3], [-2, 2], [-1, 1]];
+// Openings on a face, as rows of pixels from the bottom up, each [from, to] across the opening's middle, sheared along
+// the face, with a ring of trim round it. Windows are arrow slits, one pixel wide and seven high, their ring pointed at
+// both ends (the first windows were hexagons seven wide, which made a house look like cheese). The door is a hexagon
+// with a flat top and bottom (at this size a pointed one rounds into an oval).
+const WINDOW_ROWS: [number, number][] = Array.from({ length: 7 }, (): [number, number] => [0, 0]);
 const DOOR_ROWS: [number, number][] = [[-1, 1], [-2, 2], ...Array.from({ length: 8 }, (): [number, number] => [-3, 3]), [-2, 2], [-1, 1]];
 function faceOpening(i: number, j: number, side: 'i' | 'j', bottomZ: number, rows: [number, number][], fill: Color, frame: Color): void {
   const [x0, y0] = facePoint(i, j, side, 0.5, bottomZ), slope = side === 'j' ? 0.5 : -0.5;

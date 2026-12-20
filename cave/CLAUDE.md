@@ -278,10 +278,11 @@ the light pass, the halos around flames and the tent candles dithered against th
   from `wallTop` in ruins.ts, in quarters of a tile, which the rules' heights read too: nearly whole and a little broken,
   the corners highest, and on most walls one stretch fallen in (more often at the front, so one looks in, never at the
   door); the foundations a course of 4–7 px. The roofless hall has two rows of columns in its nave. Slate in a dark,
-  cool grey (`#4a4f5c` top, `#2f333d` and `#3a3f4a` sides) in courses, with hexagons for every opening: a row of windows
-  along each façade, one to a tile (`ruinWindows`; two rows on a tower, every other tile on the hall), and a taller
-  door, near black with a ring of trim, sheared onto the face, with a flat top and bottom, as a pointed hexagon of 5 ×
-  9 rounded into an oval (`WINDOW_ROWS`, `DOOR_ROWS`). Hexagonal paving stones on a grid fixed to the cave, each its own
+  cool grey (`#4a4f5c` top, `#2f333d` and `#3a3f4a` sides) in courses. The windows are arrow slits, a pixel wide and
+  seven tall with a ring of trim, a row along each façade, one to a tile (`ruinWindows`, `WINDOW_ROWS`; two rows on a
+  tower, every other tile on the hall); they were hexagons of 5 × 9 at first, which read as ovals, and Christof wanted
+  them much narrower, like slits in a castle. The door is a hexagon with a flat top and bottom (`DOOR_ROWS`), 7 × 12.
+  Openings are near black and sheared onto the face. Hexagonal paving stones on a grid fixed to the cave, each its own
   shade, a few missing, laid where a stone's middle lies on a paved tile, so the edge follows the stones
   (`drawPaving`). Columns of hexagonal section on a plinth under a capital, 28–32 px, or broken stumps (`drawColumn`).
   Lurkers rest in the houses (see Lurkers). The
@@ -792,9 +793,9 @@ the light pass, the halos around flames and the tent candles dithered against th
   from the dark doorsteps of houses with room (`toDen`, 12 steps out, `DEN_REACH`), and inside (state `den`, the house
   in `lurker.den`) it stays 40–120 s (`DEN_SECONDS`), two to a house at most (`DEN_HOLDS`), then roams off. Some start
   the game inside, over and above the usual count: in about 60 % of the houses, ten at most (`MOST_IN_DENS`; a cave
-  with two cities had 74 lurkers instead of 56 without the cap). Inside, it is seen only by its eyes in one of the
-  house's windows (`drawEyesInWindow` in `render.ts`), a different one about every eight seconds, blinking like the
-  others, in the doorway where the house has no window; with reduced motion it keeps to one. Everything else still
+  with two cities had 74 lurkers instead of 56 without the cap). Inside, it is seen only by one eye in one of the
+  house's arrow slits (`drawEyesInWindow` in `render.ts`; a slit is a pixel wide), a different one about every eight
+  seconds, blinking like the others, in the doorway where the house has no window; with reduced motion it keeps to one. Everything else still
   reaches it there: light on the doorstep sends it running, a building in the dark or a caravan draws it out.
 - **Caravan raids** (`lurkers.ts`, December 2026): a caravan travelling over ground not lit 0.2 by fires and vents
   (`placeLitAt`; its own lantern doesn't count) draws lurkers within 14 steps of it (`STALKS_WITHIN`): they stalk it

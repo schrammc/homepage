@@ -380,7 +380,7 @@ export const isDen = (ruin: Ruin): boolean => (ruin.kind === 'house' || ruin.kin
 // The windows of a building: a row along each façade, one to a tile, where the wall still stands high enough, nothing
 // as tall stands in front and the door isn't. Static.ts draws them, render.ts puts eyes in them.
 // `z` is the height of the window's middle above the floor, in pixels.
-export const WINDOW_HALF_WIDTH = 3, WINDOW_HALF_HEIGHT = 3;
+export const WINDOW_HALF_WIDTH = 0.5, WINDOW_HALF_HEIGHT = 3.5;
 export interface RuinWindow { i: number; j: number; side: 'i' | 'j'; z: number }
 export function ruinWindows(ruin: Ruin): RuinWindow[] {
   const windows: RuinWindow[] = [];

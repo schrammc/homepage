@@ -804,7 +804,7 @@ function drawLurker(lurker: Lurker, i: number, j: number, now: number) {
   if (eyes.length) glow((eyes[0][0] + eyes[1][0]) / 2, eyes[0][1], eyeColor, 3, 0.22, depth);
 }
 
-// A lurker resting in a ruined house (ruins.ts) is seen only by its eyes in one of the house's windows, a different one
+// A lurker resting in a ruined house (ruins.ts) is seen only by an eye in one of the house's windows, a different one
 // every eight seconds or so, blinking now and then; in the doorway where the house has no window. With reduced motion
 // it keeps to one window.
 const EYES_MOVE_EVERY = 8000;
@@ -821,9 +821,9 @@ function drawEyesInWindow(lurker: Lurker, now: number) {
   const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y);
   if (sx < -8 || sy < -8 || sx > VIEW_W + 8 || sy > VIEW_H + 8) return;
   const depth = depthOf(spot.i, spot.j) + 0.5;
-  put(sx - 1, sy, eyeColor, 1, depth);
-  put(sx + 1, sy + (spot.side === 'j' ? 1 : -1), eyeColor, 1, depth);
-  glow(sx, sy, eyeColor, 3, 0.22, depth);
+  // An arrow slit is one pixel wide: one eye looks out of it
+  put(sx, sy, eyeColor, 1, depth);
+  glow(sx, sy, eyeColor, 2.5, 0.22, depth);
 }
 
 // A person is a 3 x 7 sprite, lit by the fires like everything else
