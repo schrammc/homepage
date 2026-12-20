@@ -149,7 +149,7 @@ moving off into the black. Few things move on screen at once.
 - *Red is the deep earth and the threat:* magma `#8a1e08` → `#ffd27a` with a `#ff5a1e` glow; lurkers' eyes
   `#d8432f`, the same red as refused placements and a hungry tent's bar, so red always means danger or no.
 - *Cold blue and cyan are the cave's own, uncanny life:* glowing fungus `#5fe0cf` (it turns ordinary green once lit,
-  `#5fae58`: tamed by the light); the shore fungus paler and bluer, caps `#bfe6ff` with a `#86c8ff` glow; the fissures' seams, bluer and colder, `#0b2436` → `#1f97c8` → `#e6f9ff`; the
+  `#5fae58`: tamed by the light); the fissures' seams, bluer and colder, `#0b2436` → `#1f97c8` → `#e6f9ff`; the
   blackdamp's ripples `#3cb4d8`. Nothing of the player's is blue, except the HUD's turquoise.
 - *Turquoise `#5CC8CC` is the interface:* the site's accent, for what the player chooses (valid placements, the
   chosen tool, outlines of range). Never used for a thing in the world.
@@ -490,21 +490,24 @@ the light pass, the halos around flames and the tent candles dithered against th
   the stalks wither over 15 s; in between the two thresholds they hold. State per patch in `world.fungus`
   (`green`, `stalks` from 0 to 1, 1 is ripe), ready for harvesting. No grass grows on a mushroom bed, and the
   stalks are a cooler green than grass, which the warm light turns olive, so they stand out.
-- **Shore fungus** (December 2026, only for the eye; no rule reads it): small pale caps on the floor beside the ponds,
+- **Shore fungus** (December 2026, only for the eye; no rule reads it): small red horns on the floor beside the ponds,
   the other way round from the mushrooms: it grows in the dark and in twilight and dies only in full light, above 0.6
   (`SHORE_FUNGUS_DIES_ABOVE` in `light.js`, about four tiles from a fire's middle), so a fire by a pond clears the
   shore near it and leaves the fungus at the edge of its light. On about two shore tiles in three (`SHORE_FUNGUS_ON`;
-  floor 8-adjacent to water, not a stalagmite, mushroom bed, vent or rift; 111–155 tiles on two caves), 3–6 caps each
-  crowding toward the water, about a third of them larger (a stem two pixels tall, a cap three wide); caps that would
+  floor 8-adjacent to water, not a stalagmite, mushroom bed, vent or rift; 111–155 tiles on two caves), 3–6 horns each
+  crowding toward the water, curling one way or the other (`flip`), about a third of them larger; horns that would
   stand on the water a tile's corner shows are left out (`wetness` from `static.js`). From hashes only
   (`generateShoreFungus` in `world.js`), so nothing else in the cave moved; a new cave starts with it grown
   (0.6–1). `world.shoreTiles` lists the tiles and their caps, `world.shoreFungus` how far each has grown (0 to 1).
   On the grass's tick (`growShoreFungus` in `simulation.js`) it grows back over about three minutes, each tile at
   its own pace (0.7–1.3), and dies over 30 s in full light, under anything built or on a rift that opened over it.
-  Caps come up one after another as a tile grows, the larger ones only above 0.8. Drawn each frame after the light
-  pass (`drawShoreFungus` in `render.js`): in the dark the caps glow pale blue with a small halo breathing slowly
-  (not with reduced motion); toward full light they fade in three steps to a lit grey-blue (`#a9c0cc`) and take the
-  firelight, so in twilight they read dull and dim. Saved as one number per shore tile, in their order.
+  Horns come up one after another as a tile grows: a two-pixel sprout, a small horn three pixels tall, and the larger
+  ones above 0.8 a curved trumpet five tall with a mouth four wide (`SHORE_HORNS` in `render.js`, rows of a coral rim
+  `#d08a6a`, the mouth's dark inside, a rust body `#a04c3a` and a darker foot). Drawn each frame after the light pass
+  (`drawShoreFungus`), flat and lit like everything else: it doesn't glow, so in the dark it is barely seen and shows
+  in the twilight at the edge of a fire's light, where it lives. Rust and coral, browner than the threat's red. The first
+  version glowed pale blue like the mushrooms; Christof wanted it plain, reddish and horn-shaped. Saved as one number
+  per shore tile, in their order.
 - **Campgrounds** (December 2026; before, one big ridge tent stood on the 3 × 2 tiles): three small tents
   (`CAMP_TENTS` in `world.js`, `drawCampground` in `static.js`), two on the right with their doors at the +i end and
   one along the left, turned, with its door at the +j end, so no door faces another tent. R turns the campground

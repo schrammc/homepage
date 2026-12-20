@@ -64,7 +64,7 @@ export const world = {
   // green (0 to 1) and grow stalks (0 to 1, 1 is ripe), which will one day feed the fires.
   fungus: null,
   mushroomTiles: null,  // keys of the tiles with a patch: no grass grows there
-  // Shore fungus: small pale caps on floor beside the ponds. `shoreTiles` lists the tiles it can grow on, with where
+  // Shore fungus: small red horns on floor beside the ponds. `shoreTiles` lists the tiles it can grow on, with where
   // its caps stand (from the seed); `shoreFungus` holds how far it has grown on each tile, 0 to 1 (it changes)
   shoreTiles: null,
   shoreFungus: null,
@@ -482,7 +482,7 @@ export function generate(seed) {
 // ---------- Shore fungus ----------
 //
 // It grows on floor beside water, on about two shore tiles in three, from hashes only, so nothing else in the cave
-// moved. Its caps stand toward the water. A new cave starts with it grown, as nothing has lit the shores yet.
+// moved. Its horns stand toward the water. A new cave starts with it grown, as nothing has lit the shores yet.
 const SHORE_FUNGUS_ON = 0.65;
 function generateShoreFungus(seed) {
   const { tiles } = world;
@@ -504,6 +504,8 @@ function generateShoreFungus(seed) {
         i: Math.min(0.92, Math.max(0.08, 0.5 + towardI / length * reach + (hash(k, j, seed + 4203) - 0.5) * 0.55)),
         j: Math.min(0.92, Math.max(0.08, 0.5 + towardJ / length * reach + (hash(i + k, j, seed + 4204) - 0.5) * 0.55)),
         size: hash(i, j + k, seed + 4205) < 0.35 ? 2 : 1,
+        // Which way the horn curls
+        flip: hash(i + k, j + k, seed + 4208) < 0.5,
         // Caps come up one after another as the tile grows
         from: k / count,
       };

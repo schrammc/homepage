@@ -6,7 +6,7 @@ import { world, MAP, PILE_SIZE, campTentsOf, footprint, hash, keyOf, tileOf, fir
 import { WORKING, FORGE_CREW, MINE_CREW, canWork } from './people.js?v=ASSET_VERSION';
 import { standing } from './lurkers.js?v=ASSET_VERSION';
 import { updateExplored } from './explored.js?v=ASSET_VERSION';
-import { lightAt, LIGHT_TO_WORK_IN, updateFrameLight, frameLight, frameDamp, fireStrength, SHORE_FUNGUS_DIES_ABOVE, SAMPLES, MARGIN, GRID } from './light.js?v=ASSET_VERSION';
+import { lightAt, LIGHT_TO_WORK_IN, updateFrameLight, frameLight, frameDamp, fireStrength, SAMPLES, MARGIN, GRID } from './light.js?v=ASSET_VERSION';
 import { stirring } from './blackdamp.js?v=ASSET_VERSION';
 import { ventPixels, riftPixels, RIFT_SEAM, RIFT_DEEP, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, FORGE_MOUTH, BRAZIER_BOWL, MINE_SHAFT, inShaftMouth, campTentModel, campTentDoor, wetness, SHORE } from './static.js?v=ASSET_VERSION';
 
@@ -155,10 +155,15 @@ const flameColors = { o: rgb('#d9542b'), y: rgb('#f29a38'), Y: rgb('#ffd166'), W
 const ember = rgb('#ffb85c'), emberBright = rgb('#ffe39a'), fireGlow = rgb('#ffb347');
 const fungusGlow = rgb('#5fe0cf'), fungusCap = rgb('#9ff5e8'), fungusStem = rgb('#3a8f86');
 // Mushrooms in the light (their stalks are in stalkColors)
-// Shore fungus: paler and bluer than the mushrooms' cyan, so the two read apart. In the dark the caps glow in these
-// colours; in the twilight they fade toward the lit ones and take the light like everything else.
-const shoreGlow = rgb('#86c8ff'), shoreCap = rgb('#bfe6ff'), shoreTop = rgb('#effaff'), shoreStem = rgb('#4a7690');
-const shoreCapLit = rgb('#a9c0cc'), shoreTopLit = rgb('#d6e2e8'), shoreStemLit = rgb('#5d6c74');
+// Shore fungus: muted rust and coral, browner than the threat's red, drawn flat and lit like everything else (it
+// doesn't glow, so in the dark it is barely seen). Its horns as rows from the mouth down to the foot, which stands on
+// the spot (the column of the foot is `foot`): rim, the dark inside of the mouth, body, foot.
+const shoreColors = { r: rgb('#d08a6a'), i: rgb('#2a1412'), b: rgb('#a04c3a'), f: rgb('#6a2e26') };
+const SHORE_HORNS = {
+  sprout: { foot: 0, rows: ['r', 'f'] },
+  small: { foot: 0, rows: ['rr.', '.b', 'f.'] },
+  large: { foot: 1, rows: ['riir', '.bb.', '..b.', '..b.', '.f..'] },
+};
 const greenCap = rgb('#5fae58'), greenStem = rgb('#3a7a44');
 const eyeColor = rgb('#d8432f'), validColor = rgb('#5CC8CC'), invalidColor = rgb('#d8432f');
 
@@ -322,7 +327,7 @@ export function render(now, overlay, between, drawOver) {
     });
   }
 
-  drawShoreFungus(camX, camY, now);
+  drawShoreFungus(camX, camY);
 
   // Crops on the fields
   for (const [key, object] of world.objects) if (object.type === 'field') drawCrop(...tileOf(key), object, camX, camY);
@@ -393,44 +398,37 @@ export function render(now, overlay, between, drawOver) {
 
 // A stalk beside each mushroom, growing to between 8 and 13 pixels: two pixels thick in its lower third,
 // a leaf on either side once it has grown past it, and on a ripe stalk a bud of 2 x 2
-// Shore fungus by the ponds: caps come up one by one as a tile grows, the larger ones last, crowding toward the water
-// The caps that stand on ground, not on the water a shore tile's corner can show; worked out once per cave
+// Shore fungus by the ponds: horns come up one by one as a tile grows, the larger ones last, crowding toward the water.
+// The horns that stand on ground, not on the water a shore tile's corner can show; worked out once per cave
 const capsOnGround = new WeakMap();
 const groundCaps = tile => {
   if (!capsOnGround.has(tile)) capsOnGround.set(tile, tile.caps.filter(spot => wetness(tile.i + spot.i, tile.j + spot.j) < SHORE - 0.08));
   return capsOnGround.get(tile);
 };
 
-function drawShoreFungus(camX, camY, now) {
+function drawShoreFungus(camX, camY) {
   for (const tile of world.shoreTiles) {
-    const { i, j, key } = tile, caps = groundCaps(tile);
+    const { i, j, key } = tile;
     const growth = world.shoreFungus[key];
     if (growth <= 0 || world.occupied.has(key)) continue;
     const [px, py] = iso(i + 0.5, j + 0.5);
     if (px - camX < -HALF_W - 4 || px - camX > VIEW_W + HALF_W + 4 || py - camY < -HALF_H - 8 || py - camY > VIEW_H + HALF_H + 4) continue;
-    const light = lightAt(i, j);
-    // How dark it is for the fungus, in three whole steps: full in the dark, nothing at the light that kills it
-    const dark = Math.round(Math.max(0, 1 - light / SHORE_FUNGUS_DIES_ABOVE) * 3) / 3;
-    const shade = shadedByLight(light);
-    const cap = mix(shade(shoreCapLit), shoreCap, dark), top = mix(shade(shoreTopLit), shoreTop, dark), stem = mix(shade(shoreStemLit), shoreStem, dark);
-    const breath = reducedMotion ? 1 : 0.8 + 0.2 * Math.sin(now * 0.0011 + i * 1.7 + j * 2.3);
+    const shade = shadedByLight(lightAt(i, j));
+    const colors = Object.fromEntries(Object.entries(shoreColors).map(([name, color]) => [name, shade(color)]));
     const depth = depthOf(i, j);
-    for (const spot of caps) {
+    for (const spot of groundCaps(tile)) {
       if (growth <= spot.from) continue;
-      const large = spot.size === 2 && growth > 0.8;
+      const horn = SHORE_HORNS[spot.size === 2 && growth > 0.8 ? 'large' : growth > spot.from + 0.15 ? 'small' : 'sprout'];
       const [x, y] = iso(i + spot.i, j + spot.j);
       const sx = Math.round(x - camX), sy = Math.round(y - camY);
       if (sx < -4 || sy < -6 || sx > VIEW_W + 4 || sy > VIEW_H + 4) continue;
-      if (dark > 0) glow(x - camX, y - camY - (large ? 2 : 1), shoreGlow, large ? 4 : 3, 0.3 * dark * breath, depth);
-      if (large) {
-        put(sx, sy, stem, 1, depth);
-        put(sx, sy - 1, stem, 1, depth);
-        put(sx - 1, sy - 2, cap, 1, depth); put(sx, sy - 2, cap, 1, depth); put(sx + 1, sy - 2, cap, 1, depth);
-        put(sx, sy - 3, top, 1, depth);
-      } else {
-        put(sx, sy, stem, 1, depth);
-        put(sx, sy - 1, growth > spot.from + 0.15 ? top : cap, 1, depth);
-      }
+      horn.rows.forEach((row, r) => {
+        const dy = r - horn.rows.length + 1;
+        for (let c = 0; c < row.length; c++) {
+          if (row[c] === '.') continue;
+          put(sx + (spot.flip ? horn.foot - c : c - horn.foot), sy + dy, colors[row[c]], 1, depth);
+        }
+      });
     }
   }
 }
