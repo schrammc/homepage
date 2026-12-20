@@ -1104,6 +1104,41 @@ as now). The people could take on the look of their path.
 - Scope: symbiosis is a second rule set (territory, threat and picture), by far the largest. A suggested order:
   salvage, the fire tree, the magic tree, then symbiosis after a design of its own.
 
+**A possible direction: a protagonist (being considered, not decided).** A character the player controls, who carries
+the story. Their weight is access, not strength: only they can talk to certain people, make certain choices and learn
+certain things. The colony stays the core of the game, and the protagonist gives it meaning.
+
+- **The party leader.** The protagonist is the party: they take a few people out and say "start camp here". Walking
+  first. Fast travel only if the walking becomes a chore, perhaps along lit ground.
+- **Very hard to kill, but their death ends the game.** That makes them careful and leaves the risky, slow work to the
+  colony.
+- **The protagonist opens, the colony holds.** They find places, start camps and talk to people. Keeping places lit,
+  fed and defended stays with the colony. They don't gather, carry or build. If a camp needs them present to survive,
+  the balance has tipped. The test is attention: there should be long stretches where the right move is to leave them
+  at a camp and work on the economy. This is the one exception to "no actions by hand" (see How it plays), and it
+  should stay narrow.
+- **The choice is made through people, not a menu.** Each path has a character who opens it, met in the world: a dwarf
+  survivor who knows the old rites (magic), someone who lived in the damp and came back changed (symbiosis), a smith
+  or engineer who keeps the fires going (fire and technology). Who the player trusts is how they choose. Short scenes,
+  a few lines each, a handful of characters: not a dialogue system.
+- **Each path has its own loss.**
+  - **Symbiosis: the camps turn on you.** Choosing it splits the colony. Only some people follow the protagonist into
+    the damp; the rest become the hostile survivors of the light (this would answer the open question of where they
+    come from). They know the player's roads and fires. The split is announced first (muttering, the damp creeping
+    closer), then decided once by the protagonist, with no way back. Each camp decides on its own, by how long it has
+    lived near the dark, how well fed it is and how close the damp is, so earlier play shapes who follows. Afterwards
+    the game is almost a different one (hiding, leading, maybe raiding), perhaps only as this path's late game, with
+    the early game the same for everyone.
+  - **Magic:** the people come to fear the protagonist; some flee, and the rituals ask for sacrifices.
+  - **Fire and technology:** quieter. Nothing dramatic is lost, but the path is bound to the economy: if the supply
+    lines fail, so does it.
+- **Powers, if any, come later and stay few.** Ideas so far, at most one per path to start: magic, the protagonist
+  casts (costs disturbance); symbiosis, a pack of lurkers follows them (costs light: the pack scatters in it); fire,
+  the protagonist carries light where there is none, such as flares or a lamp's flash (costs goods). All three prices
+  are paid by the colony.
+- **Order, if pursued:** first the protagonist without powers (leads parties, walks, can die), played until it's
+  clear the colony still matters; then the characters and the choice; powers last, and only if the game asks for them.
+
 ## Checking changes
 
 `tools/check.ts` (Node and Playwright, run from `cave/`, `node tools/check.ts <command>` or `npm run check -- <command>`;
