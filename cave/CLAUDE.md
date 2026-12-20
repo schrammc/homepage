@@ -1084,8 +1084,8 @@ core mechanic itself.
   angular and geometric, the dwarves' hexagons and slits, cold blue with an accent of its own that nothing else uses (a
   sickly violet, not in the palette yet), hard, concentrated light with a ring of shadow round it, as if it drew the
   light in; stillness, then jerks. A magic camp hardens over a game toward the look of the ruins.
-- **Dark symbiosis: live with the dark.** It feels like making peace with the blackdamp: the people learn to live in it
-  and to see in the dark. In truth it is possession: the fragment uses the protagonist's mind as a tool to get home,
+- **Dark symbiosis: live with the dark.** To those on it, it feels like an understanding with the blackdamp: the
+  people learn to live in it and to see in the dark. In truth it is possession: the fragment uses the protagonist's mind as a tool to get home,
   and the player is never sure whether they choose or are steered. The people who follow are changed until they are no
   longer human. The existing rules turned round: the damp is the territory (where it lies thick is the range, as light
   is now) and the defence (lanterns already fail in it, `LANTERN_FAILS_AT`), the fissures are what a camp settles round,
@@ -1126,13 +1126,15 @@ ending is complete and worth seeing, a tragedy rather than a fail screen. The di
   for them, and a being that only wanted to be left alone forced shut a second time. The wound is held shut with iron,
   not healed; the dwarves' seal held too, for a while. The last image: new statues in the stronghold, of the new
   rulers, standing whole, with their heads. Everyone has walked past rows of headless ones.
-- **Symbiosis: "The cave is healed."** The fragment, through the protagonist, goes home. The dark is gone and the
-  portal shut and scarred over. Those left are the humans who turned away, making their way through a barren darkness;
-  they inherit a healed cave and never know why. The dwarves are gone. What becomes of the changed is left unclear.
-  The last image: red eyes walking into the rift, the screen black; then the cave with all its blue gone (no seams, no
-  fog, no glowing fungus, no red eyes), small warm fires in grey rock and silence.
-- **The dilemma:** fire is good for the humans, symbiosis good for the world, magic a victory that makes the player
-  the dwarves. Magic is easy and evil, symbiosis comfortable and tragic, fire hard and good.
+- **Symbiosis: "The damp is gone."** Bleak, not a reconciliation. The fragment, through the protagonist, goes home,
+  and the portal is shut and scarred over. The protagonist and those who followed go with it, or after it, to an
+  uncertain fate, never shown. Left behind are the humans who turned away, stranded in the cave: no blackdamp any
+  more, but no way out either, only the plain, forlorn dark. The dwarves are gone. The last image: red eyes walking
+  into the rift, the screen black; then the dwarves' ruins with all the blue gone (no seams, no fog, no glowing
+  fungus, no red eyes), standing in a dark that is only dark, and silence. No fire of the player's anywhere.
+- **The dilemma:** fire brings the humans home and leaves the wound open; symbiosis closes the wound and leaves the
+  humans stranded and the player's own people lost; magic is a victory that makes the player the dwarves. Magic is
+  easy and evil, symbiosis comfortable and bleak, fire hard and good.
 - **The long middle is the game.** The endings give it a direction, not a replacement. Each is built from what the
   player already does (lit roads and supply lines, calmed ground and followers, a stronghold and its raids), with no
   end-game minigame. The goal shows early (a shaft of daylight, the pit, a rift that is somehow different) and takes
