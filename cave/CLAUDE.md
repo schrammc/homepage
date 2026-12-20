@@ -1126,15 +1126,15 @@ ending is complete and worth seeing, a tragedy rather than a fail screen. The di
   for them, and a being that only wanted to be left alone forced shut a second time. The wound is held shut with iron,
   not healed; the dwarves' seal held too, for a while. The last image: new statues in the stronghold, of the new
   rulers, standing whole, with their heads. Everyone has walked past rows of headless ones.
-- **Symbiosis: "The damp is gone."** Bleak, not a reconciliation. The fragment, through the protagonist, goes home,
+- **Symbiosis: "The damp is gone."** Tragic and bleak, not a reconciliation. The fragment, through the protagonist, goes home,
   and the portal is shut and scarred over. The protagonist and those who followed go with it, or after it, to an
   uncertain fate, never shown. Left behind are the humans who turned away, stranded in the cave: no blackdamp any
-  more, but no way out either, only the plain, forlorn dark. The dwarves are gone. The last image: red eyes walking
+  more, but they haven't found the way out, and there is only the plain, forlorn dark. The dwarves are gone. The last image: red eyes walking
   into the rift, the screen black; then the dwarves' ruins with all the blue gone (no seams, no fog, no glowing
   fungus, no red eyes), standing in a dark that is only dark, and silence. No fire of the player's anywhere.
 - **The dilemma:** fire brings the humans home and leaves the wound open; symbiosis closes the wound and leaves the
   humans stranded and the player's own people lost; magic is a victory that makes the player the dwarves. Magic is
-  easy and evil, symbiosis comfortable and bleak, fire hard and good.
+  easy and evil, symbiosis comfortable, tragic and bleak, fire hard and good.
 - **The long middle is the game.** The endings give it a direction, not a replacement. Each is built from what the
   player already does (lit roads and supply lines, calmed ground and followers, a stronghold and its raids), with no
   end-game minigame. The goal shows early (a shaft of daylight, the pit, a rift that is somehow different) and takes
