@@ -19,6 +19,7 @@ import { lightAt, placeLitAt, LIGHT_TO_WORK_IN } from './light.ts';
 import { walkingDistances, downhill } from './paths.ts';
 import { rehome, newcomerTaken } from './newcomers.ts';
 import { isDen, doorstep } from './ruins.ts';
+import type { Ruin } from './ruins.ts';
 import type { TileKey, BuildingType } from './world.ts';
 import type { CostField, TileStep } from './paths.ts';
 import type { Party } from './parties.ts';
@@ -86,10 +87,13 @@ const CATCHES_WITHIN = 0.8;
 const EATS_EVERY = 4000;               // milliseconds per potato, per lurker
 // Seconds one lurker takes to bring a building down; two take half as long
 const TOUGHNESS: Record<BuildingType, number> = { tent: 180, fire: 120, pile: 90, field: 60, post: 120, mine: 150, forge: 180, brazier: 150 };
-// The dwarves' houses (ruins.ts): a lurker resting near one in the dark goes in, about one time in two, and stays a
-// while, looking out of the windows; two to a house at most. Some start the game inside, over and above the rest, but
-// no more than MOST_IN_DENS: a city has about twenty houses, and a cave with one was otherwise a third fuller of them.
-const DEN_REACH = 12, DEN_HOLDS = 2, DEN_SECONDS = [40, 120], GOES_IN = 0.5, STARTS_IN_DEN = 0.6, MOST_IN_DENS = 10;
+// The dwarves' houses (ruins.ts): the ruins are the lurkers' territory. One resting within DEN_REACH steps of a house
+// in the dark goes in four times in five and stays a while, looking out of the windows; two to a house at most, three
+// to a tower, four to a hall (`denHolds`). Some start the game inside, over and above the rest, two in a hall, but no
+// more than MOST_IN_DENS: a city has about twenty houses, and a cave with two cities would otherwise be half as full
+// again. Until December 2026 they came from 12 steps, one time in two, for 40-120 s, and at most 10 started inside.
+const DEN_REACH = 20, DEN_SECONDS = [60, 180], GOES_IN = 0.8, STARTS_IN_DEN = 0.6, MOST_IN_DENS = 16;
+const denHolds = (ruin: Ruin): number => (ruin.kind === 'hall' ? 4 : ruin.kind === 'tower' ? 3 : 2);
 const FIELDS_EVERY = 2000;             // milliseconds of game time between new flow fields
 
 // How far from the light a lurker senses it, in steps (the lurkers' way to it is worked out that far): one further
@@ -189,7 +193,7 @@ function denRoom(index: number): boolean {
   if (!isDen(ruin)) return false;
   const step = doorstep(ruin)!;
   if (darkTiles[step] !== 1) return false;
-  return (world.lurkers ?? []).filter(lurker => lurker.state === 'den' && lurker.den === index).length < DEN_HOLDS;
+  return (world.lurkers ?? []).filter(lurker => lurker.state === 'den' && lurker.den === index).length < denHolds(ruin);
 }
 const denAt = (tile: TileKey): number | null => {
   const index = world.ruins.findIndex((ruin, k) => isDen(ruin) && doorstep(ruin) === tile && denRoom(k));
@@ -242,13 +246,15 @@ function placeLurkers(): void {
   let inDens = 0;
   world.ruins.forEach((ruin, index) => {
     if (inDens >= MOST_IN_DENS || !denRoom(index) || world.random() >= STARTS_IN_DEN) return;
-    inDens++;
     const [i, j] = tileOf(doorstep(ruin)!);
-    world.lurkers!.push({
-      i: i + 0.5, j: j + 0.5, fromI: i + 0.5, fromJ: j + 0.5, next: null, facing: 1,
-      state: 'den', den: index, until: world.time + between(DEN_SECONDS), withdrawing: 0, prey: null, nextBite: 0,
-      roaming: 0, heading: [0, 0], phase: world.random() * 6000,
-    });
+    for (let k = 0; k < (ruin.kind === 'hall' ? 2 : 1) && inDens < MOST_IN_DENS; k++) {
+      inDens++;
+      world.lurkers!.push({
+        i: i + 0.5, j: j + 0.5, fromI: i + 0.5, fromJ: j + 0.5, next: null, facing: 1,
+        state: 'den', den: index, until: world.time + between(DEN_SECONDS), withdrawing: 0, prey: null, nextBite: 0,
+        roaming: 0, heading: [0, 0], phase: world.random() * 6000,
+      });
+    }
   });
 }
 

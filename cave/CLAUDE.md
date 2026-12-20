@@ -335,7 +335,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   field, so people walk over it. Bone `#bdb6a2` and `#8a8474`, pale but not white, so it reads in the firelight
   without glowing; wood `#6b4b2e`, `#3f2c1b`, splinters `#9c7a4e`. Bleached bone, no gore (see Mood). On seed 424242's two
   cities about 70 pieces of wood and 30 of the dead, on seed 7's settlement about 20 and 15.
-  Lurkers rest in the houses (see Lurkers). The
+  Lurkers rest in the ruins (see Lurkers, Dens). The
   static layer's full build took about the same on four caves with and without them (the machine was too noisy to
   tell; a few tens of ms at most); the render check with the doorways and debris stayed at 16 ms a frame with one fire
   and 31 ms with 1051. Salvage from the ruins and faster walking on the streets are ideas for later.
@@ -839,12 +839,15 @@ the light pass, the halos around flames and the tent candles dithered against th
   An exploration party whose lantern has gone out in the dark draws the three lurkers nearest to it, by a field over
   the whole dark cave worked out with the others while such a party exists; they come at 1 tile a second and take it
   (`hunt`), and growl as they set off.
-  **Dens** (December 2026): a lurker done resting near a ruined house that still stands (intact or roofless, not
-  foundations; `isDen` in `ruins.ts`) goes in about one time in two (`GOES_IN`): it walks to the doorstep by a field
-  from the dark doorsteps of houses with room (`toDen`, 12 steps out, `DEN_REACH`), and inside (state `den`, the house
-  in `lurker.den`) it stays 40–120 s (`DEN_SECONDS`), two to a house at most (`DEN_HOLDS`), then roams off. Some start
-  the game inside, over and above the usual count: in about 60 % of the houses, ten at most (`MOST_IN_DENS`; a cave
-  with two cities had 74 lurkers instead of 56 without the cap). Inside, it is seen only by one eye in one of the
+  **Dens** (December 2026): the ruins are the lurkers' territory. A lurker done resting near a ruined house, tower or
+  hall that still stands (intact or roofless, not foundations; `isDen` in `ruins.ts`) goes in four times in five
+  (`GOES_IN`): it walks to the doorstep by a field from the dark doorsteps of buildings with room (`toDen`, 20 steps
+  out, `DEN_REACH`), and inside (state `den`, the building in `lurker.den`) it stays 60–180 s (`DEN_SECONDS`), two to
+  a house, three to a tower, four to a hall (`denHolds`), then roams off. Some start the game inside, over and above
+  the usual count: in about 60 % of them, two in a hall, sixteen at most (`MOST_IN_DENS`): 16 of 73 lurkers on seed
+  424242's two cities, 10 of 65 on seed 7, 5 of 61 on seed 99's outposts. Until December 2026 they came from 12
+  steps, one time in two, for 40–120 s, two to any building and ten at most at the start; the change made no
+  difference to the balance check on four caves, as the ruins lie 26 tiles and more from the start. Inside, it is seen only by one eye in one of the
   house's arrow slits (`drawEyesInWindow` in `render.ts`; a slit is a pixel wide), a different one about every eight
   seconds, blinking like the others, in the doorway where the house has no window; with reduced motion it keeps to one.
   When anyone walks within 10 tiles of the house (`WATCHES_WITHIN`: a party, caravan, newcomer or resident), it
