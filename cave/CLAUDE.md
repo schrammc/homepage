@@ -1034,50 +1034,70 @@ the light pass, the halos around flames and the tent candles dithered against th
 - Camera: drag with the mouse, or arrow keys / WASD.
 - The seed is in the address (`/cave/?seed=424242`), so a cave can be reloaded or shared.
 
-## Lore and three paths (not decided)
+## Lore and three paths (working hypothesis)
 
-Christof's direction from a discussion in December 2026, kept here so later sessions start from it. Nothing of it is
-in the game's text yet: the ruins' hints carry it without saying it (see Ruins, Hints), and it stays that way until
-it is decided. Read it as a direction, not a spec.
+Christof's working hypothesis of the plot, from a discussion in December 2026, kept here so later sessions start from
+it. Nothing of it is in the game's text yet: the ruins' hints carry it without saying it (see Ruins, Hints). Read it
+as a direction, not a spec. It has two layers: what happened, which only the designers know and the game never
+states, and what the player sees and chooses.
 
-**The blackdamp is alive.** An alien life form from below, not evil. It doesn't act out of malice toward people with
-fire: light is only a problem for it (fire already thins it, `THINS`; it withdraws from light rather than attacking
-it). What it hates is the dwarves' magic. The opening story's "dark that rose from below" is its answer to that magic.
-It reacts, it has no voice and sends no messages: players read its nature from its behaviour, as they read the ruins.
+**What happened (never told in the game).**
+- The dwarves opened a portal to another plane of existence and drew the power of magic from it. The only way to draw
+  on that magic was ritual sacrifice. Why it demanded ever more is left open. In the end they made a sacrifice so
+  horrific that it dragged a part of the being on the other side into this world. The sacrifice is never named, not
+  even here: what is left unsaid is worse than any act. The sealed pit before the great hall is the portal, shut by
+  the dwarves (see Ruins, Hints).
+- The being on the other side wants to be left alone. There is no enemy over there: the dwarves were the aggressors.
+- The fragment here is the blackdamp. More an animal than a mind: it has no voice and sends no messages. It hates
+  magic, which tore it here; light thins it (`THINS`) because it isn't of this world. It wants to go home. The
+  existing rules can be read as its straining: surges that grow over a game, new rifts opening.
+- The dwarves' last stronghold fell to it (the opening story's "dark that rose from below"). The bricked doors are
+  perhaps dwarves walling in their own who were changed.
+- **The humans are caught in the middle.** That is why the people are drawn as humans. Perhaps they were the dwarves'
+  workers, or, darker, the stock kept for the sacrifices, and the survivors wandering the caverns are the escaped
+  victims and their children. The surface is half a myth to them.
+- The lurkers' red eyes hint that they were once people the fragment changed, and the brutes what is left of the
+  dwarves. Never stated.
 
-**The dwarves** worked a dark magic and did something they had better not have. The blackdamp rose and their last
-stronghold fell. The ruins can be read this way without changing them: the sealed pit before the great hall is where
-the magic was worked, or where the damp came up in answer; the fissure in the city's streets its way in; the bricked
-doors perhaps dwarves walling in their own, those who tried to live with the damp or were changed by it.
+**Never confirmed.** The game shows pieces only: the pit, the bricked doors, the headless statues, the red eyes, the
+surges growing. A player who thinks hard can get close but never be sure. The pit stays a little unknowable.
 
-**The humans are caught in the middle**, between a dwarven civilisation that fell and a life from below. That would
-explain why the people are drawn as humans (an earlier idea: they were the dwarves' workers or slaves). The story
-could say so once this is decided.
+**The paths are beliefs, not facts.** Each is a reading of what the dark is, and the game confirms none: fire takes
+it for weather, a hazard to push back; magic for an enemy to master; symbiosis for something alive that can be lived
+with.
 
 **Three paths**, three answers to the question the game keeps asking, what to do about the dark, each changing the
-relationship to light (the core idea), each a tech tree that unlocks infrastructure and roles, never actions by hand
-(see How it plays). Salvage from the ruins would be the shared way in.
+relationship to light (the core idea), each a tech tree that unlocks infrastructure and roles (see How it plays; the
+protagonist below is the narrow exception). Salvage from the ruins would be the shared way in. **The darker the path,
+the easier it plays**, so the temptation is felt, not told: magic is the strongest, symbiosis the most comfortable,
+fire the hardest. The only ending that is good for the humans is the hard way, clinging to the light, which is the
+core mechanic itself.
 
-- **Fire and technology: push the dark back.** The neutral path and the one the game has now: braziers, coal, iron and
-  the forge are its first steps; further ones could be better lamps, mirrors and lenses, light that lasts longer. The
-  damp doesn't hate it; people are only in its way, and it in theirs, a force like weather. Its enemy stays the
-  lurkers. Looks: warm, square, wood and iron, bright pools of light with hard edges.
-- **Dark magic and ritual: use the dark.** The dwarves' road, repeated. Power without light (holding ground, keeping
-  lurkers off, burning the fissures' power), paid for later. Its enemy is the cave striking back: every ritual draws
-  surges, fissures open near it, the brutes and in the end the pit stir. Looks: angular and geometric, the dwarves'
-  hexagons and slits, cold blue with an accent of its own that nothing else uses (a sickly violet, not in the palette
-  yet), hard, concentrated light with a ring of shadow round it, as if it drew the light in; stillness, then jerks. A
-  magic camp hardens over a game toward the look of the ruins.
-- **Dark symbiosis: live with the dark.** Peace with the blackdamp: the people learn to live in it and to see in the
-  dark. The existing rules turned round: the damp is the territory (where it lies thick is the range, as light is
-  now) and the defence (lanterns already fail in it, `LANTERN_FAILS_AT`), the fissures are what a camp settles round,
+- **Fire and technology: push the dark back.** The hard, honest path and the one the game has now: braziers, coal,
+  iron and the forge are its first steps; further ones could be better lamps, mirrors and lenses, light that lasts
+  longer. No power from elsewhere, no bargain: coal, iron, people and supply lines. The damp doesn't hate it; people
+  are only in its way, and it in theirs. Its enemy stays the lurkers. Looks: warm, square, wood and iron, bright pools
+  of light with hard edges.
+- **Dark magic and ritual: master the dark.** The dwarves' road, repeated, every ritual a new trespass. Power without
+  light (holding ground, keeping lurkers off, burning the fissures' power), fed by sacrifice. Its enemy is the cave
+  striking back: every ritual draws surges, fissures open near it, the brutes and in the end the pit stir. Looks:
+  angular and geometric, the dwarves' hexagons and slits, cold blue with an accent of its own that nothing else uses (a
+  sickly violet, not in the palette yet), hard, concentrated light with a ring of shadow round it, as if it drew the
+  light in; stillness, then jerks. A magic camp hardens over a game toward the look of the ruins.
+- **Dark symbiosis: live with the dark.** It feels like making peace with the blackdamp: the people learn to live in it
+  and to see in the dark. In truth it is possession: the fragment uses the protagonist's mind as a tool to get home,
+  and the player is never sure whether they choose or are steered. The people who follow are changed until they are no
+  longer human. The existing rules turned round: the damp is the territory (where it lies thick is the range, as light
+  is now) and the defence (lanterns already fail in it, `LANTERN_FAILS_AT`), the fissures are what a camp settles round,
   a surge is the territory growing, and light is the problem (in it the people stop working and withdraw). The lurkers
-  tolerate such a camp. Its enemy is the survivors of the light, humans and dwarves with lanterns, who are afraid of
-  people living in the deadly fog: fear, not evil, on both sides; most of the lurkers' logic (stalking, waiting at the
-  edge, striking in packs) could serve them with light and dark swapped. Not a villain's path. Looks: grown and round,
-  hardly any light, faint cyan-green threads and dots in the floor, the people's eyes glowing; the damp the same blue
-  but calmer, slow even pulses, no flashes. Seen through a "dark vision" inside the damp: no warm light, cold faint
-  shapes, the outsiders' lanterns blinding. A symbiosis camp all but vanishes into the cave.
+  tolerate such a camp. Its enemy is the survivors of the light, who fear the people in the fog, and are not wrong;
+  most of the lurkers' logic (stalking, waiting at the edge, striking in packs) could serve them with light and dark
+  swapped. Looks: grown and round, hardly any light, faint cyan-green threads and dots in the floor; the damp the same
+  blue but calmer, slow even pulses, no flashes. **Toward the end the followers' eyes turn red**, the lurkers' red:
+  first a faint warm glint in the dark, then dim red, at last full red, the protagonist's own last. In the dark only
+  eyes show, so the player can no longer tell their people from the lurkers. Nothing says what it means; the hover
+  text stays as it was. Seen through a "dark vision" inside the damp: no warm light, cold faint shapes, the outsiders'
+  lanterns blinding. A symbiosis camp all but vanishes into the cave.
 
 **One rule for the damp:** it reacts to what the player does. Fire pushes it back a little, magic provokes it, symbiosis
 calms it. Its surges, their reach and where new fissures open would follow from one value, how disturbed it is. Few,
@@ -1089,24 +1109,40 @@ jerks, flicker), colour (the fungus's cyan-green `#5fe0cf`, never the interface'
 white with a violet accent; the fires' amber), and over a whole game what becomes of the camp (overgrown, hardened,
 as now). The people could take on the look of their path.
 
-**Open questions**
-- Is the choice final (one path per game, the deeper steps of the others shut), or mixed? Per game is clearer;
-  per camp would make camps of different paths natural enemies, at the cost of the player fighting themselves.
-- When does it come? Probably after the first ruin is found and salvaged, so magic is offered once the player has seen
-  what it did. A moment of text like the opening story when it is chosen.
-- How does a symbiosis camp grow, when nobody comes to a camp in the blackdamp on their own? People taken from the
-  dark (a darker tone than the rest of the game), or grown out of the damp (uncanny, not cruel)?
-- Where do the hostile survivors come from: outsiders from the edge of the cave (simpler), or the player's own fire
-  camps?
-- The lurkers: the damp's creatures (then symbiosis means peace with them too; simpler) or a party of their own?
-- The brutes: what the damp left of the dwarves, or its guards where the magic was worked? Either would explain why
-  they never leave the ruins.
-- Scope: symbiosis is a second rule set (territory, threat and picture), by far the largest. A suggested order:
-  salvage, the fire tree, the magic tree, then symbiosis after a design of its own.
+**Three endings.** Each is a triumph seen from inside, with its cost underneath, and one image that undercuts it a
+little. The game never judges and never says "you chose wrong"; the player sees what became of their people. Every
+ending is complete and worth seeing, a tragedy rather than a fail screen. The directions: up, shut, down.
+- **Fire: "We made it home."** Back to the surface. It could begin with a thin shaft of daylight found deep in the
+  cave (see Ideas for next steps); the way up might be one the dwarves sealed, through the city's gate or the great
+  hall. It tests what the path depends on: a lit road from the camps to the way out, held long enough to bring the
+  people up. Infrastructure, not a cutscene. The cost: the wound below is left open. The last scene: caravans of
+  humans come out into a lush forest, in a palette the player has never seen (daylight green, sky, sun-warm instead of
+  fire-warm). Dusk takes it away step by step until the screen is back in the game's own colours. Night falls, red
+  eyes glint from the underbrush, and they light a fire: a party alone in the dark again, as the story began, but
+  under stars. Wolves, lurkers that followed, or a dark that was never only the cave's: not said. Fire never ends the
+  dark, it holds it back. Hopeful, not naive.
+- **Magic: "The cave is ours."** The player seals the rifts, the pit last, and succeeds where the dwarves failed:
+  humans, once their workers or worse, rule where their masters fell. The cost: the sacrifices, the settlements raided
+  for them, and a being that only wanted to be left alone forced shut a second time. The wound is held shut with iron,
+  not healed; the dwarves' seal held too, for a while. The last image: new statues in the stronghold, of the new
+  rulers, standing whole, with their heads. Everyone has walked past rows of headless ones.
+- **Symbiosis: "The cave is healed."** The fragment, through the protagonist, goes home. The dark is gone and the
+  portal shut and scarred over. Those left are the humans who turned away, making their way through a barren darkness;
+  they inherit a healed cave and never know why. The dwarves are gone. What becomes of the changed is left unclear.
+  The last image: red eyes walking into the rift, the screen black; then the cave with all its blue gone (no seams, no
+  fog, no glowing fungus, no red eyes), small warm fires in grey rock and silence.
+- **The dilemma:** fire is good for the humans, symbiosis good for the world, magic a victory that makes the player
+  the dwarves. Magic is easy and evil, symbiosis comfortable and tragic, fire hard and good.
+- **The long middle is the game.** The endings give it a direction, not a replacement. Each is built from what the
+  player already does (lit roads and supply lines, calmed ground and followers, a stronghold and its raids), with no
+  end-game minigame. The goal shows early (a shaft of daylight, the pit, a rift that is somehow different) and takes
+  most of a game to reach. It waits and doesn't push: a player who only wants to keep building can. Every feature is
+  still judged by whether it makes the colony more interesting to run. The places the endings need (a shaft or a
+  sealed stair, the pit or one special rift) would come from the seed like the ruins, far from the start.
 
-**A possible direction: a protagonist (being considered, not decided).** A character the player controls, who carries
-the story. Their weight is access, not strength: only they can talk to certain people, make certain choices and learn
-certain things. The colony stays the core of the game, and the protagonist gives it meaning.
+**A protagonist (being considered, not decided).** A character the player controls, who carries the story. Their
+weight is access, not strength: only they can talk to certain people, make certain choices and learn certain things.
+The colony stays the core of the game, and the protagonist gives it meaning.
 
 - **The party leader.** The protagonist is the party: they take a few people out and say "start camp here". Walking
   first. Fast travel only if the walking becomes a chore, perhaps along lit ground.
@@ -1120,60 +1156,48 @@ certain things. The colony stays the core of the game, and the protagonist gives
 - **The choice is made through people, not a menu.** Each path has a character who opens it, met in the world: a dwarf
   survivor who knows the old rites (magic), someone who lived in the damp and came back changed (symbiosis), a smith
   or engineer who keeps the fires going (fire and technology). Who the player trusts is how they choose. Short scenes,
-  a few lines each, a handful of characters: not a dialogue system.
+  a few lines each, a handful of characters, each wanting something of their own from the protagonist: not a dialogue
+  system.
+- **A want of their own.** The protagonist still needs a person behind the role: who they were before, what they want
+  beyond survival (for example, that their parents told them of the sky, which ties into the fire ending).
 - **Each path has its own loss.**
   - **Symbiosis: the camps turn on you.** Choosing it splits the colony. Only some people follow the protagonist into
-    the damp; the rest become the hostile survivors of the light (this would answer the open question of where they
-    come from). They know the player's roads and fires. The split is announced first (muttering, the damp creeping
-    closer), then decided once by the protagonist, with no way back. Each camp decides on its own, by how long it has
-    lived near the dark, how well fed it is and how close the damp is, so earlier play shapes who follows. Afterwards
-    the game is almost a different one (hiding, leading, maybe raiding), perhaps only as this path's late game, with
-    the early game the same for everyone.
-  - **Magic: the villain's path (a possible version).** The one path that promises a clear win over the dark: it
-    lets the player **seal rifts**, removing a source of the damp for good, which nothing else can do. Fire holds the
-    dark back, symbiosis belongs to it, magic ends it. That promise is why anyone would walk it.
-    - **One settlement is kept.** The protagonist turns one settlement to their side. The others turn away because of
-      what is done there. Unlike the symbiosis split, the player decides this, and the blame is theirs.
-    - **Human sacrifice keeps it running.** Sacrificing their own people shrinks the stronghold, a slow trap, so the
-      people come from outside: raids on the settlements that turned away. The magic stronghold preys on its former
-      friends. Shown indirectly, as the rest of the game is: a small figure walks into the pit's light, a cold flash,
-      one fewer person. No gore. The power should be strong enough to tempt.
-    - **It escalates.** The damp hates magic, so every seal makes the remaining rifts surge harder (one value, how
-      disturbed the damp is, see the rule for the damp above). Bigger and later seals cost more sacrifices. The closer
-      the player gets, the more violent the cave becomes.
-    - **The last seal is the pit** before the great hall, where the dwarves tried the same and failed. The ruins warn
-      about this path the whole game.
-    - **The promise is real.** The player can win, and has become the dwarves on the way. A path that secretly can't
-      win would feel like a cheat; one that works is more unsettling. The stronghold hardens toward the look of the
-      ruins as it goes.
+    the damp; the rest become the hostile survivors of the light. They know the player's roads and fires. The split is
+    announced first (muttering, the damp creeping closer), then decided once by the protagonist, with no way back.
+    Each camp decides on its own, by how long it has lived near the dark, how well fed it is and how close the damp
+    is, so earlier play shapes who follows. Afterwards the game is almost a different one (hiding, leading, maybe
+    raiding), perhaps only as this path's late game, with the early game the same for everyone. The possession shows
+    only in small things: the view in the dark growing colder, the protagonist's lines growing shorter and stranger,
+    the HUD's warm colours fading, the eyes. Nothing is stated.
+  - **Magic: one settlement is kept.** The protagonist turns one settlement to their side; the others turn away
+    because of what is done there. Unlike the symbiosis split, the player decides this, and the blame is theirs.
+    Sacrificing their own people shrinks the stronghold, a slow trap, so the people come from outside: raids on the
+    settlements that turned away. The stronghold preys on its former friends. Shown indirectly, as the rest of the
+    game is: a small figure walks into the pit's light, a cold flash, one fewer person. No gore. The power should be
+    strong enough to tempt. It escalates: every seal makes the remaining rifts surge harder (the one value, how
+    disturbed the damp is), and bigger and later seals cost more sacrifices. The ruins warn about this path the whole
+    game.
   - **Fire and technology:** quieter. Nothing dramatic is lost, but the path is bound to the economy: if the supply
     lines fail, so does it.
-- **Three endings (a possibility).** Each path has its own way to win, and each ends a different relationship to
-  light: up, shut, down.
-  - **Fire and technology: back to the surface.** Fire carries the light all the way to daylight. If the humans were
-    brought down long ago as the dwarves' workers, the surface is half a myth to them, and going up is going home.
-    It could start with a thin shaft of daylight found deep in the cave (see Ideas for next steps), and the way up
-    might be one the dwarves sealed, through the city's gate or the great hall. It tests what the path depends on: a
-    lit road from the camps to the way out, held long enough to bring the people up. Infrastructure, not a cutscene.
-    Hopeful.
-  - **Magic: seal the rifts,** the last of them the pit (see above). The player stays, in a cave that is now theirs.
-    A dark victory.
-  - **Symbiosis: back through the rifts,** to where the damp comes from. The rifts become doors instead of wounds.
-    The player calms the damp, the opposite of magic's escalation, until a rift (perhaps the pit, which magic seals
-    and symbiosis walks through) opens wide enough, and leads those who followed through it. Strange and bittersweet:
-    they leave the human world.
-  - **The long middle is the game.** The endings give it a direction, not a replacement. Each is built from what the
-    player already does (lit roads and supply lines, calmed ground and followers, a stronghold and its raids), with
-    no end-game minigame. The goal shows early (a shaft of daylight, the pit, a rift that is somehow different) and
-    takes most of a game to reach. It waits and doesn't push: a player who only wants to keep building can. Every
-    feature is still judged by whether it makes the colony more interesting to run. The places the endings need (a
-    shaft or a sealed stair, the pit or one special rift) would come from the seed like the ruins, far from the start.
 - **Powers, if any, come later and stay few.** Ideas so far, at most one per path to start: magic, the protagonist
   casts (costs disturbance); symbiosis, a pack of lurkers follows them (costs light: the pack scatters in it); fire,
   the protagonist carries light where there is none, such as flares or a lamp's flash (costs goods). All three prices
   are paid by the colony.
 - **Order, if pursued:** first the protagonist without powers (leads parties, walks, can die), played until it's
   clear the colony still matters; then the characters and the choice; powers last, and only if the game asks for them.
+
+**Open questions**
+- Is the choice final (one path per game, the deeper steps of the others shut), or mixed? Per game is clearer.
+- When does it come? Probably after the first ruin is found and salvaged, so magic is offered once the player has seen
+  what it did. A moment of text like the opening story when it is chosen.
+- How does a symbiosis camp grow, beyond those who followed? People taken from the dark, or changed by it?
+- The lurkers: the fragment's creatures (then they vanish in the symbiosis ending and leave a symbiosis camp alone),
+  or a party of their own?
+- Familiar bones, to keep in mind: dwarves who dug too deep (Moria), three endings shaped like destroy, control and
+  synthesis (Mass Effect 3, criticised as a menu at the end). The cure for both is the specific and the played: the
+  endings built from the middle, the humans' story, the images.
+- Scope: symbiosis is a second rule set (territory, threat and picture), by far the largest. A suggested order:
+  salvage, the fire tree, the magic tree, then symbiosis after a design of its own.
 
 ## Checking changes
 
