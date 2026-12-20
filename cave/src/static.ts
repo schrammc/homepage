@@ -590,15 +590,30 @@ function drawSolidRuin(i: number, j: number, ruin: Ruin): void {
   if (!inRuin(i + 1, j)) rim(iso(i + 1, j, height), iso(i + 1, j + 1, height));
   if (building && !inRuin(i, j - 1)) rim(iso(i, j, height + 1), iso(i + 1, j, height + 1));
   if (building && !inRuin(i - 1, j)) rim(iso(i, j, height + 1), iso(i, j + 1, height + 1));
+  const merlon = (u0: number, v0: number, u1: number, v1: number) => {
+    polygon([iso(u0, v1, height + 3), iso(u1, v1, height + 3), iso(u1, v1, height), iso(u0, v1, height)], slateLeft);
+    polygon([iso(u1, v0, height + 3), iso(u1, v1, height + 3), iso(u1, v1, height), iso(u1, v0, height)], slateRight);
+    polygon([iso(u0, v0, height + 3), iso(u1, v0, height + 3), iso(u1, v1, height + 3), iso(u0, v1, height + 3)], slateTrim);
+  };
   // A tower keeps its battlements: merlons along its front edges
   if (ruin.kind === 'tower') {
-    const merlon = (u0: number, v0: number, u1: number, v1: number) => {
-      polygon([iso(u0, v1, height + 3), iso(u1, v1, height + 3), iso(u1, v1, height), iso(u0, v1, height)], slateLeft);
-      polygon([iso(u1, v0, height + 3), iso(u1, v1, height + 3), iso(u1, v1, height), iso(u1, v0, height)], slateRight);
-      polygon([iso(u0, v0, height + 3), iso(u1, v0, height + 3), iso(u1, v1, height + 3), iso(u0, v1, height + 3)], slateTrim);
-    };
     if (!inRuin(i, j + 1)) for (const u of [0.1, 0.6]) merlon(i + u, j + 0.8, i + u + 0.3, j + 1);
     if (!inRuin(i + 1, j)) for (const v of [0.1, 0.6]) merlon(i + 0.8, j + v, i + 1, j + v + 0.3);
+  }
+  // The city's wall, where it still stands to its full height, is crenellated: a parapet of merlons along both its
+  // sides, the walk between them, running the way the wall runs (both ways at a corner or a lone stretch). The back
+  // row first, so the front one stands before it.
+  if (ruin.kind === 'wall' && ruin.state === 'intact') {
+    const standing = (a: number, b: number) => {
+      const index = world.ruinAt.get(keyOf(a, b));
+      return index !== undefined && (world.ruins[index].kind === 'wall' || world.ruins[index].kind === 'tower');
+    };
+    const alongI = standing(i - 1, j) || standing(i + 1, j), alongJ = standing(i, j - 1) || standing(i, j + 1);
+    const both = alongI === alongJ;
+    for (const back of [true, false]) {
+      if (alongI || both) for (const u of [0.1, 0.6]) merlon(i + u, back ? j : j + 0.78, i + u + 0.3, back ? j + 0.22 : j + 1);
+      if (alongJ || both) for (const v of [0.1, 0.6]) merlon(back ? i : i + 0.78, j + v, back ? i + 0.22 : i + 1, j + v + 0.3);
+    }
   }
 }
 

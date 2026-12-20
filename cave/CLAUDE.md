@@ -278,7 +278,8 @@ the light pass, the halos around flames and the tent candles dithered against th
   the whole, so courses, trim and windows run on and nothing changes from one tile to the next. The first version drew
   every tile as a block of its own height and shade, and Christof found the buildings looked like collections of
   wall-columns. A building still whole is solid (`drawSolidRuin`): one height, a plinth, a band of trim under the top,
-  a flat roof behind a parapet, merlons on a tower; the city's wall is of one height too. One without its roof, or only
+  a flat roof behind a parapet, merlons on a tower; the city's wall is of one height too, and crenellated where it stands
+  whole: two rows of merlons, 3 px high, along both its sides with the walk between, running the way the wall runs. One without its roof, or only
   its foundations, is four thin walls (`WALL_THICKNESS`, 0.3 of a tile) round its floor (`drawWalledRuin`,
   `wallStretch`): the façades toward +i and +j, the back walls' insides in shadow. How high each wall still stands comes
   from `wallTop` in ruins.ts, in quarters of a tile, which the rules' heights read too: nearly whole and a little broken,
