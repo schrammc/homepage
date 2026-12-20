@@ -29,6 +29,8 @@ This file and `tools/` are excluded from the deploy.
 - `title.js` – the menu, over the start screen's cave or a paused game, and Game Over: the title and buttons in a gold blackletter of its own.
 - `sound.js` – the sound, made in code: fires, lurkers, fissures, building, the story's drum.
 - `save.js` – saving and loading: the game as plain JSON and back.
+- `groups.js` – tool groups on the HUD: one button for several tools, their stack, the key that steps through it and
+  the wait that chooses.
 - `hud.js` – everything over the cave: the HUD drawn into the frame (pixel font, icons, layout and hit testing)
   and the stick cursor.
 - `tools/check.js` – snapshot and performance checks, see below.
@@ -337,11 +339,24 @@ the light pass, the halos around flames and the tent candles dithered against th
   bottom the stalk and food stock (two rows, a small icon and the number each) and a button for each thing to build, Fire (1), Tent (2, a campground), Pile (3, a stockpile,
   which has a menu of its own), Field (4), Remove (5), Party (6, an exploration party; the buttons were
   narrowed from 30 to 27 HUD pixels for it), Trade (7, a trading post, which has a menu of its own, see Trading posts; the stock went from side by side to two rows
-  for it, so nine buttons fit a window 1400 pixels wide), Iron (8: a mine beside ore, or a forge over a vent, one
-  button for both, as a tenth wouldn't fit 1400 pixels then; renamed Mine with the coal), Lamp (9, an iron brazier),
+  for it, so nine buttons fit a window 1400 pixels wide), Mine (8, a group: the mine and the forge, see Tool groups),
+  Lamp (9, an iron brazier),
   with
   icon, key and cost (green, red when the stock is short; the party's 20 also when the potatoes are short), then a column of two half-height buttons: Inspect (Q)
-  over the speed (F, "Speed 1x" or "Speed 2x", lit turquoise while fast). With the Tent tool, R turns the campground. At 2x the simulation takes twice the
+  over the speed (F, "Speed 1x" or "Speed 2x", lit turquoise while fast). With the Tent tool, R turns the campground.
+  **Tool groups** (`groups.js`, December 2026): a button can stand for several tools, so the bar doesn't grow with
+  every one (a tenth button wouldn't fit 1400 pixels). A group is an entry in `TOOLS` (`hud.js`) with `group`, its
+  label, key and icon, and its `tools`; nothing else names its tools. Clicking the button or pressing its key opens
+  it: its tools stand in a stack above the button on a panel of their own, the first nearest the button and
+  highlighted. The key again moves the highlight up the stack and round; resting the pointer on one highlights it.
+  After 2.5 s with no press (`GROUP_CHOOSES_AFTER`, page time) the highlighted tool is chosen, shown by a turquoise
+  line filling along the foot of its button; a click on one chooses it at once. Escape, the button again, or any
+  other tool (its key or button) closes the group without choosing, and so does opening the menu. Choosing through
+  a group never puts the tool away, unlike choosing a chosen tool's own button. While open the hint is for the
+  highlighted tool and stands above the stack. The button shows a caret where a tool's cost would be, lights while
+  the group is open or one of its tools is chosen, and then wears that tool's icon and label. The first group is the
+  mine and the forge, under Mine (8); until December 2026 one Iron tool built a forge near a vent and a mine
+  anywhere else. At 2x the simulation takes twice the
   steps per frame (at most five in one, as a gap of more than 250 ms isn't made up for); the camera keeps its
   pace and the menu still pauses. The step costs 0.2–1.6 ms, so doubling it fits the frame easily. Inspect is the default and comes back
   with Q, or by choosing the active tool again (click or key). Above the panel a line of hints, wrapped to
@@ -556,9 +571,9 @@ the light pass, the halos around flames and the tent candles dithered against th
   75 % and no ripe bed is in reach, a worker fetches what the hungriest fire can take, up to 4 stalks
   (`FETCH_AT_ONCE`), from a pile. Workers use a pile within their camp's range that has a lit
   tile beside it.
-- **Mines and forges** (December 2026): the first goods beyond fuel and food. One HUD button, Mine (8; it was called Iron), builds
-  both: over a magma vent (the pointer within a tile of one) it places a forge snapped over the vent (`ironTarget` in
-  `main.js`; `roomFor(target, true)` allows the vent under it), anywhere else a mine, which needs a tile of ore
+- **Mines and forges** (December 2026): the first goods beyond fuel and food. Both are in the Mine group (8, see Tool groups): the Forge
+  tool snaps its footprint over a magma vent when the pointer is within a tile of one (`forgeTarget` in `main.js`;
+  `roomFor(target, true)` allows the vent under it) and builds nowhere else (`overVent`); the Mine tool needs a tile of ore
   right beside its footprint (`besideVein`; beside coal it digs coal, see Coal). Both 2 × 2, a mine 8 stalks, a forge 12, built in the light like
   anything else. The goods are coal, iron, swords and tools (`GOODS`); a stockpile can be set to store any of them, and a
   caravan carries any of them.

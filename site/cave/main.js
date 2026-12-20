@@ -7,7 +7,7 @@
 // people.js and their range in range.js; the static layer is drawn in static.js and each
 // frame in render.js, the sound made in sound.js. It opens on the menu (title.js), which Escape brings back.
 
-import { world, PILE_HOLDS, COSTS, FOOD_COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newTent, newPost, newMine, newForge, newBrazier, besideVein, goodsIn, TOOL_COSTS, MINE_SIZE, FORGE_SIZE, MINE_HOLDS, FORGE_HOLDS_IRON, FORGE_MAKES, IRON_PER_PIECE, stock, food, pay, fieldOnSoil, walkable, toClear, redrawObject, bedsOf, BEDS_PER_TENT, campName, suggestName, NAME_LONGEST } from './world.js?v=ASSET_VERSION';
+import { world, PILE_HOLDS, COSTS, FOOD_COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newTent, newPost, newMine, newForge, newBrazier, besideVein, goodsIn, TOOL_COSTS, FORGE_SIZE, MINE_HOLDS, FORGE_HOLDS_IRON, FORGE_MAKES, IRON_PER_PIECE, stock, food, pay, fieldOnSoil, walkable, toClear, redrawObject, bedsOf, BEDS_PER_TENT, campName, suggestName, NAME_LONGEST } from './world.js?v=ASSET_VERSION';
 import { lit, litToBuild, inPlaceLight, nearLight, fieldLight, GRASS_GROWS_ABOVE, FIRE_BEYOND_LIGHT } from './light.js?v=ASSET_VERSION';
 import { STEP, step, foundCamp, FIRST_LEAVES_AFTER, EATS_EVERY, residentsIn } from './simulation.js?v=ASSET_VERSION';
 import { rehome, takeResidents, anyoneLeft, FOOD_PER_HEAD } from './newcomers.js?v=ASSET_VERSION';
@@ -16,6 +16,7 @@ import { newParty, sendParty, partyAt, PARTY_LIGHT_SECONDS, PARTY_REFILLS } from
 import { newCaravan, caravanAt, caravansOf, postOf, plan, CARAVANS_PER_POST, CARAVAN_COSTS, GOODS, STACK, KEEPS, HEALS_SECONDS } from './caravans.js?v=ASSET_VERSION';
 import { rangeTiles, settlementCovering, settlementRangeTiles, tooCloseToAnother, APART } from './range.js?v=ASSET_VERSION';
 import { useStickCursor, drawHud, hudAt, TOOLS, drawObjectMenu, objectMenuAt, drawNameBox, drawIntro } from './hud.js?v=ASSET_VERSION';
+import { openGroup, clickGroup, pressGroup, highlightInGroup, closeGroup, groupDue, groupWaited } from './groups.js?v=ASSET_VERSION';
 import { buildStatic, redrawAreas, repaintTiles } from './static.js?v=ASSET_VERSION';
 import { fissureAt, surgeOf, dampAt, smothering } from './blackdamp.js?v=ASSET_VERSION';
 import { drawMenu, menuAt, menuButtons } from './title.js?v=ASSET_VERSION';
@@ -63,7 +64,7 @@ function targetOf(tile) {
       return { i, j, length, depth, anchor };
     }
   }
-  if (tool === 'iron') return ironTarget(tile);
+  if (tool === 'forge') return forgeTarget(tile);
   if (!BUILD[tool]) return { i: tile.i, j: tile.j, length: 1, depth: 1, type: tool };
   if (tool === 'tent') {
     const [length, depth] = footprint({ type: tool, turned: tentTurned });
@@ -73,16 +74,20 @@ function targetOf(tile) {
   return { i: tile.i, j: tile.j, length, depth, type: tool };
 }
 
-// The Mine tool builds a forge over a magma vent and a mine anywhere else (it is only allowed beside ore or coal): one
-// button for both, as the toolbar had room for one more. Near a vent the forge's footprint snaps over it.
-function ironTarget(tile) {
+// A forge stands over a magma vent: near one, its footprint snaps over it; anywhere else it is where the pointer is,
+// and can't be built (`overVent`)
+function forgeTarget(tile) {
   for (const key of world.vents) {
     const [vi, vj] = tileOf(key);
     if (Math.abs(vi - tile.i) > 1 || Math.abs(vj - tile.j) > 1) continue;
     return { i: tile.i < vi ? vi - 1 : vi, j: tile.j < vj ? vj - 1 : vj, length: FORGE_SIZE, depth: FORGE_SIZE, type: 'forge' };
   }
-  return { i: tile.i, j: tile.j, length: MINE_SIZE, depth: MINE_SIZE, type: 'mine' };
+  return { i: tile.i, j: tile.j, length: FORGE_SIZE, depth: FORGE_SIZE, type: 'forge' };
 }
+const overVent = target => [...world.vents].some(key => {
+  const [vi, vj] = tileOf(key);
+  return vi >= target.i && vi < target.i + target.length && vj >= target.j && vj < target.j + target.depth;
+});
 
 // Which settlement a build here would belong to, and be paid by: the one whose range (its light) covers it, or for
 // a fire reaches close enough, or null
@@ -110,6 +115,7 @@ function canPlace(target) {
   if (type === 'field' && !fieldOnSoil(target.i, target.j)) return false;
   if (type === 'post' && postOf(owner) !== null) return false;
   if (type === 'mine' && !besideVein(target)) return false;
+  if (type === 'forge' && !overVent(target)) return false;
   if (tooClose(target, owner)) return false;
   return type === 'tent' ? lit(target) : true;
 }
@@ -120,7 +126,8 @@ const costOf = name => `${NAMES[name]} costs ${COSTS[name] || 'nothing'}${COSTS[
 // Why a build can't go here, for the hint
 function whyNot(target) {
   const owner = ownerOf(target), type = target.type;
-  if (type === 'mine' && !besideVein(target)) return 'A mine stands right beside a vein of iron ore (rust-flecked rock) or a seam of coal (black rock); a forge over a magma vent.';
+  if (type === 'mine' && !besideVein(target)) return 'A mine stands right beside a vein of iron ore (rust-flecked rock) or a seam of coal (black rock).';
+  if (type === 'forge' && !overVent(target)) return 'A forge stands over a magma vent: its heat is the forge\'s fire.';
   if (owner === null) return 'Out of reach. You can only build in a settlement\'s light, the lit ground its people can walk to from its fires.';
   if (stock(owner) < COSTS[type]) return `Not enough stalks. ${costOf(type)}, and this settlement's stockpiles hold ${stock(owner)}.`;
   if (goodsIn(owner, 'tools') < (TOOL_COSTS[type] ?? 0)) return `Not enough tools. ${costOf(type)}, and this settlement's stockpiles hold ${goodsIn(owner, 'tools')}. A forge makes them.`;
@@ -625,6 +632,8 @@ function showTitle() {
 // The canvas's label says what the menu offers, as nothing of it is in the page's text
 function openMenu(onPage = 'main') {
   screen = 'menu'; page = onPage; menuHover = null; keys.clear();
+  // An open group would choose the moment the game goes on
+  closeGroup();
   hover = null; hudHover = null; press = null; dragging = false; canvas.classList.remove('dragging');
   const offers = menuButtons(menuState()).filter(button => button.enabled).map(button => button.label).join(', ');
   if (onPage === 'over') {
@@ -676,12 +685,18 @@ function menuUnder(event) {
   return menuAt(x, y, VIEW_W, VIEW_H, menuState());
 }
 
-// Choosing the tool that is already chosen puts it away again: back to inspecting
-function selectTool(name) {
-  if (name === tool && name !== 'inspect') name = 'inspect';
+// Choosing the tool that is already chosen puts it away again: back to inspecting (not when a group chooses it: the
+// player asked for it there). Choosing any tool closes an open group.
+function selectTool(name, toggles = true) {
+  if (toggles && name === tool && name !== 'inspect') name = 'inspect';
   tool = name;
   chosenParty = null;
   objectMenu = null;
+  closeGroup();
+  hint = toolHint(name);
+}
+function toolHint(name) {
+  let hint = '';
   if (name === 'inspect') hint = 'Hover anything built to inspect it.';
   if (name === 'remove') hint = 'Click anything built to take it away. Nothing comes back, and a stockpile loses what it holds.';
   if (COSTS[name] !== undefined) hint = `${costOf(name)}, taken from the stockpiles. You can only build in the light.`;
@@ -689,15 +704,23 @@ function selectTool(name) {
   if (name === 'party') hint = `${costOf(name)}, taken from the stockpiles. It sets out from the light within a settlement's range, to found a new camp away from the others.`;
   if (name === 'post') hint = `${costOf(name)}, one to a settlement. Its caravans carry goods to other trading posts and back, on routes you give them.`;
   if (name === 'brazier') hint = `${costOf(name)}, taken from the stockpiles. It burns coal, lights two tiles further than a fire and burns half an hour when full; one coal mine keeps three going. It can stand up to ${FIRE_BEYOND_LIGHT} tiles beyond a settlement's light.`;
-  if (name === 'iron') hint = `A mine (${COSTS.mine} stalks) stands right beside a vein of iron ore (rust-flecked rock) or a seam of coal (black rock) and digs it; a forge (${COSTS.forge} stalks) over a magma vent. A mine needs a crew of ${MINE_CREW}, a forge ${FORGE_CREW}.`;
+  if (name === 'mine') hint = `${costOf(name)}. It stands right beside a vein of iron ore (rust-flecked rock) or a seam of coal (black rock) and digs it, with a crew of ${MINE_CREW}.`;
+  if (name === 'forge') hint = `${costOf(name)}. It stands over a magma vent and turns iron into tools or swords, with a crew of ${FORGE_CREW}.`;
   if (name === 'tent') hint = `${costOf(name)}: three small tents, a bed in each. People come in from the dark to free beds while the camp has potatoes to spare, ${FOOD_PER_HEAD} for each of its people, and leave when the food runs out. R turns it.`;
   if (name === 'pile') hint = `Free. Holds up to ${PILE_HOLDS} of one kind of goods, stalks or potatoes; its menu opens once it stands, to choose which.`;
+  return hint;
+}
+
+// While a group is open, the hint is for its highlighted tool, and says how the group works
+function groupHint() {
+  const open = openGroup(), entry = TOOLS.find(({ group }) => group === open.group);
+  return `${toolHint(open.tools[open.highlight])} ${entry.key} again for the next, wait to choose it, or click one. Escape closes.`;
 }
 
 // The HUD lies over the cave: what is under the pointer there is the HUD's, not the cave's
 function hudUnder(event) {
   const { x, y } = viewAt(event.clientX, event.clientY);
-  return (objectMenu !== null && objectMenuAt(x, y, menuModel(objectMenu), VIEW_W)) || hudAt(x, y, VIEW_W, VIEW_H);
+  return (objectMenu !== null && objectMenuAt(x, y, menuModel(objectMenu), VIEW_W)) || hudAt(x, y, VIEW_W, VIEW_H, openGroup());
 }
 
 // While inspecting, the hint line tells about the hovered object
@@ -750,7 +773,7 @@ const drawGame = (pixels, width, height) => {
   followParties();
   followCaravans();
   const settlement = settlementShown();
-  drawHud(pixels, width, height, { tool, people: settlement === null ? null : bedsOf(settlement), stock: stock(settlement), food: food(settlement), settlement, name: settlement === null ? null : campName(settlement), costs: { ...COSTS, iron: COSTS.mine }, foodCosts: FOOD_COSTS, tools: goodsIn(settlement, 'tools'), toolCosts: TOOL_COSTS, hint: inspected ?? hint, fast, hovered: dragging ? null : hudHover });
+  drawHud(pixels, width, height, { tool, people: settlement === null ? null : bedsOf(settlement), stock: stock(settlement), food: food(settlement), settlement, name: settlement === null ? null : campName(settlement), costs: COSTS, foodCosts: FOOD_COSTS, tools: goodsIn(settlement, 'tools'), toolCosts: TOOL_COSTS, hint: openGroup() ? groupHint() : inspected ?? hint, fast, hovered: dragging ? null : hudHover, open: openGroup(), waited: groupWaited(performance.now()) });
   if (objectMenu !== null && !['post', 'pile', 'forge'].includes(world.objects.get(objectMenu)?.type)) objectMenu = null;
   if (objectMenu !== null) drawObjectMenu(pixels, width, height, menuModel(objectMenu), hudHover);
   if (naming) drawNameBox(pixels, width, height, { ...naming, now: performance.now() });
@@ -776,7 +799,9 @@ canvas.addEventListener('pointerdown', event => {
   const onHud = hudUnder(event);
   if (onHud) {
     if (onHud.menu && onHud.action) useMenu(onHud, viewAt(event.clientX, event.clientY).x);
-    if (onHud.tool) selectTool(onHud.tool);
+    if (onHud.group) clickGroup(onHud, performance.now());
+    else if (onHud.stacked) selectTool(onHud.tool, false);
+    else if (onHud.tool) selectTool(onHud.tool);
     if (onHud.action === 'speed') toggleSpeed();
     return;
   }
@@ -787,6 +812,7 @@ canvas.addEventListener('pointermove', event => {
   if (screen === 'story') return;
   if (screen === 'menu') { menuHover = menuUnder(event); return; }
   hudHover = press ? null : hudUnder(event);
+  if (hudHover?.stacked) highlightInGroup(hudHover.index, performance.now());
   hover = hudHover ? null : tileAt(event.clientX, event.clientY);
   if (!press) return;
   const dx = event.clientX - press.x, dy = event.clientY - press.y;
@@ -808,7 +834,7 @@ canvas.addEventListener('pointerup', event => {
 canvas.addEventListener('pointerleave', () => { if (!press) { hover = null; hudHover = null; } });
 
 // The keys are the ones the HUD shows on its buttons
-const TOOL_KEYS = new Map(TOOLS.map(({ tool: name, key }) => [key, name]));
+const TOOL_KEYS = new Map(TOOLS.map(entry => [entry.key, entry]));
 const keys = new Set();
 addEventListener('keydown', event => {
   // While a name is typed, every key is the name's (M and the tool keys included)
@@ -824,12 +850,14 @@ addEventListener('keydown', event => {
     if (event.key === 'Escape') { if (page === 'settings') openMenu('main'); else if (inGame && page === 'main') resume(); }
     return;
   }
-  if (event.key === 'Escape') { if (objectMenu !== null) objectMenu = null; else openMenu('main'); return; }
+  if (event.key === 'Escape') { if (openGroup()) closeGroup(); else if (objectMenu !== null) objectMenu = null; else openMenu('main'); return; }
   if (event.key === 'Enter') found();
   if (event.key === 'q' || event.key === 'Q') selectTool('inspect');
   if ((event.key === 'r' || event.key === 'R') && tool === 'tent') tentTurned = !tentTurned;
   if (event.key === 'f' || event.key === 'F') toggleSpeed();
-  if (TOOL_KEYS.has(event.key)) selectTool(TOOL_KEYS.get(event.key));
+  const entry = TOOL_KEYS.get(event.key);
+  if (entry?.group) pressGroup(entry, performance.now());
+  else if (entry) selectTool(entry.tool);
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's'].includes(event.key)) {
     keys.add(event.key); event.preventDefault();
   }
@@ -861,6 +889,9 @@ function tick(now) {
     repaintTiles(step());
   }
   if (screen === 'game' && inGame) checkLost(now);
+  // An open group chooses its highlighted tool once nothing has been pressed for a while
+  const due = screen === 'game' ? groupDue(now) : null;
+  if (due) selectTool(due, false);
   if (world.redraw.length) redrawAreas(world.redraw.splice(0));
   sinceDraw += delta;
   if (sinceDraw >= FRAME) {

@@ -149,7 +149,43 @@ const icons = {
     ],
     colors: { r: '#9a3a2c', c: '#d8c8a0', p: '#6b4428', k: '#8a6a42', K: '#5c4428', s: '#b08a5a', S: '#7a5a38', t: '#7a5a3a', d: '#4a2e1c' },
   },
-  // A pick over an anvil with a glowing bar on it: the Iron tool builds both the mine and the forge
+  // A pick into a lump of ore: the mine
+  mine: {
+    rows: [
+      '..HHHHHH....',
+      '.H...s..H...',
+      'H....s...H..',
+      '.....s......',
+      '.....s......',
+      '.....s......',
+      '.....s......',
+      '.....s..RR..',
+      '.....s.RrRR.',
+      '....RRRRRrR.',
+      '..RrRRRrRRR.',
+      '.RRRRRRRRRR.',
+    ],
+    colors: { H: '#a8a4ae', s: '#8a6a42', R: '#6e4a36', r: '#c8743a' },
+  },
+  // An anvil with a glowing bar on it, sparks flying: the forge
+  forge: {
+    rows: [
+      '...Y...Y....',
+      '.Y...Y......',
+      '....Y.......',
+      '............',
+      '...OOOO.....',
+      'AAAAAAAAAA..',
+      '.AAAAAAAA.A.',
+      '...aAAa.....',
+      '...aAAa.....',
+      '..aAAAAa....',
+      '.aaaaaaaa...',
+      '............',
+    ],
+    colors: { Y: '#ffd166', O: '#f28a2e', A: '#6e6a76', a: '#3d3943' },
+  },
+  // A pick over an anvil with a glowing bar on it: the group of the mine and the forge
   iron: {
     rows: [
       '...HHHHHH...',
@@ -301,7 +337,9 @@ export const TOOLS = [
   { tool: 'fire', label: 'Fire', key: '1' }, { tool: 'tent', label: 'Tent', key: '2' },
   { tool: 'pile', label: 'Pile', key: '3' }, { tool: 'field', label: 'Field', key: '4' },
   { tool: 'remove', label: 'Remove', key: '5' }, { tool: 'party', label: 'Party', key: '6' },
-  { tool: 'post', label: 'Trade', key: '7' }, { tool: 'iron', label: 'Mine', key: '8' },
+  { tool: 'post', label: 'Trade', key: '7' },
+  // A group (groups.js): one button for several tools, which stand in a stack above it when it is open
+  { group: 'works', label: 'Mine', key: '8', icon: 'iron', tools: [{ tool: 'mine', label: 'Mine' }, { tool: 'forge', label: 'Forge' }] },
   { tool: 'brazier', label: 'Lamp', key: '9' },
 ];
 // Narrow enough for nine buttons, the stock and the last column (Inspect over the speed) in a window 1400 pixels
@@ -320,8 +358,9 @@ function stockIcon(name, x, y) {
   rows.forEach((row, gy) => [...row].forEach((letter, gx) => { if (letter !== '.') block(x + gx * UI, y + gy * UI, UI, UI, palette[letter]); }));
 }
 
-// Every place on the HUD that answers a click, plus the panel itself, in game pixels
-function layout(viewWidth, viewHeight) {
+// Every place on the HUD that answers a click, plus the panel itself, in game pixels. With a group open (`open`,
+// groups.js), its tools stand in a stack above its button, the first nearest to it, on a panel of their own.
+function layout(viewWidth, viewHeight, open = null) {
   const panelW = PAD * 2 + STOCK_W + GAP + TOOLS.length * (BUTTON.w + GAP) + LAST_W;
   const panel = { x: Math.round((viewWidth - panelW) / 2), y: viewHeight - BUTTON.h - PAD * 2 - 6 * UI, w: panelW, h: BUTTON.h + PAD * 2 };
   let x = panel.x + PAD + STOCK_W + GAP;
@@ -332,24 +371,37 @@ function layout(viewWidth, viewHeight) {
   });
   buttons.push({ tool: 'inspect', label: 'Inspect', key: 'Q', x, y: panel.y + PAD, w: LAST_W, h: HALF_H });
   buttons.push({ action: 'speed', key: 'F', x, y: panel.y + PAD + HALF_H + GAP, w: LAST_W, h: HALF_H });
-  return { panel, buttons };
+  let stack = null;
+  const owner = open && buttons.find(button => button.group === open.group);
+  if (owner) {
+    const items = owner.tools.map((entry, index) => ({ ...entry, stacked: true, index, x: owner.x, y: panel.y - (index + 1) * (BUTTON.h + GAP) - PAD, w: BUTTON.w, h: BUTTON.h }));
+    const top = items[items.length - 1].y - PAD;
+    stack = { panel: { x: owner.x - PAD, y: top, w: BUTTON.w + 2 * PAD, h: panel.y - top + UI }, items };
+  }
+  return { panel, buttons, stack };
 }
 
 const inside = (box, x, y) => x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h;
 
 // What is at (x, y) in the frame: { tool }, { action: 'speed' }, { panel: true } for the panel's background, or
 // null for the cave
-export function hudAt(x, y, viewWidth, viewHeight) {
-  const { panel, buttons } = layout(viewWidth, viewHeight);
+// `open` is the open group, if any (groups.js); a tool in its stack comes back with `stacked` and its `index`
+export function hudAt(x, y, viewWidth, viewHeight, open = null) {
+  const { panel, buttons, stack } = layout(viewWidth, viewHeight, open);
+  if (stack) {
+    for (const item of stack.items) if (inside(item, x, y)) return item;
+    if (inside(stack.panel, x, y)) return { panel: true };
+  }
   for (const button of buttons) if (inside(button, x, y)) return button;
   return inside(panel, x, y) ? { panel: true } : null;
 }
 
 // Draws the HUD into the frame. `state`: { tool, people (the shown settlement's beds, see bedsOf), stock, food (the shown settlement's), settlement (its number, or
-// null), costs, foodCosts (in potatoes), hint, fast (twice the speed), hovered (what hudAt gave, or null) }
+// null), costs, foodCosts (in potatoes), hint, fast (twice the speed), hovered (what hudAt gave, or null), open (the
+// open group, or null) and waited (how far its wait has gone, 0 to 1) }
 export function drawHud(frame, viewWidth, viewHeight, state) {
   out = frame; width = viewWidth; height = viewHeight;
-  const { panel, buttons } = layout(width, height);
+  const { panel, buttons, stack } = layout(width, height, state.open);
   const isHovered = box => state.hovered && state.hovered.x === box.x && state.hovered.y === box.y;
 
   // Which settlement the stock below is for, top left: settlements keep their stocks apart. Beside its name, its
@@ -367,10 +419,10 @@ export function drawHud(frame, viewWidth, viewHeight, state) {
     }
   }
 
-  // The hint, above the panel, wrapped to the panel's width or the window's
-  const lines = wrap(state.hint, Math.min(width, panel.w) / UI - 16);
+  // The hint, above the panel (above an open group's stack), wrapped to the panel's width or the window's
+  const lines = wrap(state.hint, Math.min(width, panel.w) / UI - 16), hintFoot = stack ? stack.panel.y : panel.y;
   lines.forEach((line, k) => {
-    const lineY = panel.y - (lines.length - k) * 8 * UI - 2 * UI;
+    const lineY = hintFoot - (lines.length - k) * 8 * UI - 2 * UI;
     text(line, Math.round((width - textWidth(line) * UI) / 2), lineY, colors.dim, 1, true);
   });
 
@@ -384,8 +436,11 @@ export function drawHud(frame, viewWidth, viewHeight, state) {
   text(String(state.food), stockX + 9 * UI, panel.y + PAD + 16 * UI, state.food ? colors.potatoes : colors.short, 2);
 
   for (const button of buttons) {
-    // The speed is lit like a chosen tool while the game runs at twice its pace
-    const chosen = button.action === 'speed' ? state.fast : button.tool === state.tool;
+    // The speed is lit like a chosen tool while the game runs at twice its pace; a group while it is open or one of
+    // its tools is chosen
+    const chosen = button.action === 'speed' ? state.fast
+      : button.group ? state.open?.group === button.group || button.tools.some(({ tool }) => tool === state.tool)
+        : button.tool === state.tool;
     block(button.x, button.y, button.w, button.h, colors.button);
     frameAround(button.x, button.y, button.w, button.h, chosen ? colors.chosen : isHovered(button) ? colors.hovered : colors.buttonEdge);
     const labelColor = chosen ? colors.chosen : colors.text;
@@ -396,16 +451,43 @@ export function drawHud(frame, viewWidth, viewHeight, state) {
       continue;
     }
     text(button.key, button.x + 3 * UI, button.y + 3 * UI, colors.dim);
-    const cost = state.costs[button.tool];
-    if (cost !== undefined) {
-      const costText = String(cost);
-      // A party's cost shows in stalks; red as well when the stockpiles are short of its potatoes (a brazier's, of its tools)
-      const affordable = state.stock >= cost && state.food >= (state.foodCosts?.[button.tool] ?? 0) && (state.tools ?? 0) >= (state.toolCosts?.[button.tool] ?? 0);
-      text(costText, button.x + button.w - (3 + textWidth(costText)) * UI, button.y + 3 * UI, affordable ? colors.stalks : colors.short);
-    }
-    icon(button.tool, button.x + (button.w - 12 * UI) / 2, button.y + 4 * UI);
-    text(button.label, button.x + Math.round((button.w - textWidth(button.label) * UI) / 2 / UI) * UI, button.y + 19 * UI, labelColor);
+    // A group has no cost of its own; a small caret in its place says it opens upward
+    if (button.group) for (let row = 0; row < 3; row++) block(button.x + button.w - (5 + row) * UI, button.y + (3 + row) * UI, (1 + 2 * row) * UI, UI, colors.dim);
+    else toolCost(button, state);
+    // A group's button wears the face of its tool that is chosen, if one is
+    const active = button.group && button.tools.find(({ tool }) => tool === state.tool);
+    toolFace(active ? { ...button, icon: active.tool, label: active.label } : button, labelColor);
   }
+
+  if (stack) {
+    block(stack.panel.x, stack.panel.y, stack.panel.w, stack.panel.h, colors.panel, 0.92);
+    frameAround(stack.panel.x, stack.panel.y, stack.panel.w, stack.panel.h, colors.edge);
+    for (const item of stack.items) {
+      const highlighted = item.index === state.open.highlight;
+      block(item.x, item.y, item.w, item.h, colors.button);
+      frameAround(item.x, item.y, item.w, item.h, highlighted ? colors.chosen : isHovered(item) ? colors.hovered : colors.buttonEdge);
+      toolCost(item, state);
+      toolFace(item, highlighted ? colors.chosen : colors.text);
+      // The wait before the highlighted tool is chosen, filling along the foot of its button
+      if (highlighted) block(item.x + UI, item.y + item.h - 2 * UI, Math.round((item.w - 2 * UI) * (state.waited ?? 0) / UI) * UI, UI, colors.chosen);
+    }
+  }
+}
+
+// A tool's cost at the top right of its button: green, or red when the stockpiles are short
+function toolCost(button, state) {
+  const cost = state.costs[button.tool];
+  if (cost === undefined) return;
+  const costText = String(cost);
+  // A party's cost shows in stalks; red as well when the stockpiles are short of its potatoes (a brazier's, of its tools)
+  const affordable = state.stock >= cost && state.food >= (state.foodCosts?.[button.tool] ?? 0) && (state.tools ?? 0) >= (state.toolCosts?.[button.tool] ?? 0);
+  text(costText, button.x + button.w - (3 + textWidth(costText)) * UI, button.y + 3 * UI, affordable ? colors.stalks : colors.short);
+}
+
+// A tool's icon and its label under it
+function toolFace(button, labelColor) {
+  icon(button.icon ?? button.tool, button.x + (button.w - 12 * UI) / 2, button.y + 4 * UI);
+  text(button.label, button.x + Math.round((button.w - textWidth(button.label) * UI) / 2 / UI) * UI, button.y + 19 * UI, labelColor);
 }
 
 // ---------- The menu of a trading post or a stockpile ----------
