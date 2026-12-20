@@ -853,9 +853,10 @@ function drawVent(i, j, now) {
 // ---------- Blackdamp ----------
 
 // A fissure each frame. Quiet, it is nearly still: its seam lies dark far down the rift, small icy sparks jump off
-// it now and then, and every few seconds a short flash runs along part of it. While a surge gathers and rolls out it
-// wakes: the seam glows an icy blue with a near-white core, breathing faster as it stirs, a brighter pulse runs along
-// it, halos show along it, and black motes and wisps of smoke rise off its whole length. All of that grows with how
+// it now and then, a few motes of its glow drift up, and every few seconds a short flash runs along part of it.
+// While a surge gathers and rolls out it wakes: the seam glows an icy blue with a near-white core, breathing faster
+// as it stirs, a brighter pulse runs along it, halos show along it, more glowing motes drift up, and black motes and
+// wisps of smoke rise off its whole length. All of that grows with how
 // stirred it is, so it comes on as a surge gathers and dies away as it ebbs. Bluer and colder than the mushrooms'
 // cyan, and a line rather than dots. It lights nothing.
 const seamColors = ['#0b2436', '#12577a', '#1f97c8', '#74d8f6', '#e6f9ff'].map(rgb);
@@ -866,6 +867,8 @@ const breaths = new Map();
 const FLASH_SLOT = 700, FLASH_CHANCE = 0.11, FLASH_LASTS = 380, FLASH_REACH = 12;
 // Sparks: each of a fissure's sparks jumps once in its own period, for SPARK_LASTS
 const SPARKS_PER_TILE = 0.7, SPARK_LASTS = 320;
+// Glowing motes per tile of a fissure, quiet and at the height of a surge
+const MOTES_QUIET = 0.5, MOTES_STIRRED = 2.5;
 function flashOf(fissure, now, seams) {
   const slot = Math.floor(now / FLASH_SLOT);
   for (let back = 0; back * FLASH_SLOT < FLASH_LASTS; back++) {
@@ -927,6 +930,14 @@ function drawFissure(fissure, now) {
     const t = since / SPARK_LASTS, side = (hash(k, turn, fissure.id) - 0.5) * 4;
     const sx = from.x - camera.x + side * t, sy = from.y - camera.y - 5 * t + 4 * t * t;
     put(sx, sy, seamColors[t < 0.4 ? 4 : 3], 1 - t * 0.7, depthOf(...tileOf(from.tile)) + 0.5);
+  }
+  // Motes of the seam's cold glow drifting up off it: a few while it is quiet, many as it stirs
+  const glowing = Math.round(fissure.tiles.length * (MOTES_QUIET + MOTES_STIRRED * stirred));
+  for (let k = 0; k < glowing; k++) {
+    const life = (now * 0.00016 * (1 + stirred) + hash(fissure.id, k, 88) * 10) % 1;
+    const from = seams[Math.floor(hash(fissure.id, k + Math.floor(now * 0.00016 * (1 + stirred) + hash(fissure.id, k, 88) * 10), 89) * seams.length)];
+    const sx = from.x - camera.x + Math.sin(life * 3 + k * 1.7) * 2 * life, sy = from.y - camera.y - 1 - life * (10 + 12 * stirred);
+    put(sx, sy, seamColors[life < 0.3 ? 3 : 2], (1 - life) * (0.35 + 0.3 * stirred), depthOf(...tileOf(from.tile)) + 0.5);
   }
   // Smoke rising off the seam while it stirs
   const motes = Math.round(fissure.tiles.length * 7 * stirred);

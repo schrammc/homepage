@@ -773,7 +773,8 @@ the light pass, the halos around flames and the tent candles dithered against th
   **The picture:** the rift is drawn in the static layer (`riftPixels` in `static.js`: a crack widest in the middle and
   thinning to nothing at the ends, zigzagging a few pixels off the line, a dark raw edge, a deep rift and a seam down
   its middle; on the floor only), and each frame (`drawFissure` in `render.js`), lighting nothing. Quiet, it is nearly
-  still: the seam lies dark, small icy sparks jump off it and fall back (about 0.7 a tile, each every 1.6–4.2 s), and
+  still: the seam lies dark, small icy sparks jump off it and fall back (about 0.7 a tile, each every 1.6–4.2 s), a
+  few motes of its cold glow drift up off it (0.5 a tile, `MOTES_QUIET`; up to 3 a tile at the height of a surge), and
   every six seconds or so a short flash runs along a stretch of it with a blue halo (`flashOf`: a chance of 0.11 in
   each 0.7 s, lasting 0.38 s). While a surge gathers and is out the seam glows an icy blue with a near-white core,
   breathing faster (5.5 s down to 1.8 s) and brighter as it stirs, with a brighter pulse running along it, a faint
@@ -788,7 +789,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   thick enough. Until December 2026 they were small rings at random places in the fog, which looked like drips. In dithered steps fixed to the cave. Only the samples and
   screen rows near tiles with damp are worked: a frame with a full surge on screen took the same 13–14 ms, and the
   stress check's frames stayed at 15–16 ms. With reduced motion the fog stands still, doesn't ripple and the seam
-  doesn't breathe, spark, flash or smoke. Hovering a fissure says what it is doing (quiet, gathering, surging and how far, ebbing),
+  doesn't breathe, spark, flash, shed motes or smoke. Hovering a fissure says what it is doing (quiet, gathering, surging and how far, ebbing),
   hovering ground under the damp how thick it is, and a fire or brazier under it how much faster it burns.
 - **Sound** (`sound.js`): the cave is the one place on the site with sound, on by default (browsers start it
   only with the first click or key); M or Settings in the menu turns it off, remembered in
