@@ -22,6 +22,19 @@ let drawingObject = false;
 // light of the ground behind the wall, which is exactly where its shadow falls.
 export const ownerOf = new Uint16Array(SW * SH);
 let drawingOwner = 0;
+// For every static pixel a wall or a stalagmite drew (ownerOf not 0): what it covered when the first rock was drawn
+// over it, and how far forward that stood. The frame lets the rock thin out around what hides behind it, and shows
+// this there. Read only where ownerOf is set, so clearing ownerOf clears these too.
+export const behindBuffer = new Uint32Array(SW * SH);
+export const behindDepth = new Uint16Array(SW * SH);
+// Rock is about to be drawn over these pixels: keep what lies under those no rock covers yet
+function keepBehind(from, to) {
+  for (let index = from; index < to; index++) {
+    if (ownerOf[index] !== 0) continue;
+    behindBuffer[index] = staticBuffer[index];
+    behindDepth[index] = depthBuffer[index];
+  }
+}
 // While repainting a single tile later on, only bare floor may be touched, so nothing standing in front is erased
 let floorOnly = false;
 // Drawing into the static buffer touches only this rectangle (left and top inclusive, right and bottom not):
@@ -60,6 +73,7 @@ function polygon(points, color) {
       for (let index = y * SW + from; index < y * SW + to; index++) if (depthBuffer[index] === 0) staticBuffer[index] = packed;
       continue;
     }
+    if (drawingOwner) keepBehind(y * SW + from, y * SW + to);
     staticBuffer.fill(packed, y * SW + from, y * SW + to);
     depthBuffer.fill(drawingDepth, y * SW + from, y * SW + to);
     ownerOf.fill(drawingOwner, y * SW + from, y * SW + to);
@@ -71,6 +85,7 @@ function dot(x, y, color) {
   x = Math.round(x); y = Math.round(y);
   if (x < clip.left || y < clip.top || x >= clip.right || y >= clip.bottom) return;
   if (floorOnly && depthBuffer[y * SW + x] !== 0) return;
+  if (drawingOwner && !floorOnly) keepBehind(y * SW + x, y * SW + x + 1);
   staticBuffer[y * SW + x] = pack(color);
   if (!floorOnly) { depthBuffer[y * SW + x] = drawingDepth; ownerOf[y * SW + x] = drawingOwner; }
   if (drawingObject) objectDepth[y * SW + x] = drawingDepth;

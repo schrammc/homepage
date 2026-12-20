@@ -8,7 +8,7 @@ import { standing } from './lurkers.js?v=ASSET_VERSION';
 import { updateExplored } from './explored.js?v=ASSET_VERSION';
 import { lightAt, LIGHT_TO_WORK_IN, updateFrameLight, frameLight, frameDamp, fireStrength, SAMPLES, MARGIN, GRID } from './light.js?v=ASSET_VERSION';
 import { stirring } from './blackdamp.js?v=ASSET_VERSION';
-import { ventPixels, riftPixels, RIFT_SEAM, RIFT_DEEP, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, FORGE_MOUTH, BRAZIER_BOWL, MINE_SHAFT, inShaftMouth, campTentModel, campTentDoor, wetness, SHORE } from './static.js?v=ASSET_VERSION';
+import { ventPixels, riftPixels, RIFT_SEAM, RIFT_DEEP, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, behindBuffer, behindDepth, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, FORGE_MOUTH, BRAZIER_BOWL, MINE_SHAFT, inShaftMouth, campTentModel, campTentDoor, wetness, SHORE } from './static.js?v=ASSET_VERSION';
 
 // The picture's size in game pixels: as much as fills the window at PIXEL_SIZE (set in fitToWindow)
 export let VIEW_W = 480, VIEW_H = 270;
@@ -61,6 +61,13 @@ function resizeView(width, height) {
   out = frame.data;
   ghost = new Uint8Array(VIEW_W * VIEW_H);
   fog = new Uint8Array(VIEW_W * VIEW_H);
+  seeSource = new Uint8Array(VIEW_W * VIEW_H);
+  seeDistance = new Uint16Array(VIEW_W * VIEW_H).fill(SEE_FAR);
+  blocksAcross = Math.ceil(VIEW_W / SEE_BLOCK); blocksDown = Math.ceil(VIEW_H / SEE_BLOCK);
+  sourceBlocks = new Uint8Array(blocksAcross * blocksDown);
+  nearBlocks = new Uint8Array(blocksAcross * blocksDown);
+  behindLit = new Float32Array(VIEW_W * VIEW_H * 3);
+  behindSet = new Uint8Array(VIEW_W * VIEW_H);
 }
 
 // ---------- Crops: drawn each frame, on the fields of the static layer ----------
@@ -167,18 +174,149 @@ const SHORE_HORNS = {
 const greenCap = rgb('#5fae58'), greenStem = rgb('#3a7a44');
 const eyeColor = rgb('#d8432f'), validColor = rgb('#5CC8CC'), invalidColor = rgb('#d8432f');
 
+// ---------- Seeing through rock ----------
+//
+// Rock thins out around what stands behind it: buildings, people, fungus, flames. A sprite hidden only by rock is
+// drawn into a layer of what lies behind the rock (`behindLit`: what the static layer kept under it, lit as the
+// ground there), and so is a building's hidden part; around every such pixel the rock is mixed with that layer, most
+// where the hidden thing is and fading out SEE_THROUGH_REACH pixels away. Something hidden by a tent or another
+// building still shows as a ghost. The lurkers stay hidden behind rock, as they always did.
+const SEE_THROUGH = 0.65, SEE_THROUGH_REACH = 7, SEE_THROUGH_FULL = 2;
+// Only the screen near something hidden is worked: blocks of 8 x 8 pixels holding a hidden pixel and the blocks
+// around them (the reach is shorter than a block). One box around everything hidden took 3 ms a frame, as the
+// mushroom beds behind rock are spread over the whole view.
+const SEE_BLOCK = 8, SEE_FAR = SEE_THROUGH_REACH * 3 + 3;
+let seeSource, seeDistance, behindLit, behindSet, sourceBlocks, nearBlocks, blocksAcross, blocksDown;
+let anythingSeen = false;
+const behindTouched = [];
+let throughRock = true;
+
+function markSeen(x, y) {
+  seeSource[y * VIEW_W + x] = 1;
+  sourceBlocks[(y >> 3) * blocksAcross + (x >> 3)] = 1;
+  anythingSeen = true;
+}
+
+// What the rock at screen pixel (x, y) covers, lit like the ground it lies on, into behindLit
+function lightBehind(x, y, at) {
+  const across = (x + camera.x - OX) / HALF_W, down = (y + camera.y - OY) / HALF_H;
+  const pu = ((across + down) / 2 + MARGIN) * SAMPLES, pv = ((down - across) / 2 + MARGIN) * SAMPLES;
+  const u0 = Math.floor(pu), v0 = Math.floor(pv);
+  let light = 0;
+  if (u0 >= 0 && v0 >= 0 && u0 < GRID - 1 && v0 < GRID - 1) {
+    const fu = pu - u0, fv = pv - v0, sample = u0 * GRID + v0;
+    light = (frameLight[sample] * (1 - fv) + frameLight[sample + 1] * fv) * (1 - fu)
+      + (frameLight[sample + GRID] * (1 - fv) + frameLight[sample + GRID + 1] * fv) * fu;
+  }
+  const level = Math.floor(Math.min(light, 1.1) * 6 + bayer[((y + camera.y) & 3) * 4 + ((x + camera.x) & 3)]) / 6;
+  const source = behindBuffer[(y + camera.y) * SW + x + camera.x];
+  behindLit[at * 3] = (source & 255) * (ambient[0] + level * 1.35 * warm[0]);
+  behindLit[at * 3 + 1] = ((source >>> 8) & 255) * (ambient[1] + level * 1.35 * warm[1]);
+  behindLit[at * 3 + 2] = ((source >>> 16) & 255) * (ambient[2] + level * 1.35 * warm[2]);
+  behindSet[at] = 1;
+  behindTouched.push(at);
+}
+
+// Mix the rock with what lies behind it around everything hidden there, then forget this frame's layer
+function seeThroughRock() {
+  if (!anythingSeen) return;
+  const reach = SEE_THROUGH_REACH;
+  nearBlocks.fill(0);
+  for (let by = 0; by < blocksDown; by++) for (let bx = 0; bx < blocksAcross; bx++) {
+    if (!sourceBlocks[by * blocksAcross + bx]) continue;
+    for (let y = Math.max(0, by - 1); y <= Math.min(blocksDown - 1, by + 1); y++)
+      for (let x = Math.max(0, bx - 1); x <= Math.min(blocksAcross - 1, bx + 1); x++) nearBlocks[y * blocksAcross + x] = 1;
+  }
+  // Calls visit(x, y) for every pixel of the near blocks, row by row, forward or backward. Pixels outside them stay
+  // at SEE_FAR, so the distance passes can read across a block's edge.
+  const eachNear = (backward, visit) => {
+    for (let k = 0; k < blocksDown; k++) {
+      const by = backward ? blocksDown - 1 - k : k;
+      const top = by * SEE_BLOCK, bottom = Math.min(VIEW_H, top + SEE_BLOCK);
+      for (let r = 0; r < bottom - top; r++) {
+        const y = backward ? bottom - 1 - r : top + r;
+        for (let c = 0; c < blocksAcross; c++) {
+          const bx = backward ? blocksAcross - 1 - c : c;
+          if (!nearBlocks[by * blocksAcross + bx]) continue;
+          const left = bx * SEE_BLOCK, right = Math.min(VIEW_W, left + SEE_BLOCK);
+          if (backward) for (let x = right - 1; x >= left; x--) visit(x, y);
+          else for (let x = left; x < right; x++) visit(x, y);
+        }
+      }
+    }
+  };
+  // Distance to the nearest hidden pixel, in thirds of a pixel (3 across, 4 diagonally), in two passes
+  eachNear(false, (x, y) => {
+    const at = y * VIEW_W + x;
+    if (seeSource[at]) { seeDistance[at] = 0; return; }
+    let d = SEE_FAR;
+    if (x > 0) d = Math.min(d, seeDistance[at - 1] + 3);
+    if (y > 0) {
+      d = Math.min(d, seeDistance[at - VIEW_W] + 3);
+      if (x > 0) d = Math.min(d, seeDistance[at - VIEW_W - 1] + 4);
+      if (x < VIEW_W - 1) d = Math.min(d, seeDistance[at - VIEW_W + 1] + 4);
+    }
+    seeDistance[at] = d;
+  });
+  eachNear(true, (x, y) => {
+    const at = y * VIEW_W + x;
+    let d = seeDistance[at];
+    if (d === 0) return;
+    if (x < VIEW_W - 1) d = Math.min(d, seeDistance[at + 1] + 3);
+    if (y < VIEW_H - 1) {
+      d = Math.min(d, seeDistance[at + VIEW_W] + 3);
+      if (x < VIEW_W - 1) d = Math.min(d, seeDistance[at + VIEW_W + 1] + 4);
+      if (x > 0) d = Math.min(d, seeDistance[at + VIEW_W - 1] + 4);
+    }
+    seeDistance[at] = d;
+  });
+  eachNear(false, (x, y) => {
+    const at = y * VIEW_W + x, distance = seeDistance[at] / 3;
+    seeSource[at] = 0;
+    seeDistance[at] = SEE_FAR;
+    if (distance >= reach || ownerOf[(y + camera.y) * SW + x + camera.x] === 0) return;  // only rock thins out
+    const near = distance <= SEE_THROUGH_FULL ? 1 : 1 - (distance - SEE_THROUGH_FULL) / (reach - SEE_THROUGH_FULL);
+    // In dithered steps fixed to the cave, as everything else that fades
+    const amount = Math.floor(SEE_THROUGH * near * 4 + bayer[((y + camera.y) & 3) * 4 + ((x + camera.x) & 3)]) / 4;
+    if (amount <= 0) return;
+    if (!behindSet[at]) lightBehind(x, y, at);
+    const index = at * 4;
+    out[index] += (behindLit[at * 3] - out[index]) * amount;
+    out[index + 1] += (behindLit[at * 3 + 1] - out[index + 1]) * amount;
+    out[index + 2] += (behindLit[at * 3 + 2] - out[index + 2]) * amount;
+  });
+  for (const at of behindTouched) behindSet[at] = 0;
+  behindTouched.length = 0;
+  sourceBlocks.fill(0);
+  anythingSeen = false;
+}
+
 // Sprites drawn after the light pass get the same light as the terrain under them, in whole steps
 function shadedByLight(light) {
   const level = Math.floor(Math.min(light, 1.1) * 6 + 0.5) / 6;
   return color => color.map((channel, k) => Math.min(255, channel * (ambient[k] + level * 1.35 * warm[k])));
 }
 
-// Without depth: always on top (the cursor outline). With depth: hidden behind anything standing further forward.
-// Returns whether the pixel was drawn.
+// Without depth: always on top (the cursor outline). With depth: hidden behind anything standing further forward,
+// or, behind nothing but rock, drawn into the layer the rock thins out to (see Seeing through rock).
+// Returns whether the pixel was drawn, either way.
 function put(x, y, color, alpha = 1, depth) {
   x = Math.round(x); y = Math.round(y);
   if (x < 0 || y < 0 || x >= VIEW_W || y >= VIEW_H) return false;
-  if (depth !== undefined && depthBuffer[(y + camera.y) * SW + x + camera.x] > depth) return false;
+  if (depth !== undefined) {
+    const at = (y + camera.y) * SW + x + camera.x;
+    if (depthBuffer[at] > depth) {
+      if (!throughRock || ownerOf[at] === 0 || behindDepth[at] > depth) return false;
+      const view = y * VIEW_W + x;
+      if (!behindSet[view]) lightBehind(x, y, view);
+      behindLit[view * 3] += (color[0] - behindLit[view * 3]) * alpha;
+      behindLit[view * 3 + 1] += (color[1] - behindLit[view * 3 + 1]) * alpha;
+      behindLit[view * 3 + 2] += (color[2] - behindLit[view * 3 + 2]) * alpha;
+      // Faint halos show where the rock has thinned for something else, but open no window of their own
+      if (alpha === 1) markSeen(x, y);
+      return true;
+    }
+  }
   const index = (y * VIEW_W + x) * 4;
   out[index] += (color[0] - out[index]) * alpha;
   out[index + 1] += (color[1] - out[index + 1]) * alpha;
@@ -275,7 +413,11 @@ export function render(now, overlay, between, drawOver) {
     let u = ((across + down) / 2 + MARGIN) * SAMPLES, v = ((down - across) / 2 + MARGIN) * SAMPLES;
     for (let x = 0; x < VIEW_W; x++, u += stepAlong, v -= stepAlong) {
       const source = staticBuffer[row + x], depthOfObject = objectDepth[row + x], owner = ownerOf[row + x];
-      ghost[y * VIEW_W + x] = depthOfObject === 0 ? 0 : depthBuffer[row + x] > depthOfObject ? HIDDEN : SHOWN;
+      // A building hidden by nothing but rock shows through it instead of as a ghost
+      if (depthOfObject === 0) ghost[y * VIEW_W + x] = 0;
+      else if (depthBuffer[row + x] <= depthOfObject) ghost[y * VIEW_W + x] = SHOWN;
+      else if (owner && behindDepth[row + x] === depthOfObject) { ghost[y * VIEW_W + x] = SHOWN; markSeen(x, y); }
+      else ghost[y * VIEW_W + x] = HIDDEN;
       let light = 0, known = 0, pu = u, pv = v;
       if (owner) {
         // Kept within the wall's own tile, a little inside its edges
@@ -370,10 +512,11 @@ export function render(now, overlay, between, drawOver) {
     }),
     ...(world.lurkers ?? []).map(lurker => {
       const i = lurker.fromI + (lurker.i - lurker.fromI) * between, j = lurker.fromJ + (lurker.j - lurker.fromJ) * between;
-      return { depth: depthOf(Math.floor(i), Math.floor(j)) + 0.5, draw: () => drawLurker(lurker, i, j, now) };
+      return { depth: depthOf(Math.floor(i), Math.floor(j)) + 0.5, draw: () => { throughRock = false; drawLurker(lurker, i, j, now); throughRock = true; } };
     }),
   ].sort((a, b) => a.depth - b.depth);
   for (const thing of moving) thing.draw();
+  seeThroughRock();
   if (dampBounds) drawBlackdamp(now, dampBounds, camX, camY);
   // The fissures' cold seams glow through their own damp, and smoke rises off them
   for (const fissure of world.fissures) drawFissure(fissure, now);

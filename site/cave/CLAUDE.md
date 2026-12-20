@@ -674,6 +674,19 @@ the light pass, the halos around flames and the tent candles dithered against th
   record their depth per pixel when the static layer is built (`objectDepth`); a pixel is hidden where the depth
   buffer ends up further forward. People mark their hidden pixels while they are drawn. One pass per frame then
   fills and outlines them (`drawGhosts`); the outline only goes on pixels outside every entity.
+- **Seeing through rock** (December 2026): rock thins out around what stands behind it, so buildings, people,
+  fungus and flames behind tall rock show through it instead of as ghosts. The static layer keeps, for every pixel
+  rock is drawn over, what the first rock covered and how far forward it stood (`behindBuffer`, `behindDepth` in
+  `static.js`). Each frame a sprite hidden by nothing but rock is drawn into a layer of that (`behindLit`, what lies
+  behind lit as the ground there; `put` in `render.js`), and a building's part hidden by rock counts the same; around
+  every such pixel the rock is mixed with that layer, 65 % within 2 pixels (`SEE_THROUGH`, `SEE_THROUGH_FULL`) and
+  fading out 7 pixels away (`SEE_THROUGH_REACH`), in dithered steps fixed to the cave (`seeThroughRock`, after the
+  sprites, before the blackdamp and the ghosts). Faint halos show through where the rock has thinned but open no
+  window of their own. Something hidden by a tent or another building still shows as a ghost, and the lurkers stay
+  hidden behind rock (`throughRock`), as before. Only 8 × 8 blocks of the screen near something hidden are worked:
+  about 0.7 ms a frame with one fire (one box around everything hidden took 3 ms, as the mushroom beds behind rock
+  are spread over the view), 2.6 ms with a fire on every fourth tile. Until December 2026 people and buildings behind
+  rock showed only as ghosts, and mushrooms and flames there not at all.
 - **Paths:** A* over walkable tiles in eight directions, never diagonally between two walls; the tile path is
   then straightened wherever the straight line is clear. People follow it as a list of waypoints. Work and
   wandering keep to tiles lit at least 0.2, the light below which people turn back and go home (checked on the
@@ -952,8 +965,8 @@ the light pass, the halos around flames and the tent candles dithered against th
 - A stockpile in a one-tile passage blocks it: workers can't get past, and beds behind it can't be harvested.
   Nothing warns about that yet.
 - Walls are only cut down when they stand directly in front of floor; taller ones further forward still hide
-  floor, which the ghosts work around. Mushrooms, flames and lurkers behind walls stay hidden (a hidden fire
-  pit shows as a ghost, its flame doesn't).
+  floor, which the rock thinning out around what is behind it works around. Behind two rocks one sees through both
+  to what lies behind the first.
 
 ## Ideas for next steps
 
