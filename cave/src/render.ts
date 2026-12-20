@@ -367,16 +367,51 @@ function drawGhosts() {
     if (y < VIEW_H - 1) outline(at + VIEW_W);
   }
 }
+// The dwarves' towers and halls loom out of the unknown before anyone has been there: once seen ground comes within
+// LOOMS_WITHIN tiles of one, it stands in the fog as a dark shape, a shade lighter than the background, its faces
+// told apart by a faint trace of their own colour (LOOM_TRACE), so the player knows something huge waits out there
+// before seeing what. Marked per tile in `looming`, for the walls' own pixels (ownerOf).
+const LOOMS_WITHIN = 24, LOOM_TRACE = 0.16, LOOM_SAMPLE = 3;
+const looming = new Uint8Array(MAP * MAP);
+let loomingTiles: number[] = [];
+function updateLooming(): boolean {
+  for (const key of loomingTiles) looming[key] = 0;
+  loomingTiles = [];
+  for (const ruin of world.ruins) {
+    if ((ruin.kind !== 'tower' && ruin.kind !== 'hall') || ruin.state === 'shell') continue;
+    let near = false;
+    for (let i = Math.max(0, ruin.i - LOOMS_WITHIN); i < Math.min(MAP, ruin.i + ruin.length + LOOMS_WITHIN) && !near; i += LOOM_SAMPLE) {
+      for (let j = Math.max(0, ruin.j - LOOMS_WITHIN); j < Math.min(MAP, ruin.j + ruin.depth + LOOMS_WITHIN); j += LOOM_SAMPLE) {
+        if (world.seen[i * MAP + j]) { near = true; break; }
+      }
+    }
+    if (!near) continue;
+    for (let i = ruin.i; i < ruin.i + ruin.length; i++) for (let j = ruin.j; j < ruin.j + ruin.depth; j++) {
+      looming[i * MAP + j] = 1; loomingTiles.push(i * MAP + j);
+    }
+  }
+  return loomingTiles.length > 0;
+}
 // The unknown cave fades into the background, over everything drawn so far: the ground, and the eyes and glowing
-// mushrooms standing on it, which would otherwise show where nobody has looked yet
-function drawFog() {
+// mushrooms standing on it, which would otherwise show where nobody has looked yet; the towers and halls in reach
+// fade into their silhouettes instead
+function drawFog(camX: number, camY: number) {
+  const anyLooming = updateLooming();
   for (let at = 0; at < VIEW_W * VIEW_H; at++) {
     const known = fog[at];
     if (known === FOG_STEPS) continue;
     const index = at * 4, part = known / FOG_STEPS;
-    out[index] = unknownColor[0] + (out[index] - unknownColor[0]) * part;
-    out[index + 1] = unknownColor[1] + (out[index + 1] - unknownColor[1]) * part;
-    out[index + 2] = unknownColor[2] + (out[index + 2] - unknownColor[2]) * part;
+    let [r, g, b] = unknownColor;
+    if (anyLooming) {
+      const source = (Math.floor(at / VIEW_W) + camY) * SW + at % VIEW_W + camX, owner = ownerOf[source];
+      if (owner && looming[owner - 1]) {
+        const color = staticBuffer[source];
+        r += (color & 255) * LOOM_TRACE; g += ((color >>> 8) & 255) * LOOM_TRACE; b += ((color >>> 16) & 255) * LOOM_TRACE;
+      }
+    }
+    out[index] = r + (out[index] - r) * part;
+    out[index + 1] = g + (out[index + 1] - g) * part;
+    out[index + 2] = b + (out[index + 2] - b) * part;
   }
 }
 function blend(at: number, color: Color, alpha: number) {
@@ -539,7 +574,7 @@ export function render(now: number, overlay: Overlay | null, between: number, dr
   // The fissures' cold seams glow through their own damp, and smoke rises off them
   for (const fissure of world.fissures) drawFissure(fissure, now);
   drawGhosts();
-  if (anyUnknown) drawFog();
+  if (anyUnknown) drawFog(camX, camY);
 
   if (overlay?.footprint) {
     const footprint = overlay.footprint;
@@ -806,16 +841,28 @@ function drawLurker(lurker: Lurker, i: number, j: number, now: number) {
 
 // A lurker resting in a ruined house (ruins.ts) is seen only by an eye in one of the house's windows, a different one
 // every eight seconds or so, blinking now and then; in the doorway where the house has no window. With reduced motion
-// it keeps to one window.
-const EYES_MOVE_EVERY = 8000;
+// it keeps to one window. When anyone walks past within WATCHES_WITHIN tiles, it watches them instead: its eye goes
+// to the window nearest them and follows them from window to window.
+const EYES_MOVE_EVERY = 8000, WATCHES_WITHIN = 10;
 function drawEyesInWindow(lurker: Lurker, now: number) {
   const ruin = world.ruins[lurker.den ?? -1];
   if (!ruin || ruin.door === null) return;
   const windows = ruinWindows(ruin);
   const [di, dj] = tileOf(ruin.door);
   const spots = windows.length ? windows : [{ i: di, j: dj, side: ruin.doorSide, z: 9 }];
+  const middleI = ruin.i + ruin.length / 2, middleJ = ruin.j + ruin.depth / 2;
+  let watched: { i: number; j: number } | null = null, nearest = WATCHES_WITHIN;
+  for (const walker of [...world.parties, ...world.caravans, ...world.newcomers, ...world.people]) {
+    const distance = Math.hypot(walker.i - middleI, walker.j - middleJ);
+    if (distance < nearest) { nearest = distance; watched = walker; }
+  }
   const turn = reducedMotion ? 0 : Math.floor((now + lurker.phase * 3) / EYES_MOVE_EVERY);
-  const spot = spots[Math.floor(hash(turn, Math.floor(lurker.phase), 7) * spots.length)];
+  let spot = spots[Math.floor(hash(turn, Math.floor(lurker.phase), 7) * spots.length)];
+  if (watched) {
+    const { i, j } = watched;
+    const away = (window: typeof spot) => Math.hypot(window.i + (window.side === 'i' ? 1 : 0.5) - i, window.j + (window.side === 'j' ? 1 : 0.5) - j);
+    spot = spots.reduce((best, window) => (away(window) < away(best) ? window : best));
+  }
   if (!reducedMotion && (now + lurker.phase) % 5200 < 160) return;
   const [x, y] = facePoint(spot.i, spot.j, spot.side, 0.5, spot.z);
   const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y);

@@ -320,6 +320,11 @@ the light pass, the halos around flames and the tent candles dithered against th
   the three tiles before it (`world.stairs`, `drawStairs`, at depth 1 like debris, so people walk over them), and
   buttresses against its façades on the tiles without a window, stepped piers with sloping tops, drawn by the floor
   tile before the wall (`drawButtress`), so two flank the door. Only for the eye, from the layout, nothing saved.
+  **Looming out of the dark** (December 2026): a tower or hall stands in the unknown as a silhouette once seen ground
+  comes within 24 tiles of it (`LOOMS_WITHIN`, `updateLooming` and `drawFog` in render.ts): its wall pixels (by
+  `ownerOf`) fade not to the background but to the background plus a faint trace of their own colour (`LOOM_TRACE`,
+  0.16), so a dark shape a shade lighter than the dark, its faces and slits just told apart. So the player knows
+  something huge waits out there before seeing what; on seed 7 a hall shows from the first moment, 32 tiles off.
   **What lies about** (`world.debris`, `strewDebris` and `DEBRIS_CHANCES` in ruins.ts, `drawDebris` in static.ts): the
   leavings of a people that fell, only for the eye, from hashes alone. Skeletons lying on their backs (skull with its
   sockets, ribs either side of the spine, an arm flung out, the legs apart; 18 × 7, a dwarf's big head), now and then
@@ -841,7 +846,9 @@ the light pass, the halos around flames and the tent candles dithered against th
   the game inside, over and above the usual count: in about 60 % of the houses, ten at most (`MOST_IN_DENS`; a cave
   with two cities had 74 lurkers instead of 56 without the cap). Inside, it is seen only by one eye in one of the
   house's arrow slits (`drawEyesInWindow` in `render.ts`; a slit is a pixel wide), a different one about every eight
-  seconds, blinking like the others, in the doorway where the house has no window; with reduced motion it keeps to one. Everything else still
+  seconds, blinking like the others, in the doorway where the house has no window; with reduced motion it keeps to one.
+  When anyone walks within 10 tiles of the house (`WATCHES_WITHIN`: a party, caravan, newcomer or resident), it
+  watches them: the eye goes to the window nearest them and follows them from window to window. Everything else still
   reaches it there: light on the doorstep sends it running, a building in the dark or a caravan draws it out.
 - **Caravan raids** (`lurkers.ts`, December 2026): a caravan travelling over ground not lit 0.2 by fires and vents
   (`placeLitAt`; its own lantern doesn't count) draws lurkers within 14 steps of it (`STALKS_WITHIN`): they stalk it
