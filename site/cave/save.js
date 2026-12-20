@@ -20,7 +20,7 @@ import { world, MAP, seededRandom, generate, rebuildOccupancy, rebuildRifts } fr
 import { refreshFields } from './lurkers.js?v=ASSET_VERSION';
 
 export const SAVE_FORMAT = 'dark-cave';
-export const SAVE_VERSION = 15;
+export const SAVE_VERSION = 16;
 
 // Typed arrays go in as base64 of their bytes: exact, and far shorter than a list of numbers
 const toBase64 = array => {
@@ -53,6 +53,8 @@ export function saveGame(extra = {}) {
     fungus: world.fungus.map(patch => [patch.green, patch.stalks]),
     grass: toBase64(world.grass),
     grassStage: toBase64(world.grassStage),
+    // Only the shore tiles, in their order (a few hundred numbers, where the whole grid would add 150 KB)
+    shoreFungus: world.shoreTiles.map(tile => world.shoreFungus[tile.key]),
     seen: toBase64(world.seen),
     // In the order they were added: the simulation goes through them in that order
     objects: [...world.objects].map(([key, object]) => [key, copy(object)]),
@@ -91,6 +93,7 @@ export function loadGame(saved) {
 
   generate(data.seed);
   if (data.fungus.length !== world.fungus.length) throw new Error('The saved mushroom beds do not fit the cave.');
+  if (data.shoreFungus.length !== world.shoreTiles.length) throw new Error('The saved shore fungus does not fit the cave.');
   world.time = data.time;
   world.random = seededRandom(0);
   world.random.restore(data.random);
@@ -98,6 +101,7 @@ export function loadGame(saved) {
   data.fungus.forEach(([green, stalks], index) => Object.assign(world.fungus[index], { green, stalks }));
   world.grass = grass;
   world.grassStage = grassStage;
+  data.shoreFungus.forEach((growth, index) => { world.shoreFungus[world.shoreTiles[index].key] = growth; });
   world.seen = seen;
   world.objects = new Map(data.objects.map(([key, object]) => [key, copy(object)]));
   world.people = data.people.map(person => ({ ...copy(person), patch: person.patch === null ? null : world.fungus[person.patch] }));

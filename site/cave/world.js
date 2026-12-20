@@ -64,6 +64,10 @@ export const world = {
   // green (0 to 1) and grow stalks (0 to 1, 1 is ripe), which will one day feed the fires.
   fungus: null,
   mushroomTiles: null,  // keys of the tiles with a patch: no grass grows there
+  // Shore fungus: small pale caps on floor beside the ponds. `shoreTiles` lists the tiles it can grow on, with where
+  // its caps stand (from the seed); `shoreFungus` holds how far it has grown on each tile, 0 to 1 (it changes)
+  shoreTiles: null,
+  shoreFungus: null,
   // The creatures of the dark (lurkers.js), placed when the simulation first runs, as they start in the dark
   lurkers: null,
   // Objects are stored by their anchor tile (the one farthest back); occupied maps every tile they cover to that anchor
@@ -469,9 +473,44 @@ export function generate(seed) {
   generateCoal(features, start);
   // And the fissures from their own again, so the vents, ore and coal stayed where they were
   generateFissures(seededRandom(seed ^ 0xDA3B), start);
+  generateShoreFungus(seed);
   world.objects.set(keyOf(start[0], start[1]), newFire());
   rebuildOccupancy();
   return start;
+}
+
+// ---------- Shore fungus ----------
+//
+// It grows on floor beside water, on about two shore tiles in three, from hashes only, so nothing else in the cave
+// moved. Its caps stand toward the water. A new cave starts with it grown, as nothing has lit the shores yet.
+const SHORE_FUNGUS_ON = 0.65;
+function generateShoreFungus(seed) {
+  const { tiles } = world;
+  world.shoreTiles = [];
+  world.shoreFungus = new Float32Array(MAP * MAP);
+  for (let i = 1; i < MAP - 1; i++) for (let j = 1; j < MAP - 1; j++) {
+    const key = keyOf(i, j);
+    if (tiles[i][j] !== FLOOR || world.spires.has(key) || world.mushroomTiles.has(key) || world.vents.has(key) || world.rifts.has(key)) continue;
+    let towardI = 0, towardJ = 0, beside = false;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (tiles[i + a][j + b] === WATER) { towardI += a; towardJ += b; beside = true; }
+    if (!beside) continue;
+    if (hash(i, j, seed + 4200) >= SHORE_FUNGUS_ON) continue;
+    const length = Math.hypot(towardI, towardJ) || 1;
+    const count = 3 + Math.floor(hash(i, j, seed + 4201) * 4);
+    // Caps crowd toward the water's edge, each with a size it reaches when the tile is fully grown
+    const caps = Array.from({ length: count }, (_, k) => {
+      const reach = 0.15 + 0.3 * hash(i, k, seed + 4202);
+      return {
+        i: Math.min(0.92, Math.max(0.08, 0.5 + towardI / length * reach + (hash(k, j, seed + 4203) - 0.5) * 0.55)),
+        j: Math.min(0.92, Math.max(0.08, 0.5 + towardJ / length * reach + (hash(i + k, j, seed + 4204) - 0.5) * 0.55)),
+        size: hash(i, j + k, seed + 4205) < 0.35 ? 2 : 1,
+        // Caps come up one after another as the tile grows
+        from: k / count,
+      };
+    });
+    world.shoreTiles.push({ i, j, key, caps });
+    world.shoreFungus[key] = 0.6 + 0.4 * hash(i, j, seed + 4206);
+  }
 }
 
 // ---------- Soil ----------

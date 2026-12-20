@@ -6,7 +6,7 @@
 // can be paused, sped up or replayed. The renderer interpolates between steps.
 
 import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, BRAZIER_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, CROPS, hash, keyOf, tileOf, walkable, roomFor, rebuildOccupancy, redrawObject, newFire, newPile, newTent, newSettlementId, newLooks, BEDS_PER_TENT } from './world.js?v=ASSET_VERSION';
-import { lightAt, lit, litToBuild, fireStrength, fieldLight, GRASS_GROWS_ABOVE, GRASS_DIES_BELOW, LIGHT_TO_WORK_IN } from './light.js?v=ASSET_VERSION';
+import { lightAt, lit, litToBuild, fireStrength, fieldLight, GRASS_GROWS_ABOVE, GRASS_DIES_BELOW, SHORE_FUNGUS_DIES_ABOVE, LIGHT_TO_WORK_IN } from './light.js?v=ASSET_VERSION';
 import { footprintInRange, tooCloseToAnother } from './range.js?v=ASSET_VERSION';
 import { updatePeople, updateWorks, doorSpots } from './people.js?v=ASSET_VERSION';
 import { updateLurkers } from './lurkers.js?v=ASSET_VERSION';
@@ -34,7 +34,9 @@ export function step() {
   updateMushrooms(STEP / 1000);
   updateFields(STEP / 1000);
   feedTents();
-  return Math.round(world.time / STEP) % GRASS_EVERY === 0 ? growGrass(STEP * GRASS_EVERY / 1000) : [];
+  if (Math.round(world.time / STEP) % GRASS_EVERY !== 0) return [];
+  growShoreFungus(STEP * GRASS_EVERY / 1000);
+  return growGrass(STEP * GRASS_EVERY / 1000);
 }
 
 // ---------- Fires burn down ----------
@@ -74,6 +76,24 @@ function growGrass(seconds) {
     if (stage !== grassStage[key]) { grassStage[key] = stage; changed.push(key); }
   }
   return changed;
+}
+
+// ---------- Shore fungus: grows by the water in the dark and the twilight, dies in full light ----------
+
+// Only for the eye, like grass: no rule reads it. It grows back over about three minutes, each tile at its own pace,
+// and dies over half a minute in full light, under anything built, or on a rift that opened over it.
+const SHORE_FUNGUS_GROWS_SECONDS = 180, SHORE_FUNGUS_DIES_SECONDS = 30;
+
+function growShoreFungus(seconds) {
+  const { shoreTiles, shoreFungus, occupied, rifts, seed } = world;
+  for (const { i, j, key } of shoreTiles) {
+    if (occupied.has(key) || rifts.has(key) || lightAt(i, j) > SHORE_FUNGUS_DIES_ABOVE) {
+      shoreFungus[key] = Math.max(0, shoreFungus[key] - seconds / SHORE_FUNGUS_DIES_SECONDS);
+    } else {
+      const pace = 0.7 + 0.6 * hash(i, j, seed + 4207);
+      shoreFungus[key] = Math.min(1, shoreFungus[key] + pace * seconds / SHORE_FUNGUS_GROWS_SECONDS);
+    }
+  }
 }
 
 // ---------- Mushrooms: glow in the dark, turn green and grow stalks in the light ----------

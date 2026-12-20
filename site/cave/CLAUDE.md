@@ -9,7 +9,7 @@ This file and `tools/` are excluded from the deploy.
 - `world.js` – the cave and all game state, in one `world` object: generation, tiles, objects, occupancy.
 - `light.js` – the light field, for the rules (`lightAt`, whether a tent's spot is lit, the thresholds for work and
   growth) and for the picture.
-- `simulation.js` – what happens on its own: fires burning, grass, mushrooms, crops, eating; the starting base.
+- `simulation.js` – what happens on its own: fires burning, grass, mushrooms, shore fungus, crops, eating; the starting base.
 - `people.js` – the people: residents coming out of their tents and going home, and the worker's priority list.
 - `newcomers.js` – people coming in from the dark to free beds, and leaving again: arrivals, departures, moving
   house when a campground goes.
@@ -149,7 +149,7 @@ moving off into the black. Few things move on screen at once.
 - *Red is the deep earth and the threat:* magma `#8a1e08` → `#ffd27a` with a `#ff5a1e` glow; lurkers' eyes
   `#d8432f`, the same red as refused placements and a hungry tent's bar, so red always means danger or no.
 - *Cold blue and cyan are the cave's own, uncanny life:* glowing fungus `#5fe0cf` (it turns ordinary green once lit,
-  `#5fae58`: tamed by the light); the fissures' seams, bluer and colder, `#0b2436` → `#1f97c8` → `#e6f9ff`; the
+  `#5fae58`: tamed by the light); the shore fungus paler and bluer, caps `#bfe6ff` with a `#86c8ff` glow; the fissures' seams, bluer and colder, `#0b2436` → `#1f97c8` → `#e6f9ff`; the
   blackdamp's ripples `#3cb4d8`. Nothing of the player's is blue, except the HUD's turquoise.
 - *Turquoise `#5CC8CC` is the interface:* the site's accent, for what the player chooses (valid placements, the
   chosen tool, outlines of range). Never used for a thing in the world.
@@ -490,6 +490,21 @@ the light pass, the halos around flames and the tent candles dithered against th
   the stalks wither over 15 s; in between the two thresholds they hold. State per patch in `world.fungus`
   (`green`, `stalks` from 0 to 1, 1 is ripe), ready for harvesting. No grass grows on a mushroom bed, and the
   stalks are a cooler green than grass, which the warm light turns olive, so they stand out.
+- **Shore fungus** (December 2026, only for the eye; no rule reads it): small pale caps on the floor beside the ponds,
+  the other way round from the mushrooms: it grows in the dark and in twilight and dies only in full light, above 0.6
+  (`SHORE_FUNGUS_DIES_ABOVE` in `light.js`, about four tiles from a fire's middle), so a fire by a pond clears the
+  shore near it and leaves the fungus at the edge of its light. On about two shore tiles in three (`SHORE_FUNGUS_ON`;
+  floor 8-adjacent to water, not a stalagmite, mushroom bed, vent or rift; 111–155 tiles on two caves), 3–6 caps each
+  crowding toward the water, about a third of them larger (a stem two pixels tall, a cap three wide); caps that would
+  stand on the water a tile's corner shows are left out (`wetness` from `static.js`). From hashes only
+  (`generateShoreFungus` in `world.js`), so nothing else in the cave moved; a new cave starts with it grown
+  (0.6–1). `world.shoreTiles` lists the tiles and their caps, `world.shoreFungus` how far each has grown (0 to 1).
+  On the grass's tick (`growShoreFungus` in `simulation.js`) it grows back over about three minutes, each tile at
+  its own pace (0.7–1.3), and dies over 30 s in full light, under anything built or on a rift that opened over it.
+  Caps come up one after another as a tile grows, the larger ones only above 0.8. Drawn each frame after the light
+  pass (`drawShoreFungus` in `render.js`): in the dark the caps glow pale blue with a small halo breathing slowly
+  (not with reduced motion); toward full light they fade in three steps to a lit grey-blue (`#a9c0cc`) and take the
+  firelight, so in twilight they read dull and dim. Saved as one number per shore tile, in their order.
 - **Campgrounds** (December 2026; before, one big ridge tent stood on the 3 × 2 tiles): three small tents
   (`CAMP_TENTS` in `world.js`, `drawCampground` in `static.js`), two on the right with their doors at the +i end and
   one along the left, turned, with its door at the +j end, so no door faces another tent. R turns the campground
@@ -828,13 +843,13 @@ the light pass, the halos around flames and the tent candles dithered against th
   JSON, `loadGame(saved)` puts it back and returns `extra` (for what belongs with a game but isn't the world's, like
   the camera). The cave follows from the seed (rock, heights, mushroom beds, soil, vents, ore and coal), so a save
   holds only what changes: the clock, the simulation's random state (`seededRandom` can give and take its state),
-  the grass (base64 of the typed arrays), each mushroom bed's green and stalks, the objects in their order (with
+  the grass (base64 of the typed arrays), each mushroom bed's green and stalks, the shore fungus on each shore tile, the objects in their order (with
   their settlement, a campground's beds, what a stockpile, mine or forge holds), the people (a person's bed as its
   index), the exploration parties, the caravans (routes, goods, health), the newcomers and when the next is due,
   the lurkers (their calm included), the fissures (new ones open during a game) with when the next opens, the
   blackdamp on every tile, the camps' names, the tally and what has been seen; about 390 KB, nearly all of it grass and blackdamp. Derived
   things (occupancy, light, ranges, the lurkers' fields, the static layer) are worked out again. A save names its
-  format (`dark-cave`) and version (`SAVE_VERSION`, 15 since campgrounds can be turned). Since December 2026 only a save of the current version loads:
+  format (`dark-cave`) and version (`SAVE_VERSION`, 16 since the shore fungus). Since December 2026 only a save of the current version loads:
   saves aren't kept anywhere yet, so a change to the state raises `SAVE_VERSION` without steps to bring older saves
   up to date (until then there were such steps, from version 1 to 11). A save that isn't one, is of another
   version, or is for another cave size is refused before anything is touched ("This game was saved by an older

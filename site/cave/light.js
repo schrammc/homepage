@@ -16,6 +16,9 @@ export const LIGHT_RADIUS_TILES = 4.5;
 // in between, so nothing flickers back and forth at the edge of the light.
 export const LIGHT_TO_WORK_IN = 0.2;
 export const GRASS_GROWS_ABOVE = 0.35, GRASS_DIES_BELOW = 0.15;
+// Shore fungus is the other way round: it grows in the dark and in twilight and dies only in full light, about four
+// tiles from a fire's middle (the ground 0.2 reaches about 6.4 tiles out, a tent's 0.45 about 4.7)
+export const SHORE_FUNGUS_DIES_ABOVE = 0.6;
 export const TENT_NEEDS_LIGHT = 0.45;
 // Past this squared, radius-relative distance a fire's light is too faint to matter (about 1.5 %)
 const CUTOFF = 8;

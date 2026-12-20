@@ -209,14 +209,15 @@ function nearWater(i, j) {
 }
 const smoothstep = t => t * t * (3 - 2 * t);
 // How wet the point (u, v), in tile coordinates, looks: 0 on dry ground, 1 in open water, the shore at 0.5
-function wetness(u, v) {
+export function wetness(u, v) {
   const fu = u - 0.5, fv = v - 0.5, i = Math.floor(fu), j = Math.floor(fv);
   const across = smoothstep(fu - i), down = smoothstep(fv - j);
   const back = isWater(i, j) * (1 - across) + isWater(i + 1, j) * across;
   const front = isWater(i, j + 1) * (1 - across) + isWater(i + 1, j + 1) * across;
   return back * (1 - down) + front * down + (hash(Math.floor(u * 3), Math.floor(v * 3), 77) - 0.5) * 0.18;
 }
-const SHORE = 0.5, DAMP_FROM = 0.32, SHALLOW_TO = 0.62;
+export const SHORE = 0.5;
+const DAMP_FROM = 0.32, SHALLOW_TO = 0.62;
 const dry = (u, v) => wetness(u, v) < DAMP_FROM;
 // The tile coordinates of the middle of the static buffer's pixel (x, y), on the floor
 const floorAt = (x, y) => {
