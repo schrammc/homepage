@@ -48,6 +48,17 @@ export function updateExplored(): void {
       if (ni < 0 || nj < 0 || ni >= MAP || nj >= MAP || world.tiles[ni][nj] !== WALL) continue;
       const wall = ni * MAP + nj;
       if (level > seen[wall]) seen[wall] = level;
+      // A ruined house is seen whole with its walls, the inside of one whose roof has gone too (ruins.ts)
+      const ruin = world.ruinAt.get(wall);
+      if (ruin !== undefined) seeRuin(ruin, level);
     }
+  }
+}
+
+function seeRuin(index: number, level: number): void {
+  const { i, j, length, depth } = world.ruins[index];
+  for (let a = 0; a < length; a++) for (let b = 0; b < depth; b++) {
+    const key = (i + a) * MAP + j + b;
+    if (level > world.seen[key]) world.seen[key] = level;
   }
 }

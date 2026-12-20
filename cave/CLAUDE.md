@@ -40,6 +40,8 @@ uses it.
   settlement.
 - `caravans.ts` – trading posts' caravans: two people, a donkey and a lantern, carrying goods on routes the player
   sets.
+- `ruins.ts` – the dwarves' ruins: outposts, settlements or cities laid over the cave from the seed, their buildings,
+  paving, columns and windows.
 - `lurkers.ts` – the creatures of the dark: lurking at the edge of the light, raiding what is left in the dark.
 - `blackdamp.ts` – the blackdamp: fissures that breathe a dark fog, its density, the surges, new fissures opening.
 - `paths.ts` – finding the way: A* on the tile grid, straightened into waypoints; walking distances and flow fields.
@@ -250,6 +252,31 @@ the light pass, the halos around flames and the tent candles dithered against th
   `explored.ts`). Drawn as a crack 19 × 9 pixels with a dark rim in the static layer (`ventPixels`), and per frame
   molten pixels that seethe, a wide red glow, embers and smoke (`drawVent` in `render.ts`). A forge is built over a
   vent (see Mines and forges); under a forge the vent is drawn as the forge's glow instead.
+- **Ruins** (`ruins.ts`, December 2026): what is left of the dwarves the story tells of. Each cave has one kind, chosen
+  from random numbers of its own (`STYLE_CHANCES`): several outposts (about half the caves, 3–5 sites of 11 × 11), one or
+  two settlements (a third, 19 × 19) or one or two cities (the rest, 31 × 31), at least 26 tiles from the first fire and
+  14 apart, where there is no water or soil and enough floor already (`SITES`). A site is cut out of the rock as open
+  floor (a little past its edge where noise says), its stalagmites and mushroom beds gone, the natural walls around it
+  cut down as everywhere. An outpost is a watchtower and a house or two round a patch of paving with a few columns; a
+  settlement two streets crossing at a plaza with a column at each corner and 6–10 houses along them, a path of paving
+  from each door; a city a ring wall (16–22 px, a tile fallen here and there) with a gate between two towers on its +i
+  side, towers at most corners, an avenue from the gate to a great hall (6 × 6, roofless) with columns along it, cross
+  streets and houses in the blocks. Very few buildings stand whole: a house is intact 8 % of the time (a flat roof with
+  trim), roofless 52 % (jagged walls, now and then a breach, the inside low and dark with fallen stone and a beam) and
+  only foundations 40 %; towers 15 / 60 / 25 %. Buildings are rock to every rule: WALL tiles with heights of their own
+  (`world.ruins`, `world.ruinAt`), so they block, cast shadows from 20 px, and the light reads their faces by tile;
+  explored.ts sees a building whole once one of its walls is seen. Columns are stalagmites to the rules (in
+  `world.spires`, kinds in `world.columns`). Paving is floor (`world.paving`: paved, paved with a fallen drum, or
+  rubble); vents and fissures keep off it and ore and coal off the buildings. All from the seed, nothing saved.
+  Drawn in the static layer (`drawRuinBlock`, `drawPaving`, `drawColumn`, `drawDrum`, `drawRubble`): a dark, cool
+  slate (`#4a4f5c` top, `#2f333d` and `#3a3f4a` sides) in courses, with hexagons for every opening: windows
+  (`ruinWindows`, on about half the faces that are seen and tall enough) and a taller door, both near black with a
+  ring of trim, sheared onto the face; a pointed hexagon of 5 × 9 rounded into an oval, so they have a flat top and
+  bottom (`WINDOW_ROWS`, `DOOR_ROWS`). Hexagonal paving stones on a grid fixed to the cave, each its own shade, a few
+  missing, laid where a stone's middle lies on a paved tile, so the edge follows the stones. Columns of hexagonal
+  section on a plinth under a capital, 28–32 px, or broken stumps. Lurkers rest in the houses (see Lurkers). The
+  static layer's full build took about the same on four caves with and without them (the machine was too noisy to
+  tell; a few tens of ms at most). Salvage from the ruins and faster walking on the streets are ideas for later.
 - **Iron ore** (`world.ore`, `generateOre` in `world.ts`, `drawOre` in `static.ts`, December 2026): veins in the
   rock, four to seven clusters of a few tall wall tiles each (8–19 tiles on ten caves), always walls that show a face
   to the floor, so someone can stand in front of them. At least 40 tiles from every vent (relaxed step by step where
@@ -750,6 +777,15 @@ the light pass, the halos around flames and the tent candles dithered against th
   An exploration party whose lantern has gone out in the dark draws the three lurkers nearest to it, by a field over
   the whole dark cave worked out with the others while such a party exists; they come at 1 tile a second and take it
   (`hunt`), and growl as they set off.
+  **Dens** (December 2026): a lurker done resting near a ruined house that still stands (intact or roofless, not
+  foundations; `isDen` in `ruins.ts`) goes in about one time in two (`GOES_IN`): it walks to the doorstep by a field
+  from the dark doorsteps of houses with room (`toDen`, 12 steps out, `DEN_REACH`), and inside (state `den`, the house
+  in `lurker.den`) it stays 40–120 s (`DEN_SECONDS`), two to a house at most (`DEN_HOLDS`), then roams off. Some start
+  the game inside, over and above the usual count: in about 60 % of the houses, ten at most (`MOST_IN_DENS`; a cave
+  with two cities had 74 lurkers instead of 56 without the cap). Inside, it is seen only by its eyes in one of the
+  house's windows (`drawEyesInWindow` in `render.ts`), a different one about every eight seconds, blinking like the
+  others, in the doorway where the house has no window; with reduced motion it keeps to one. Everything else still
+  reaches it there: light on the doorstep sends it running, a building in the dark or a caravan draws it out.
 - **Caravan raids** (`lurkers.ts`, December 2026): a caravan travelling over ground not lit 0.2 by fires and vents
   (`placeLitAt`; its own lantern doesn't count) draws lurkers within 14 steps of it (`STALKS_WITHIN`): they stalk it
   through the dark, keeping out of its lantern, a little faster than it walks. Once three or more stalkers are within
@@ -887,7 +923,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   the lurkers (their calm included), the fissures (new ones open during a game) with when the next opens, the
   blackdamp on every tile, the camps' names, the tally and what has been seen; about 390 KB, nearly all of it grass and blackdamp. Derived
   things (occupancy, light, ranges, the lurkers' fields, the static layer) are worked out again. A save names its
-  format (`dark-cave`) and version (`SAVE_VERSION`, 16 since the shore fungus). Since December 2026 only a save of the current version loads:
+  format (`dark-cave`) and version (`SAVE_VERSION`, 17 since the lurkers' dens). Since December 2026 only a save of the current version loads:
   saves aren't kept anywhere yet, so a change to the state raises `SAVE_VERSION` without steps to bring older saves
   up to date (until then there were such steps, from version 1 to 11). A save that isn't one, is of another
   version, or is for another cave size is refused before anything is touched ("This game was saved by an older

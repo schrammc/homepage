@@ -3,6 +3,8 @@
 // The frame (render.js) copies the visible part of it each frame and lights it.
 
 import type { TileKey, Footprint, Fissure, Campground, Pile, Mine, MineYields } from './world.ts';
+import type { Ruin } from './ruins.ts';
+import { ruinWindows, PAVED, PAVED_DRUM, RUBBLE } from './ruins.ts';
 import { world, MAP, WALL, WATER, campTentsOf, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, POST_SIZE, MINE_SIZE, GOODS, MINE_HOLDS, hash, keyOf, tileOf, footprint } from './world.ts';
 
 export const HALF_W = 12, HALF_H = 6;          // tiles are 24 x 12 pixels
@@ -309,10 +311,11 @@ function drawFloor(i: number, j: number): void {
   const floor = hash(i, j, world.seed + 12) < 0.35 ? floorAlt : floorColor;
   if (nearWater(i, j)) drawShore(i, j, floor);
   else if (nearSoil(i, j)) drawSoil(i, j, floor);
+  else if (nearPaving(i, j)) drawPaving(i, j, floor);
   else polygon([iso(i, j), iso(i + 1, j), iso(i + 1, j + 1), iso(i, j + 1)], floor);
   const rift = riftsByTile().get(keyOf(i, j));
   if (world.vents.has(keyOf(i, j))) drawVent(i, j);
-  else if (world.tiles[i][j] !== WATER && !isSoil(i, j)) drawBarren(i, j);
+  else if (world.tiles[i][j] !== WATER && !isSoil(i, j) && !isPaved(i, j)) drawBarren(i, j);
   if (rift) for (const { x, y, kind } of rift) dot(x, y, kind === RIFT_SEAM ? riftSeam : kind === RIFT_DEEP ? riftDeep : hash(x, y, 91) < 0.4 ? riftRimDark : riftRim);
 }
 
@@ -461,6 +464,175 @@ function drawSpire(i: number, j: number): void {
   const height = 12 + hash(i, j, world.seed + 16) * 20, width = 4 + hash(i, j, world.seed + 17) * 3;
   polygon([[x - width, y], [x + width, y], [x, y - height]], spireLight);
   polygon([[x, y], [x + width, y], [x, y - height]], spireDark);
+}
+
+// ---------- Ruins ----------
+//
+// The dwarves built in a dark, cool slate, set in courses, with hexagons for every opening: windows, doors, the
+// stones of the streets, the section of the columns. All of it drawn flat and even, so the light shades it; the
+// windows and doors are near black, so they stay black in any light.
+const slateTop = rgb('#4a4f5c'), slateLeft = rgb('#2f333d'), slateRight = rgb('#3a3f4a'), slateTrim = rgb('#868c9c');
+const slateCourse = rgb('#262a32'), opening = rgb('#08080c'), ruinInside = rgb('#1d1c22'), beamWood = rgb('#4a3424');
+const rubbleLight = rgb('#5c616e'), rubbleDark = rgb('#2a2d35');
+const paveColors = ['#575963', '#4f515b', '#5f616a'].map(rgb), mortar = rgb('#2e2d33'), paveEdge = rgb('#6c6e78');
+const columnLight = rgb('#6e7484'), columnMid = rgb('#575c6a'), columnDark = rgb('#3c404b');
+
+// Points on a building's faces: the face toward +i ('i') or +j ('j') of tile (i, j), `u` along it from 0 to 1 and
+// `z` pixels up.
+export const facePoint = (i: number, j: number, side: 'i' | 'j', u: number, z: number): Point =>
+  side === 'j' ? iso(i + u, j + 1, z) : iso(i + 1, j + u, z);
+
+// Openings on a face, as rows of pixels from the bottom up, each [from, to] across the opening's middle: a hexagon
+// with a flat top and bottom (at this size a pointed one rounds into an oval). Sheared along the face, with a ring of
+// trim round it.
+const WINDOW_ROWS: [number, number][] = [[-1, 1], [-2, 2], [-3, 3], [-3, 3], [-2, 2], [-1, 1]];
+const DOOR_ROWS: [number, number][] = [[-1, 1], [-2, 2], ...Array.from({ length: 8 }, (): [number, number] => [-3, 3]), [-2, 2], [-1, 1]];
+function faceOpening(i: number, j: number, side: 'i' | 'j', bottomZ: number, rows: [number, number][], fill: Color, frame: Color): void {
+  const [x0, y0] = facePoint(i, j, side, 0.5, bottomZ), slope = side === 'j' ? 0.5 : -0.5;
+  const inside = (dx: number, row: number) => row >= 0 && row < rows.length && dx >= rows[row][0] && dx <= rows[row][1];
+  for (let row = -1; row <= rows.length; row++) for (let dx = -4; dx <= 4; dx++) {
+    const open = inside(dx, row);
+    const ring = !open && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => inside(dx + a, row + b));
+    if (open || ring) dot(Math.round(x0) + dx, Math.round(y0 + dx * slope) - row, open ? fill : frame);
+  }
+}
+
+// Courses of stone on a face: a dark line every five pixels up, and joints between the stones, offset by course
+function faceCourses(i: number, j: number, side: 'i' | 'j', height: number): void {
+  for (let z = 5; z < height - 1; z += 5) {
+    const [xa, ya] = facePoint(i, j, side, 0, z), [xb] = facePoint(i, j, side, 1, z);
+    const step = side === 'j' ? 1 : -1, slope = side === 'j' ? 0.5 : -0.5;
+    for (let k = 0; k <= Math.abs(xb - xa); k++) dot(xa + k * step, ya + k * slope, slateCourse);
+    const course = z / 5, joint = (course % 2 ? 0.25 : 0.75);
+    for (let dz = 1; dz < 5 && z + dz < height - 1; dz++) dot(...facePoint(i, j, side, joint, z + dz), slateCourse);
+  }
+}
+
+function drawRuinBlock(i: number, j: number, ruin: Ruin): void {
+  const { tiles, heights, seed } = world, height = heights[i][j], key = keyOf(i, j);
+  const variation = 0.92 + 0.16 * hash(i, j, seed + 6700);
+  const inRuin = (a: number, b: number) => world.ruinAt.get(keyOf(a, b)) === world.ruinAt.get(key);
+  const shows = (a: number, b: number) => tiles[a]?.[b] !== WALL || heights[a][b] < height;
+  for (const side of ['j', 'i'] as const) {
+    const [ni, nj] = side === 'j' ? [i, j + 1] : [i + 1, j];
+    if (!shows(ni, nj)) continue;
+    polygon([facePoint(i, j, side, 0, height), facePoint(i, j, side, 1, height), facePoint(i, j, side, 1, 0), facePoint(i, j, side, 0, 0)],
+      shade(side === 'j' ? slateLeft : slateRight, variation));
+    faceCourses(i, j, side, height);
+    // A door on the outside of a building that still stands: a tall hexagon, a step of trim at its foot
+    if (key === ruin.door && side === ruin.doorSide && !inRuin(ni, nj) && height >= 16) {
+      faceOpening(i, j, side, 1, DOOR_ROWS, opening, slateTrim);
+    }
+  }
+  for (const window of ruinWindows(ruin)) {
+    if (window.i === i && window.j === j) faceOpening(i, j, window.side, window.z - WINDOW_ROWS.length / 2, WINDOW_ROWS, opening, slateTrim);
+  }
+  const top = [iso(i, j, height), iso(i + 1, j, height), iso(i + 1, j + 1, height), iso(i, j + 1, height)];
+  const interior = ruin.state === 'roofless' && ruin.length > 2 && ruin.depth > 2 && i > ruin.i && j > ruin.j && i < ruin.i + ruin.length - 1 && j < ruin.j + ruin.depth - 1;
+  if (interior) {
+    // Looking down into a house whose roof has fallen in: dark, with the roof's stones on the floor and a beam
+    polygon(top, ruinInside);
+    for (let k = 0; k < 5; k++) {
+      const [x, y] = iso(i + 0.15 + hash(i, j, seed + 6710 + k) * 0.7, j + 0.15 + hash(j, i, seed + 6720 + k) * 0.7, height);
+      dot(x, y, k % 2 ? rubbleLight : rubbleDark); dot(x + 1, y, rubbleDark);
+    }
+    if (hash(i, j, seed + 6730) < 0.35) {
+      const along = hash(i, j, seed + 6731) < 0.5;
+      const [xa, ya] = along ? iso(i + 0.1, j + 0.3, height + 1) : iso(i + 0.3, j + 0.1, height + 1);
+      const [xb, yb] = along ? iso(i + 0.9, j + 0.6, height + 3) : iso(i + 0.6, j + 0.9, height + 3);
+      const steps = Math.max(Math.abs(xb - xa), Math.abs(yb - ya));
+      for (let k = 0; k <= steps; k++) dot(xa + (xb - xa) * k / steps, ya + (yb - ya) * k / steps, beamWood);
+    }
+    return;
+  }
+  polygon(top, shade(slateTop, ruin.state === 'shell' ? variation * 0.85 : variation));
+  if (ruin.state === 'shell') {
+    for (let k = 0; k < 4; k++) dot(...iso(i + 0.15 + hash(i, j, seed + 6740 + k) * 0.7, j + 0.15 + hash(j, i, seed + 6750 + k) * 0.7, height), rubbleDark);
+    return;
+  }
+  // Trim along the top's front edges: a roof's parapet, a wall's coping
+  if (!inRuin(i, j + 1)) { const [xa, ya] = iso(i, j + 1, height), [xb] = iso(i + 1, j + 1, height); for (let k = 0; k < xb - xa; k++) dot(xa + k, ya + k / 2, slateTrim); }
+  if (!inRuin(i + 1, j)) { const [xa, ya] = iso(i + 1, j, height), [xb] = iso(i + 1, j + 1, height); for (let k = 0; k < xa - xb; k++) dot(xa - k, ya + k / 2, slateTrim); }
+}
+
+// Hexagonal paving: stones of a hexagonal grid on the floor, fixed to the cave, each its own shade, some gone. A stone
+// is laid where its middle lies on a paved tile, so the paving's edge follows the stones rather than the tiles.
+const HEX_SIZE = 0.3, SQRT3 = Math.sqrt(3);
+const isPaved = (i: number, j: number): boolean => {
+  if (i < 0 || j < 0 || i >= MAP || j >= MAP) return false;
+  const code = world.paving[keyOf(i, j)];
+  return code === PAVED || code === PAVED_DRUM;
+};
+function nearPaving(i: number, j: number): boolean {
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (isPaved(i + a, j + b)) return true;
+  return false;
+}
+// The stone under the point (u, v), in tile coordinates: its cell and how far from its middle, 0 there and 1 at
+// its edge
+function hexCell(u: number, v: number): { q: number; r: number; middleU: number; middleV: number; edge: number } {
+  const fq = (SQRT3 / 3 * u - v / 3) / HEX_SIZE, fr = (2 / 3 * v) / HEX_SIZE, fs = -fq - fr;
+  let q = Math.round(fq), r = Math.round(fr);
+  const s = Math.round(fs), dq = Math.abs(q - fq), dr = Math.abs(r - fr), ds = Math.abs(s - fs);
+  if (dq > dr && dq > ds) q = -r - s; else if (dr > ds) r = -q - s;
+  const middleU = HEX_SIZE * SQRT3 * (q + r / 2), middleV = HEX_SIZE * 1.5 * r;
+  const du = u - middleU, dv = v - middleV, inner = HEX_SIZE * SQRT3 / 2;
+  const edge = Math.max(Math.abs(du), Math.abs(du * 0.5 + dv * SQRT3 / 2), Math.abs(du * 0.5 - dv * SQRT3 / 2)) / inner;
+  return { q, r, middleU, middleV, edge };
+}
+function drawPaving(i: number, j: number, floor: Color): void {
+  const [left] = iso(i, j + 1), [right] = iso(i + 1, j), [, top] = iso(i, j), [, bottom] = iso(i + 1, j + 1);
+  for (let y = Math.floor(top); y < Math.ceil(bottom); y++) for (let x = Math.floor(left); x < Math.ceil(right); x++) {
+    const [u, v] = floorAt(x, y);
+    if (Math.floor(u) !== i || Math.floor(v) !== j) continue;
+    const { q, r, middleU, middleV, edge } = hexCell(u, v);
+    const laid = isPaved(Math.floor(middleU), Math.floor(middleV)) && hash(q, r, world.seed + 6800) > 0.06;
+    if (!laid) { dot(x, y, floor); continue; }
+    if (edge > 0.82) { dot(x, y, mortar); continue; }
+    const stone = paveColors[Math.floor(hash(q, r, world.seed + 6801) * paveColors.length)];
+    // The back edge of each stone catches a little light, so the stones read as raised
+    dot(x, y, edge > 0.62 && v < middleV - HEX_SIZE * 0.35 ? paveEdge : stone);
+  }
+}
+
+// A drum of a fallen column lying on the paving: a short hexagonal log, its end toward the viewer
+function drawDrum(i: number, j: number): void {
+  const [x, y] = iso(i + 0.5, j + 0.5), flip = hash(i, j, world.seed + 6810) < 0.5 ? -1 : 1;
+  for (let k = 0; k < 6; k++) {
+    const bx = x + flip * (k - 3);
+    dot(bx, y - 3, columnLight);
+    dot(bx, y - 2, columnMid); dot(bx, y - 1, columnMid); dot(bx, y, columnDark);
+  }
+  const ex = x + flip * 3;
+  polygon([[ex - 1, y - 3], [ex + 2, y - 3], [ex + 3, y - 1.5], [ex + 2, y + 1], [ex - 1, y + 1], [ex - 2, y - 1.5]], columnLight);
+  dot(ex, y - 1, columnMid); dot(ex + 1, y - 1, columnMid);
+}
+
+// Fallen stones on the floor
+function drawRubble(i: number, j: number): void {
+  for (let k = 0; k < 3; k++) {
+    const [x, y] = iso(i + 0.2 + hash(i, j, world.seed + 6820 + k) * 0.6, j + 0.2 + hash(j, i, world.seed + 6830 + k) * 0.6);
+    const wide = 2 + Math.floor(hash(i, j, world.seed + 6840 + k) * 2);
+    for (let dx = 0; dx < wide; dx++) { dot(x + dx, y, rubbleDark); dot(x + dx, y - 1, dx === 0 ? rubbleLight : columnMid); }
+  }
+}
+
+// A column of hexagonal section on a plinth, under a capital; a broken one is a stump with a jagged top
+function drawColumn(i: number, j: number, state: 'standing' | 'broken'): void {
+  const [x, y] = iso(i + 0.5, j + 0.5), seed = world.seed;
+  const height = state === 'standing' ? 28 + Math.floor(hash(i, j, seed + 6900) * 5) : 7 + Math.floor(hash(i, j, seed + 6901) * 6);
+  const plinth = (cy: number, half: number, color: Color) => polygon([[x - half, cy], [x - half / 2, cy - 2], [x + half / 2, cy - 2], [x + half, cy], [x + half / 2, cy + 2], [x - half / 2, cy + 2]], color);
+  plinth(y, 6, columnDark);
+  plinth(y - 2, 5, columnMid);
+  for (let dx = -3; dx <= 2; dx++) {
+    const color = dx < -1 ? columnDark : dx < 1 ? columnMid : columnLight;
+    const jag = state === 'broken' ? Math.floor(hash(i + dx, j, seed + 6902) * 4) : 0;
+    for (let h = 2; h < height - jag; h++) dot(x + dx, y - h - Math.abs(dx + 0.5) * 0.3, color);
+  }
+  if (state === 'standing') {
+    plinth(y - height, 5, columnMid);
+    plinth(y - height - 2, 6, columnLight);
+    dot(x - 1, y - height - 2, slateTrim); dot(x, y - height - 2, slateTrim);
+  }
 }
 
 // A campground over 3 x 2 tiles (or 2 x 3, turned): three small tents (CAMP_TENTS, mirrored when turned), each of one of four kinds, so no two camps look
@@ -903,7 +1075,9 @@ function drawTile(i: number, j: number, drawAt: Map<TileKey, TileKey>): void {
   const raised = depthOf(i, j), key = keyOf(i, j);
   if (world.tiles[i][j] === WALL) {
     drawingDepth = raised; drawingOwner = key + 1;
-    drawBlock(i, j, world.heights[i][j]);
+    const ruin = world.ruinAt.get(key);
+    if (ruin === undefined) drawBlock(i, j, world.heights[i][j]);
+    else drawRuinBlock(i, j, world.ruins[ruin]);
     drawingOwner = 0;
     return;
   }
@@ -911,7 +1085,12 @@ function drawTile(i: number, j: number, drawAt: Map<TileKey, TileKey>): void {
   drawFloor(i, j);
   if (world.grassStage[key]) drawGrass(i, j, world.grassStage[key]);
   drawingDepth = raised;
-  if (world.spires.has(key)) { drawingOwner = key + 1; drawSpire(i, j); drawingOwner = 0; }
+  const paving = world.paving[key];
+  if (paving === PAVED_DRUM) drawDrum(i, j);
+  if (paving === RUBBLE) drawRubble(i, j);
+  const column = world.columns.get(key);
+  if (column) { drawingOwner = key + 1; drawColumn(i, j, column); drawingOwner = 0; }
+  else if (world.spires.has(key)) { drawingOwner = key + 1; drawSpire(i, j); drawingOwner = 0; }
   const anchor = drawAt.get(key);
   if (anchor === undefined) return;
   const object = world.objects.get(anchor)!, [ai, aj] = tileOf(anchor);

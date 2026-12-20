@@ -7,6 +7,8 @@ import type { Lurker } from './lurkers.ts';
 import type { Party } from './parties.ts';
 import type { Caravan } from './caravans.ts';
 import type { Newcomer } from './newcomers.ts';
+import type { Ruin, RuinStyle } from './ruins.ts';
+import { generateRuins } from './ruins.ts';
 
 export const MAP = 168;
 export const WALL = 1, FLOOR = 0, WATER = 2;
@@ -145,6 +147,11 @@ export interface World {
   nextRift: number;
   nextFissure: number;
   seen: Uint8Array;
+  ruins: Ruin[];
+  ruinAt: Map<TileKey, number>;
+  paving: Uint8Array;
+  columns: Map<TileKey, 'standing' | 'broken'>;
+  ruinStyle: RuinStyle;
   objectChanges: number;
   lightChanges: number;
   redraw: Footprint[];
@@ -209,6 +216,14 @@ export const world: World = {
   nextFissure: 0,
   // How much of each tile the player has seen, 0 to 255 (explored.js)
   seen: new Uint8Array(0),
+  // The dwarves' ruins (ruins.ts), from the seed: the buildings, which building each of their tiles belongs to, the
+  // paving on each tile (0 none, or PAVED, PAVED_DRUM, RUBBLE), the columns (also in spires, so they block) and which
+  // kind of ruins this cave has
+  ruins: [],
+  ruinAt: new Map(),
+  paving: new Uint8Array(0),
+  columns: new Map(),
+  ruinStyle: 'none',
   // Counters that derived things check to know when to update: objectChanges counts changes to which objects
   // stand where (ranges, paths), lightChanges anything that moves the light (a fire built, removed, burning
   // down or fed). Kept apart because the light changes nearly every step while fires burn low, and a tent's
@@ -576,6 +591,8 @@ export function generate(seed: number): [number, number] {
     if (score < bestScore) { bestScore = score; start = [i, j]; }
   }
   dropSoilCrumbs();
+  // The ruins from random numbers of their own, before the vents, ore and coal, which keep off them
+  generateRuins(start);
   // From random numbers of their own, so the rock, soil and start of every cave stay what they were before vents
   const features = seededRandom(seed ^ 0xF17E);
   generateVents(features, start);
@@ -722,7 +739,7 @@ function generateVents(random: Random, start: [number, number]) {
       let open = true;
       for (let a = -2; a <= 2 && open; a++) for (let b = -2; b <= 2; b++) {
         const key = keyOf(i + a, j + b);
-        if (world.tiles[i + a][j + b] !== FLOOR || (Math.abs(a) <= 1 && Math.abs(b) <= 1 && (world.soil[key] || world.spires.has(key) || world.mushroomTiles.has(key)))) { open = false; break; }
+        if (world.tiles[i + a][j + b] !== FLOOR || world.paving[key] || (Math.abs(a) <= 1 && Math.abs(b) <= 1 && (world.soil[key] || world.spires.has(key) || world.mushroomTiles.has(key)))) { open = false; break; }
       }
       if (!open) continue;
       world.vents.add(keyOf(i, j));
@@ -741,7 +758,7 @@ const ORE_CLUSTERS = [4, 7], ORE_TILES = [3, 6], ORE_AWAY_FROM_VENTS = 40, ORE_A
 const NEIGHBOURS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 // A wall that shows a face to the floor: tall, with floor in front of it or to its right, where its faces are drawn
-const showsAFace = (i: number, j: number): boolean => world.tiles[i][j] === WALL && world.heights[i][j] >= ORE_HEIGHT
+const showsAFace = (i: number, j: number): boolean => world.tiles[i][j] === WALL && world.heights[i][j] >= ORE_HEIGHT && !world.ruinAt.has(keyOf(i, j))
   && (world.tiles[i + 1]?.[j] === FLOOR || world.tiles[i][j + 1] === FLOOR);
 
 function generateOre(random: Random, start: [number, number]) {
@@ -819,7 +836,7 @@ const FIRST_SURGE_MINUTES = [3, 9], FIRST_RIFT_MINUTES = [10, 15];
 const STEPS_8 = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
 
 export const riftAllowed = (i: number, j: number): boolean => i > 2 && j > 2 && i < MAP - 3 && j < MAP - 3 && world.tiles[i][j] === FLOOR
-  && !world.soil[keyOf(i, j)] && !world.spires.has(keyOf(i, j)) && !world.mushroomTiles.has(keyOf(i, j))
+  && !world.soil[keyOf(i, j)] && !world.paving[keyOf(i, j)] && !world.spires.has(keyOf(i, j)) && !world.mushroomTiles.has(keyOf(i, j))
   && !world.vents.has(keyOf(i, j)) && !world.rifts.has(keyOf(i, j)) && !world.occupied?.has(keyOf(i, j));
 
 // A fissure from (i, j): a jagged line that keeps roughly to one direction, four to nine tiles, and a branch or two

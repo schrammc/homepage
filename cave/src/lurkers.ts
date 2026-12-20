@@ -18,13 +18,14 @@ import { world, MAP, FLOOR, GOODS, keyOf, tileOf, footprint, walkable, rebuildOc
 import { lightAt, placeLitAt, LIGHT_TO_WORK_IN } from './light.ts';
 import { walkingDistances, downhill } from './paths.ts';
 import { rehome, newcomerTaken } from './newcomers.ts';
+import { isDen, doorstep } from './ruins.ts';
 import type { TileKey, BuildingType } from './world.ts';
 import type { CostField, TileStep } from './paths.ts';
 import type { Party } from './parties.ts';
 import type { Caravan } from './caravans.ts';
 import type { Newcomer } from './newcomers.ts';
 
-export type LurkerState = 'approach' | 'feed' | 'flee' | 'hunt' | 'lurk' | 'raid' | 'rest' | 'roam' | 'stalk' | 'strike' | 'withdraw';
+export type LurkerState = 'approach' | 'den' | 'feed' | 'flee' | 'hunt' | 'lurk' | 'nest' | 'raid' | 'rest' | 'roam' | 'stalk' | 'strike' | 'withdraw';
 export interface Lurker {
   i: number; j: number; fromI: number; fromJ: number;
   // The tile it is stepping to, or null
@@ -32,6 +33,8 @@ export interface Lurker {
   facing: number; state: LurkerState; until: number; withdrawing: number;
   prey: TileKey | null; nextBite: number; roaming: number; heading: [number, number]; phase: number;
   calmUntil?: number;
+  // The ruin it rests in, while its state is 'den' (ruins.ts): it is inside, and its eyes show in a window
+  den?: number;
 }
 // Someone the lurkers stalk and strike on the way through the dark: a caravan, or a newcomer walking in or out
 export type Traveller = Caravan | Newcomer;
@@ -83,6 +86,10 @@ const CATCHES_WITHIN = 0.8;
 const EATS_EVERY = 4000;               // milliseconds per potato, per lurker
 // Seconds one lurker takes to bring a building down; two take half as long
 const TOUGHNESS: Record<BuildingType, number> = { tent: 180, fire: 120, pile: 90, field: 60, post: 120, mine: 150, forge: 180, brazier: 150 };
+// The dwarves' houses (ruins.ts): a lurker resting near one in the dark goes in, about one time in two, and stays a
+// while, looking out of the windows; two to a house at most. Some start the game inside, over and above the rest, but
+// no more than MOST_IN_DENS: a city has about twenty houses, and a cave with one was otherwise a third fuller of them.
+const DEN_REACH = 12, DEN_HOLDS = 2, DEN_SECONDS = [40, 120], GOES_IN = 0.5, STARTS_IN_DEN = 0.6, MOST_IN_DENS = 10;
 const FIELDS_EVERY = 2000;             // milliseconds of game time between new flow fields
 
 // How far from the light a lurker senses it, in steps (the lurkers' way to it is worked out that far): one further
@@ -102,7 +109,7 @@ function inDark(i: number, j: number, length: number, depth: number): boolean {
 
 // ---------- The flow fields ----------
 
-let toEdge: CostField | null = null, nearCamp: CostField | null = null, toPrey: CostField | null = null, toDark: CostField | null = null,
+let toDen: CostField | null = null, toEdge: CostField | null = null, nearCamp: CostField | null = null, toPrey: CostField | null = null, toDark: CostField | null = null,
   toParty: CostField | null = null, toCaravan: CostField | null = null, preyBeside = new Map<TileKey, TileKey[]>(), fieldsAt = -Infinity,
   fieldsForObjects = -1;
 
@@ -171,7 +178,23 @@ function updateFields(): void {
       .sort((a, b) => costAt(a) - costAt(b)).slice(0, Math.max(0, HUNTERS - hunting));
     for (const lurker of nearest) { lurker.state = 'hunt'; lurker.next = null; lurker.prey = null; }
   }
+  // The doorsteps of the houses with room for one more, in the dark
+  const doorsteps = world.ruins.flatMap((ruin, index) => (denRoom(index) ? [doorstep(ruin)!] : []));
+  toDen = doorsteps.length ? walkingDistances(doorsteps, DEN_REACH, dark).cost : null;
 }
+
+// Whether the ruin can take one more lurker: a house that still stands, its doorstep open and dark, not full
+function denRoom(index: number): boolean {
+  const ruin = world.ruins[index];
+  if (!isDen(ruin)) return false;
+  const step = doorstep(ruin)!;
+  if (darkTiles[step] !== 1) return false;
+  return (world.lurkers ?? []).filter(lurker => lurker.state === 'den' && lurker.den === index).length < DEN_HOLDS;
+}
+const denAt = (tile: TileKey): number | null => {
+  const index = world.ruins.findIndex((ruin, k) => isDen(ruin) && doorstep(ruin) === tile && denRoom(k));
+  return index < 0 ? null : index;
+};
 
 const lostParties = (): Party[] => world.parties.filter(party => party.light === 0 && dark(Math.floor(party.i), Math.floor(party.j)));
 
@@ -215,6 +238,18 @@ function placeLurkers(): void {
       roaming: 0, heading: [0, 0], phase: world.random() * 6000,
     });
   }
+  // And some in the dwarves' houses, over and above the rest
+  let inDens = 0;
+  world.ruins.forEach((ruin, index) => {
+    if (inDens >= MOST_IN_DENS || !denRoom(index) || world.random() >= STARTS_IN_DEN) return;
+    inDens++;
+    const [i, j] = tileOf(doorstep(ruin)!);
+    world.lurkers!.push({
+      i: i + 0.5, j: j + 0.5, fromI: i + 0.5, fromJ: j + 0.5, next: null, facing: 1,
+      state: 'den', den: index, until: world.time + between(DEN_SECONDS), withdrawing: 0, prey: null, nextBite: 0,
+      roaming: 0, heading: [0, 0], phase: world.random() * 6000,
+    });
+  });
 }
 
 // Bring a building down: gone, and everything that stood on it or depended on it with it
@@ -297,7 +332,7 @@ function updateLurker(lurker: Lurker, delta: number): void {
   // A building in the dark within reach draws it, unless it is already at one
   if (!['feed', 'raid', 'hunt', 'strike'].includes(lurker.state) && toPrey && Number.isFinite(toPrey[tile])) { lurker.state = 'raid'; lurker.next = null; }
   // A caravan travelling in the dark nearby: it follows, unless it is still calm after the last one
-  if (['rest', 'roam', 'lurk', 'approach', 'withdraw'].includes(lurker.state) && toCaravan && Number.isFinite(toCaravan[tile])
+  if (['rest', 'roam', 'lurk', 'approach', 'withdraw', 'den', 'nest'].includes(lurker.state) && toCaravan && Number.isFinite(toCaravan[tile])
     && world.time >= (lurker.calmUntil ?? 0)) { lurker.state = 'stalk'; lurker.next = null; }
 
   if (lurker.next) {
@@ -357,12 +392,25 @@ function updateLurker(lurker: Lurker, delta: number): void {
   } else if (lurker.state === 'withdraw') {
     lurker.next = lurker.withdrawing-- > 0 ? awayFromLight(ti, tj) : null;
     if (!lurker.next) { lurker.state = 'rest'; lurker.until = world.time + between(REST_SECONDS); }
+  } else if (lurker.state === 'nest') {
+    // To the nearest house with room; on its doorstep, inside, if there is still room
+    if (!toDen || !Number.isFinite(toDen[tile])) { lurker.state = 'rest'; lurker.until = world.time + between(ROAM_REST_SECONDS); return; }
+    lurker.next = downhill(toDen, ti, tj, dark);
+    if (!lurker.next) {
+      const den = denAt(tile);
+      if (den === null) { lurker.state = 'rest'; lurker.until = world.time + between(ROAM_REST_SECONDS); return; }
+      lurker.state = 'den'; lurker.den = den; lurker.until = world.time + between(DEN_SECONDS);
+    }
+  } else if (lurker.state === 'den') {
+    // Out again after a while, and off on its way
+    if (world.time >= lurker.until) { lurker.state = 'roam'; delete lurker.den; lurker.roaming = Math.round(between(ROAM_STEPS) / 1000); }
   } else if (lurker.state === 'roam') {
     lurker.next = lurker.roaming-- > 0 ? roamStep(lurker, ti, tj) : null;
     if (!lurker.next) { lurker.state = 'rest'; lurker.until = world.time + between(ROAM_REST_SECONDS); }
   } else if (world.time >= lurker.until) {
     // Done lurking: back into the dark. Done resting: up to the light again if it senses it, else roam on.
     if (lurker.state === 'lurk') { lurker.state = 'withdraw'; lurker.withdrawing = WITHDRAW_STEPS; }
+    else if (toDen && Number.isFinite(toDen[tile]) && world.random() < GOES_IN) lurker.state = 'nest';
     else if (Number.isFinite(toEdge![tile])) lurker.state = 'approach';
     else { lurker.state = 'roam'; lurker.roaming = Math.round(between(ROAM_STEPS) / 1000); }
   }

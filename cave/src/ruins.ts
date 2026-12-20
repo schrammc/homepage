@@ -1,0 +1,354 @@
+// Ruined dwarven settlements: what is left of the dwarves' outposts, towns and cities, laid over the cave from the
+// seed. Each cave has one kind (several outposts, one or two settlements, or one or two cities), far from the start,
+// as the story tells of a people that fell. Paved streets of hexagonal stones, houses of dark slate with hexagonal
+// windows and doors, most of them without their roofs or down to their foundations, columns standing and fallen, and
+// in the cities a ring wall with a gate and a great hall. The lurkers rest in the houses that still stand
+// (lurkers.ts) and look out of their windows.
+//
+// Buildings are rock to every rule: their tiles are WALL with heights of their own, so nobody walks through them,
+// tall walls cast shadows, explored.ts sees them with the ground in front, and the static layer remembers which tile
+// drew each pixel. Columns are stalagmites to the rules (in world.spires) and drawn as columns. Paving is floor.
+// Nothing here is saved: it all follows from the seed.
+
+import { world, MAP, WALL, FLOOR, WATER, keyOf, hash, seededRandom } from './world.ts';
+import type { TileKey, Random } from './world.ts';
+
+export type RuinKind = 'house' | 'tower' | 'hall' | 'wall';
+export type RuinState = 'intact' | 'roofless' | 'shell';
+export type RuinStyle = 'none' | 'outposts' | 'settlements' | 'cities';
+// A building of the ruins over its rectangle of tiles. `door` is the tile whose face shows the door, `doorSide` the
+// face it is on: 'i' for the face toward +i, 'j' for the one toward +j (only those two are ever seen).
+export interface Ruin {
+  kind: RuinKind; state: RuinState;
+  i: number; j: number; length: number; depth: number;
+  door: TileKey | null; doorSide: 'i' | 'j';
+}
+// Paving codes in world.paving
+export const PAVED = 1, PAVED_DRUM = 2, RUBBLE = 3;
+
+// How a cave's ruins are chosen: outposts on about half the caves, settlements on a third, cities on the rest
+const STYLE_CHANCES: [RuinStyle, number][] = [['outposts', 0.5], ['settlements', 0.35], ['cities', 0.15]];
+const SITES: Record<Exclude<RuinStyle, 'none'>, { size: number; count: [number, number]; floor: number }> = {
+  outposts: { size: 11, count: [3, 5], floor: 0.55 },
+  settlements: { size: 19, count: [1, 2], floor: 0.42 },
+  // Two at most, and more often one
+  cities: { size: 31, count: [1, 2], floor: 0.32 },
+};
+const AWAY_FROM_START = 26;   // tiles from the first fire to a site's nearest edge
+const SITES_APART = 14;       // tiles between two sites' edges
+// The states of a house: very few still stand whole
+const HOUSE_STATES: [RuinState, number][] = [['intact', 0.08], ['roofless', 0.52], ['shell', 0.4]];
+const TOWER_STATES: [RuinState, number][] = [['intact', 0.15], ['roofless', 0.6], ['shell', 0.25]];
+
+const pick = <T>(random: Random, chances: [T, number][]): T => {
+  let roll = random();
+  for (const [value, chance] of chances) { if (roll < chance) return value; roll -= chance; }
+  return chances[chances.length - 1][0];
+};
+const between = (random: Random, [low, high]: [number, number]): number => low + Math.floor(random() * (high - low + 1));
+
+// A site being laid out: what each of its tiles is meant to be, in local coordinates
+const FREE = 0, STREET = 1, BUILT = 2, GAP = 3;
+interface Site { i: number; j: number; size: number; plan: Uint8Array; random: Random }
+const at = (site: Site, a: number, b: number): number => (a < 0 || b < 0 || a >= site.size || b >= site.size ? GAP : site.plan[a * site.size + b]);
+
+export function generateRuins(start: [number, number]): void {
+  world.ruins = [];
+  world.ruinAt = new Map();
+  world.paving = new Uint8Array(MAP * MAP);
+  world.columns = new Map();
+  const random = seededRandom(world.seed ^ 0xD3A7F);
+  const style = pick(random, STYLE_CHANCES);
+  world.ruinStyle = 'none';
+  if (style === 'none') return;
+  const { size, count, floor } = SITES[style];
+  const wanted = Math.max(1, Math.round(between(random, count) * (style === 'outposts' ? MAP * MAP / (168 * 168) : 1)));
+  const placed: Site[] = [];
+  for (let made = 0; made < wanted; made++) {
+    for (let tries = 0; tries < 1500; tries++) {
+      const i = 4 + Math.floor(random() * (MAP - 8 - size)), j = 4 + Math.floor(random() * (MAP - 8 - size));
+      if (!siteFits(i, j, size, floor, start, placed)) continue;
+      const site: Site = { i, j, size, plan: new Uint8Array(size * size), random };
+      clearSite(site);
+      if (style === 'outposts') layOutpost(site);
+      if (style === 'settlements') laySettlement(site);
+      if (style === 'cities') layCity(site);
+      placed.push(site);
+      break;
+    }
+  }
+  if (placed.length) world.ruinStyle = style;
+  world.ruins.forEach((ruin, index) => {
+    for (let a = 0; a < ruin.length; a++) for (let b = 0; b < ruin.depth; b++) world.ruinAt.set(keyOf(ruin.i + a, ruin.j + b), index);
+  });
+  for (const site of placed) cutNaturalWalls(site);
+}
+
+function siteFits(i: number, j: number, size: number, floorShare: number, start: [number, number], placed: Site[]): boolean {
+  const nearestI = Math.max(i, Math.min(start[0], i + size - 1)), nearestJ = Math.max(j, Math.min(start[1], j + size - 1));
+  if (Math.hypot(nearestI - start[0], nearestJ - start[1]) < AWAY_FROM_START) return false;
+  for (const other of placed) {
+    const gapI = Math.max(other.i - (i + size), i - (other.i + other.size)), gapJ = Math.max(other.j - (j + size), j - (other.j + other.size));
+    if (Math.max(gapI, gapJ) < SITES_APART) return false;
+  }
+  let floor = 0;
+  for (let a = -2; a < size + 2; a++) for (let b = -2; b < size + 2; b++) {
+    const ti = i + a, tj = j + b, key = keyOf(ti, tj);
+    if (world.tiles[ti][tj] === WATER || world.soil[key]) return false;
+    if (a >= 0 && b >= 0 && a < size && b < size && world.tiles[ti][tj] === FLOOR) floor++;
+  }
+  return floor / (size * size) >= floorShare;
+}
+
+// The site becomes open floor, a little past its edge where noise says, so it isn't a square cut into the rock;
+// nothing that grew there stays
+function clearSite(site: Site): void {
+  const { i, j, size } = site;
+  for (let a = -2; a < size + 2; a++) for (let b = -2; b < size + 2; b++) {
+    const ti = i + a, tj = j + b;
+    const outside = Math.max(-a, a - size + 1, -b, b - size + 1, 0);
+    if (outside > 0 && hash(ti, tj, world.seed + 6100) > 0.62 - outside * 0.22) continue;
+    if (ti < 3 || tj < 3 || ti >= MAP - 3 || tj >= MAP - 3) continue;
+    world.tiles[ti][tj] = FLOOR;
+    world.heights[ti][tj] = 0;
+    world.spires.delete(keyOf(ti, tj));
+  }
+  const inside = (ti: number, tj: number) => world.tiles[ti][tj] === FLOOR && ti >= i - 2 && tj >= j - 2 && ti < i + size + 2 && tj < j + size + 2;
+  world.fungus = world.fungus.filter(patch => !inside(patch.i, patch.j));
+  for (const key of [...world.mushroomTiles]) if (inside(Math.floor(key / MAP), key % MAP)) world.mushroomTiles.delete(key);
+}
+
+// Natural walls around a site: those that now stand in front of floor or of a ruin are cut down, as everywhere
+function cutNaturalWalls(site: Site): void {
+  const { tiles, heights, seed } = world;
+  const open = (ti: number, tj: number) => tiles[ti]?.[tj] !== undefined && (tiles[ti][tj] !== WALL || world.ruinAt.has(keyOf(ti, tj)));
+  for (let ti = site.i - 4; ti < site.i + site.size + 4; ti++) for (let tj = site.j - 4; tj < site.j + site.size + 4; tj++) {
+    if (tiles[ti]?.[tj] !== WALL || world.ruinAt.has(keyOf(ti, tj))) continue;
+    const hidesFloor = [[-1, 0], [0, -1], [-1, -1]].some(([a, b]) => open(ti + a, tj + b));
+    heights[ti][tj] = hidesFloor ? 4 + Math.floor(hash(ti, tj, seed + 1) * 4) : 30 + Math.floor(hash(ti, tj, seed + 2) * 22);
+  }
+}
+
+// ---------- Laying out ----------
+
+function pave(site: Site, a: number, b: number, code = PAVED): void {
+  if (a < 0 || b < 0 || a >= site.size || b >= site.size) return;
+  const key = keyOf(site.i + a, site.j + b);
+  if (world.tiles[site.i + a][site.j + b] !== FLOOR) return;
+  world.paving[key] = code;
+}
+
+// Whether a building of length x depth fits at (a, b) with a free tile all round (a street may be that tile)
+function roomAt(site: Site, a: number, b: number, length: number, depth: number, margin = 1): boolean {
+  for (let x = -margin; x < length + margin; x++) for (let y = -margin; y < depth + margin; y++) {
+    const here = at(site, a + x, b + y), inside = x >= 0 && y >= 0 && x < length && y < depth;
+    if (inside ? here !== FREE : here === BUILT) return false;
+  }
+  return true;
+}
+
+function build(site: Site, kind: RuinKind, a: number, b: number, length: number, depth: number, state: RuinState, doorToward?: 'i' | 'j'): Ruin {
+  const random = site.random, i = site.i + a, j = site.j + b;
+  for (let x = 0; x < length; x++) for (let y = 0; y < depth; y++) site.plan[(a + x) * site.size + b + y] = BUILT;
+  // The door on a face that is seen, toward the street where it can be
+  const doorSide = doorToward ?? (random() < 0.5 ? 'i' : 'j');
+  const along = doorSide === 'i' ? depth : length;
+  const offset = along > 2 ? 1 + Math.floor(random() * (along - 2)) : Math.floor(random() * along);
+  const door = kind === 'wall' ? null : doorSide === 'i' ? keyOf(i + length - 1, j + offset) : keyOf(i + offset, j + depth - 1);
+  const ruin: Ruin = { kind, state, i, j, length, depth, door, doorSide };
+  world.ruins.push(ruin);
+  raise(ruin);
+  return ruin;
+}
+
+// The tiles of a building become rock of the building's heights: whole and level when intact, jagged with a breach or
+// two when the roof has gone (the inside low with fallen stone), knee high when only the foundations are left
+function raise(ruin: Ruin): void {
+  const { i, j, length, depth, state, kind } = ruin, seed = world.seed;
+  const tall = kind === 'tower' ? 34 + Math.floor(hash(i, j, seed + 6200) * 7)
+    : kind === 'hall' ? 30 + Math.floor(hash(i, j, seed + 6201) * 10)
+    : kind === 'wall' ? 16 + Math.floor(hash(i, j, seed + 6202) * 7)
+    : 24 + Math.floor(hash(i, j, seed + 6203) * 5);
+  for (let a = 0; a < length; a++) for (let b = 0; b < depth; b++) {
+    const ti = i + a, tj = j + b, key = keyOf(ti, tj), edge = a === 0 || b === 0 || a === length - 1 || b === depth - 1;
+    const roll = hash(ti, tj, seed + 6210);
+    let height = tall;
+    if (state === 'shell') height = 4 + Math.floor(roll * 6);
+    else if (state === 'roofless') {
+      if (!edge && length > 2 && depth > 2) height = 3 + Math.floor(roll * 3);
+      else if (key !== ruin.door && roll < 0.12) height = 6 + Math.floor(hash(ti, tj, seed + 6211) * 5);  // a breach
+      else height = tall - 8 + Math.floor(hash(ti, tj, seed + 6212) * 13);
+    }
+    world.tiles[ti][tj] = WALL;
+    world.heights[ti][tj] = Math.max(3, Math.min(tall + 4, height));
+    world.spires.delete(key);
+  }
+}
+
+function column(site: Site, a: number, b: number, standing?: boolean): void {
+  if (at(site, a, b) === BUILT || a < 0 || b < 0 || a >= site.size || b >= site.size) return;
+  const ti = site.i + a, tj = site.j + b, key = keyOf(ti, tj);
+  if (world.tiles[ti][tj] !== FLOOR) return;
+  world.columns.set(key, (standing ?? site.random() < 0.55) ? 'standing' : 'broken');
+  world.spires.add(key);
+  site.plan[a * site.size + b] = BUILT;
+}
+
+// Fallen drums and rubble scattered over a site: decoration, walked over like any floor
+function scatter(site: Site, share: number): void {
+  for (let a = 0; a < site.size; a++) for (let b = 0; b < site.size; b++) {
+    if (at(site, a, b) === BUILT) continue;
+    const key = keyOf(site.i + a, site.j + b);
+    if (world.tiles[site.i + a][site.j + b] !== FLOOR) continue;
+    const roll = hash(site.i + a, site.j + b, world.seed + 6300);
+    if (roll < share * 0.3 && world.paving[key] === PAVED) world.paving[key] = PAVED_DRUM;
+    else if (roll < share && !world.paving[key]) world.paving[key] = RUBBLE;
+  }
+}
+
+function houseSize(random: Random, largest: number): [number, number] {
+  const length = 2 + Math.floor(random() * (largest - 1)), depth = 2 + Math.floor(random() * (largest - 1));
+  // Never 2 x 2: a hut, not a house
+  return length === 2 && depth === 2 ? [3, 2] : [length, depth];
+}
+
+function placeHouses(site: Site, count: number, largest: number, from: number, to: number, doorToward: (a: number, b: number, length: number, depth: number) => 'i' | 'j'): number {
+  let made = 0;
+  for (let tries = 0; tries < count * 60 && made < count; tries++) {
+    const [length, depth] = houseSize(site.random, largest);
+    const a = from + Math.floor(site.random() * (to - from - length + 1)), b = from + Math.floor(site.random() * (to - from - depth + 1));
+    if (!roomAt(site, a, b, length, depth)) continue;
+    build(site, 'house', a, b, length, depth, pick(site.random, HOUSE_STATES), doorToward(a, b, length, depth));
+    made++;
+  }
+  return made;
+}
+
+// An outpost: a watchtower and a house or two around a patch of paving, a few columns
+function layOutpost(site: Site): void {
+  const { size, random } = site, middle = (size - 1) / 2;
+  for (let a = 0; a < size; a++) for (let b = 0; b < size; b++) {
+    const reach = Math.hypot(a - middle, b - middle) + (hash(site.i + a, site.j + b, world.seed + 6400) - 0.5) * 2;
+    if (reach < 3.6) pave(site, a, b);
+  }
+  const towerSize = random() < 0.6 ? 2 : 3, corner = Math.floor(random() * 4);
+  const ta = corner & 1 ? size - 2 - towerSize : 1, tb = corner & 2 ? size - 2 - towerSize : 1;
+  build(site, 'tower', ta, tb, towerSize, towerSize, pick(random, TOWER_STATES));
+  const toward = (a: number, b: number, length: number, depth: number): 'i' | 'j' => (Math.abs(a + length - middle) < Math.abs(b + depth - middle) ? 'i' : 'j');
+  placeHouses(site, 1 + Math.floor(random() * 2), 3, 1, size - 1, toward);
+  for (let k = 0, tries = 0; k < 2 + Math.floor(random() * 3) && tries < 40; tries++) {
+    const a = 2 + Math.floor(random() * (size - 4)), b = 2 + Math.floor(random() * (size - 4));
+    if (!world.paving[keyOf(site.i + a, site.j + b)] || !roomAt(site, a, b, 1, 1)) continue;
+    column(site, a, b);
+    k++;
+  }
+  scatter(site, 0.08);
+}
+
+// A settlement: two streets crossing at a plaza with a column at each corner, houses along them
+function laySettlement(site: Site): void {
+  const { size, random } = site, middle = Math.floor(size / 2);
+  for (let k = 1; k < size - 1; k++) for (const across of [middle - 1, middle]) {
+    for (const [a, b] of [[k, across], [across, k]]) { site.plan[a * size + b] = STREET; pave(site, a, b); }
+  }
+  for (let a = middle - 2; a <= middle + 1; a++) for (let b = middle - 2; b <= middle + 1; b++) { site.plan[a * size + b] = STREET; pave(site, a, b); }
+  for (const [a, b] of [[middle - 3, middle - 3], [middle - 3, middle + 2], [middle + 2, middle - 3], [middle + 2, middle + 2]]) column(site, a, b, random() < 0.7);
+  // Doors toward the street where that face is seen, else on the side street
+  const toward = (a: number, b: number, length: number, depth: number): 'i' | 'j' => {
+    const streetAlongI = a + length <= middle - 1, streetAlongJ = b + depth <= middle - 1;
+    if (streetAlongI && !streetAlongJ) return 'i';
+    if (streetAlongJ && !streetAlongI) return 'j';
+    return random() < 0.5 ? 'i' : 'j';
+  };
+  const before = world.ruins.length;
+  placeHouses(site, 6 + Math.floor(random() * 5), 4, 1, size - 1, toward);
+  // A path of paving to the street from each door
+  for (const ruin of world.ruins.slice(before)) {
+    if (ruin.door === null) continue;
+    const di = Math.floor(ruin.door / MAP) - site.i + (ruin.doorSide === 'i' ? 1 : 0), dj = ruin.door % MAP - site.j + (ruin.doorSide === 'j' ? 1 : 0);
+    if (at(site, di, dj) !== BUILT && di >= 0 && dj >= 0 && di < size && dj < size) pave(site, di, dj);
+  }
+  scatter(site, 0.1);
+}
+
+// A city: a ring wall with a gate between two towers, an avenue from the gate to a great hall with columns along it,
+// streets crossing it and houses in the blocks between
+function layCity(site: Site): void {
+  const { size, random } = site, middle = Math.floor(size / 2), wall = 2, inner = size - 1 - wall;
+  // The avenue from the gate on the +i side to the hall, and cross streets every seven tiles
+  for (let a = wall + 1; a < inner; a++) for (const b of [middle - 1, middle]) { site.plan[a * size + b] = STREET; pave(site, a, b); }
+  for (const street of [middle - 7, middle + 7]) {
+    for (let k = wall + 1; k < inner; k++) for (const across of [street, street + 1]) {
+      for (const [a, b] of [[across, k], [k, across]]) { site.plan[a * size + b] = STREET; pave(site, a, b); }
+    }
+  }
+  // The great hall in the middle, its door toward the avenue, a plaza and columns before it
+  const hallLength = 6, hallDepth = 6, hallA = middle - 5, hallB = middle - 3;
+  for (let a = hallA - 1; a <= hallA + hallLength + 3; a++) for (let b = hallB - 1; b <= hallB + hallDepth; b++) { site.plan[a * size + b] = FREE; pave(site, a, b); }
+  build(site, 'hall', hallA, hallB, hallLength, hallDepth, 'roofless', 'i');
+  for (let a = hallA + hallLength + 1; a < inner - 1; a += 2) for (const b of [middle - 3, middle + 2]) column(site, a, b);
+  // The ring wall with its gate in the middle of the +i side
+  const gate = (a: number, b: number) => a === inner && (b === middle - 1 || b === middle);
+  const towerAt = (a: number, b: number) => site.plan[a * size + b] === BUILT;
+  for (const [ta, tb] of [[inner - 1, middle - 3], [inner - 1, middle + 1]]) {
+    for (let x = 0; x < 2; x++) for (let y = 0; y < 2; y++) site.plan[(ta + x) * size + tb + y] = FREE;
+    build(site, 'tower', ta, tb, 2, 2, random() < 0.3 ? 'intact' : 'roofless');
+  }
+  for (let k = wall; k <= inner; k++) for (const [a, b] of [[wall, k], [inner, k], [k, wall], [k, inner]]) {
+    if (gate(a, b) || towerAt(a, b)) continue;
+    const roll = hash(site.i + a, site.j + b, world.seed + 6500);
+    if (roll < 0.07) { pave(site, a, b, RUBBLE); site.plan[a * size + b] = GAP; continue; }  // fallen right down
+    build(site, 'wall', a, b, 1, 1, roll < 0.25 ? 'shell' : 'intact');
+  }
+  for (let k = inner - 1; k <= inner + 1; k++) for (const b of [middle - 1, middle]) pave(site, k, b);
+  // Corner towers, where they still stand
+  for (const [ca, cb] of [[wall, wall], [wall, inner - 1], [inner - 1, wall], [inner - 1, inner - 1]]) {
+    if (random() < 0.4) continue;
+    world.ruins = world.ruins.filter(ruin => !(ruin.kind === 'wall' && ruin.i >= site.i + ca && ruin.i <= site.i + ca + 1 && ruin.j >= site.j + cb && ruin.j <= site.j + cb + 1));
+    for (let x = 0; x < 2; x++) for (let y = 0; y < 2; y++) {
+      const ti = site.i + ca + x, tj = site.j + cb + y;
+      world.tiles[ti][tj] = FLOOR; world.paving[keyOf(ti, tj)] = 0; site.plan[(ca + x) * size + cb + y] = FREE;
+    }
+    build(site, 'tower', ca, cb, 2, 2, pick(random, TOWER_STATES));
+  }
+  const toward = (a: number, b: number, length: number, depth: number): 'i' | 'j' =>
+    at(site, a + length, b) === STREET ? 'i' : at(site, a, b + depth) === STREET ? 'j' : random() < 0.5 ? 'i' : 'j';
+  placeHouses(site, 14 + Math.floor(random() * 6), 5, wall + 2, inner - 1, toward);
+  scatter(site, 0.1);
+}
+
+// ---------- Questions the rest of the game asks ----------
+
+// The floor tile in front of a building's door, where one stands to go in
+export function doorstep(ruin: Ruin): TileKey | null {
+  if (ruin.door === null) return null;
+  return ruin.doorSide === 'i' ? ruin.door + MAP : ruin.door + 1;
+}
+
+// Houses and towers that still stand high enough to hide something inside: where the lurkers make their dens
+export const isDen = (ruin: Ruin): boolean => (ruin.kind === 'house' || ruin.kind === 'tower' || ruin.kind === 'hall') && ruin.state !== 'shell' && ruin.door !== null;
+
+// The windows of a building: one on each face that is seen (toward +i or +j, where nothing as tall stands in front),
+// tall enough, and not the door's, on about two faces in three. Static.ts draws them, render.ts puts eyes in them.
+// `z` is the height of the window's middle above the floor, in pixels.
+export const WINDOW_HALF_WIDTH = 3, WINDOW_HALF_HEIGHT = 3;
+export interface RuinWindow { i: number; j: number; side: 'i' | 'j'; z: number }
+export function ruinWindows(ruin: Ruin): RuinWindow[] {
+  const windows: RuinWindow[] = [];
+  if (ruin.kind === 'wall' || ruin.state === 'shell') return windows;
+  const { tiles, heights, seed } = world;
+  const faces: [number, number, 'i' | 'j'][] = [];
+  for (let b = 0; b < ruin.depth; b++) faces.push([ruin.i + ruin.length - 1, ruin.j + b, 'i']);
+  for (let a = 0; a < ruin.length; a++) faces.push([ruin.i + a, ruin.j + ruin.depth - 1, 'j']);
+  for (const [i, j, side] of faces) {
+    const key = keyOf(i, j), height = heights[i][j];
+    if (key === ruin.door && side === ruin.doorSide) continue;
+    if (hash(i * 2 + (side === 'i' ? 1 : 0), j, seed + 6600) > 0.55) continue;
+    const z = ruin.kind === 'tower' ? height - 10 : Math.min(14, height - WINDOW_HALF_HEIGHT - 3);
+    if (z < 9 || height < z + WINDOW_HALF_HEIGHT + 2) continue;
+    const [ni, nj] = side === 'i' ? [i + 1, j] : [i, j + 1];
+    if (tiles[ni]?.[nj] === WALL && heights[ni][nj] > z - WINDOW_HALF_HEIGHT) continue;
+    windows.push({ i, j, side, z });
+  }
+  return windows;
+}

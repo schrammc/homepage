@@ -16,7 +16,8 @@ import { standing } from './lurkers.ts';
 import { updateExplored } from './explored.ts';
 import { lightAt, LIGHT_TO_WORK_IN, updateFrameLight, frameLight, frameDamp, fireStrength, SAMPLES, MARGIN, GRID } from './light.ts';
 import { stirring } from './blackdamp.ts';
-import { ventPixels, riftPixels, RIFT_SEAM, RIFT_DEEP, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, behindBuffer, behindDepth, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, FORGE_MOUTH, BRAZIER_BOWL, MINE_SHAFT, inShaftMouth, campTentModel, campTentDoor, wetness, SHORE } from './static.ts';
+import { ruinWindows } from './ruins.ts';
+import { ventPixels, riftPixels, RIFT_SEAM, RIFT_DEEP, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, behindBuffer, behindDepth, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, FORGE_MOUTH, BRAZIER_BOWL, MINE_SHAFT, inShaftMouth, campTentModel, campTentDoor, wetness, SHORE, facePoint } from './static.ts';
 
 // The picture's size in game pixels: as much as fills the window at PIXEL_SIZE (set in fitToWindow)
 export let VIEW_W = 480, VIEW_H = 270;
@@ -779,6 +780,7 @@ const lurkerRows = ['....b..b', 'b...bebe', '.bbbbbbb', '.bbbbbb.'];
 const lurkerLegs = [['.b.b.b.b'], ['b.b.b.b.']], lurkerStanding = ['.bb..bb.'];
 const lurkerBody = rgb('#141118');
 function drawLurker(lurker: Lurker, i: number, j: number, now: number) {
+  if (lurker.state === 'den') { drawEyesInWindow(lurker, now); return; }
   const [x, y] = iso(i, j);
   const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y);
   if (sx < -8 || sy < -8 || sx > VIEW_W + 8 || sy > VIEW_H + 8) return;
@@ -800,6 +802,28 @@ function drawLurker(lurker: Lurker, i: number, j: number, now: number) {
   });
   for (const [px, py] of eyes) put(px, py, eyeColor, 1, depth);
   if (eyes.length) glow((eyes[0][0] + eyes[1][0]) / 2, eyes[0][1], eyeColor, 3, 0.22, depth);
+}
+
+// A lurker resting in a ruined house (ruins.ts) is seen only by its eyes in one of the house's windows, a different one
+// every eight seconds or so, blinking now and then; in the doorway where the house has no window. With reduced motion
+// it keeps to one window.
+const EYES_MOVE_EVERY = 8000;
+function drawEyesInWindow(lurker: Lurker, now: number) {
+  const ruin = world.ruins[lurker.den ?? -1];
+  if (!ruin || ruin.door === null) return;
+  const windows = ruinWindows(ruin);
+  const [di, dj] = tileOf(ruin.door);
+  const spots = windows.length ? windows : [{ i: di, j: dj, side: ruin.doorSide, z: 9 }];
+  const turn = reducedMotion ? 0 : Math.floor((now + lurker.phase * 3) / EYES_MOVE_EVERY);
+  const spot = spots[Math.floor(hash(turn, Math.floor(lurker.phase), 7) * spots.length)];
+  if (!reducedMotion && (now + lurker.phase) % 5200 < 160) return;
+  const [x, y] = facePoint(spot.i, spot.j, spot.side, 0.5, spot.z);
+  const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y);
+  if (sx < -8 || sy < -8 || sx > VIEW_W + 8 || sy > VIEW_H + 8) return;
+  const depth = depthOf(spot.i, spot.j) + 0.5;
+  put(sx - 1, sy, eyeColor, 1, depth);
+  put(sx + 1, sy + (spot.side === 'j' ? 1 : -1), eyeColor, 1, depth);
+  glow(sx, sy, eyeColor, 3, 0.22, depth);
 }
 
 // A person is a 3 x 7 sprite, lit by the fires like everything else
