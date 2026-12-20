@@ -7,7 +7,7 @@ import type { Lurker } from './lurkers.ts';
 import type { Party } from './parties.ts';
 import type { Caravan } from './caravans.ts';
 import type { Newcomer } from './newcomers.ts';
-import type { Ruin, RuinStyle, DebrisKind } from './ruins.ts';
+import type { Ruin, RuinStyle, DebrisKind, ColumnKind, Gate } from './ruins.ts';
 import { generateRuins } from './ruins.ts';
 
 export const MAP = 168;
@@ -150,8 +150,10 @@ export interface World {
   ruins: Ruin[];
   ruinAt: Map<TileKey, number>;
   paving: Uint8Array;
-  columns: Map<TileKey, 'standing' | 'broken'>;
+  columns: Map<TileKey, ColumnKind>;
   debris: Map<TileKey, DebrisKind>;
+  stairs: Map<TileKey, 'i' | 'j'>;
+  gates: Map<TileKey, Gate>;
   ruinStyle: RuinStyle;
   objectChanges: number;
   lightChanges: number;
@@ -225,6 +227,9 @@ export const world: World = {
   paving: new Uint8Array(0),
   columns: new Map(),
   debris: new Map(),
+  // Steps up to a hall's door, by the way they face; the city's gates, by the tile that draws each
+  stairs: new Map(),
+  gates: new Map(),
   ruinStyle: 'none',
   // Counters that derived things check to know when to update: objectChanges counts changes to which objects
   // stand where (ranges, paths), lightChanges anything that moves the light (a fire built, removed, burning

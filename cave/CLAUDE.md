@@ -258,10 +258,10 @@ the light pass, the halos around flames and the tent candles dithered against th
   14 apart, where there is no water or soil and enough floor already (`SITES`). A site is cut out of the rock as open
   floor (a little past its edge where noise says), its stalagmites and mushroom beds gone, the natural walls around it
   cut down as everywhere. An outpost is a watchtower and a house or two round a patch of paving with a few columns; a
-  settlement two streets crossing at a plaza with a column at each corner, a smaller hall (5 × 5, roofless) behind the
+  settlement two streets crossing at a plaza with a column at each corner and a statue in the middle, a smaller hall (5 × 5, roofless) behind the
   plaza facing it, and 6–10 houses along the streets, a path of paving from each door; a city a ring wall (30 px, a
   tile fallen here and there) with a gate between two towers on its +i side, towers at most corners, an avenue from the
-  gate to a great hall (6 × 6, roofless) with columns along it, cross streets and houses in the blocks. Outposts have no
+  gate to a great hall (6 × 6, roofless) with statues along it, cross streets and houses in the blocks. Outposts have no
   hall (Christof: a smaller hall only in the settlements, the great one only in the cities). They are meant to feel
   ominous and imposing, so the dwarves built big: a person is 7 px, a house 24–28, the city's wall 30, a tower 50–58,
   the settlements' hall 40–44 and the great hall 58–62 (`fullHeight`; until December 2026 towers were 34–40, the hall
@@ -309,6 +309,17 @@ the light pass, the halos around flames and the tent candles dithered against th
   Openings are near black and sheared onto the face. Hexagonal paving stones on a grid fixed to the cave, each its own
   shade, a few missing, laid where a stone's middle lies on a paved tile, so the edge follows the stones
   (`drawPaving`). Columns of hexagonal section on a plinth under a capital, 28–32 px, or broken stumps (`drawColumn`).
+  **Monuments** (December 2026, for the ominous and imposing): statues of dwarves line the city's avenue, one every
+  three tiles either side from the hall's steps to the gate, and one stands in the middle of a settlement's plaza:
+  a dwarf about 25 px tall on a plinth of 8 (`drawStatue`, the sprite `STATUE`), broad shoulders, a pale beard down
+  its chest, both hands on an axe held head down, and no head on any of them, only the stump of its neck. A quarter
+  have toppled: the plinth with the boots and hem on it, the body and pieces lying before it. To the rules they are
+  columns (`world.columns`: `statue`, `toppled`). The city's gate is a screen of stone 46 px high over the front of
+  the opening, higher than the wall, with a pointed arch through it (`world.gates`, `drawGate`); a tile deep, the
+  inside of its jamb filled the arch and it looked bricked up. A hall has wide steps up to its door, three slabs over
+  the three tiles before it (`world.stairs`, `drawStairs`, at depth 1 like debris, so people walk over them), and
+  buttresses against its façades on the tiles without a window, stepped piers with sloping tops, drawn by the floor
+  tile before the wall (`drawButtress`), so two flank the door. Only for the eye, from the layout, nothing saved.
   **What lies about** (`world.debris`, `strewDebris` and `DEBRIS_CHANCES` in ruins.ts, `drawDebris` in static.ts): the
   leavings of a people that fell, only for the eye, from hashes alone. Skeletons lying on their backs (skull with its
   sockets, ribs either side of the spine, an arm flung out, the legs apart; 18 × 7, a dwarf's big head), now and then

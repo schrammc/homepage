@@ -28,6 +28,11 @@ export interface Ruin {
 }
 // Paving codes in world.paving
 export const PAVED = 1, PAVED_DRUM = 2, RUBBLE = 3;
+// What stands on a column's tile: a column whole or broken, or a statue of a dwarf, its head gone, or only its plinth
+// and feet where it toppled
+export type ColumnKind = 'standing' | 'broken' | 'statue' | 'toppled';
+// The city's gate: an arch over the opening in the wall, from tile (i, j) `width` tiles along j, drawn by its last tile
+export interface Gate { i: number; j: number; width: number }
 // What lies about the ruins, in world.debris: a skeleton (with a helmet now and then), scattered bones, splintered
 // planks, a staved-in barrel, a cart wheel, a merlon fallen off the city's wall
 export type DebrisKind = 'skeleton' | 'helmeted' | 'bones' | 'planks' | 'barrel' | 'wheel' | 'merlon';
@@ -80,6 +85,8 @@ export function generateRuins(start: [number, number]): void {
   world.paving = new Uint8Array(MAP * MAP);
   world.columns = new Map();
   world.debris = new Map();
+  world.stairs = new Map();
+  world.gates = new Map();
   const random = seededRandom(world.seed ^ 0xD3A7F);
   const style = pick(random, STYLE_CHANCES);
   world.ruinStyle = 'none';
@@ -114,7 +121,7 @@ function strewDebris(site: Site): void {
   const seed = world.seed;
   for (let ti = site.i - 1; ti <= site.i + site.size; ti++) for (let tj = site.j - 1; tj <= site.j + site.size; tj++) {
     const key = keyOf(ti, tj);
-    if (world.tiles[ti]?.[tj] !== FLOOR || world.spires.has(key) || world.paving[key] === PAVED_DRUM) continue;
+    if (world.tiles[ti]?.[tj] !== FLOOR || world.spires.has(key) || world.paving[key] === PAVED_DRUM || world.stairs.has(key)) continue;
     const ruin = world.ruinAt.get(key);
     if (ruin !== undefined && world.ruins[ruin].door === key) continue;
     // At the foot of a fallen stretch of wall, the merlons that came down with it
@@ -208,6 +215,17 @@ function build(site: Site, kind: RuinKind, a: number, b: number, length: number,
       const key = keyOf(i + x, j + y);
       world.columns.set(key, hash(i + x, j + y, world.seed + 6740) < 0.4 ? 'standing' : 'broken');
       world.spires.add(key);
+    }
+    // Wide steps up to its door, three tiles across, where the ground before it is open
+    if (door !== null) {
+      const [di, dj] = [Math.floor(door / MAP), door % MAP];
+      for (let k = -1; k <= 1; k++) {
+        const [si, sj] = doorSide === 'i' ? [di + 1, dj + k] : [di + k, dj + 1];
+        const sa = si - site.i, sb = sj - site.j;
+        if (world.tiles[si]?.[sj] !== FLOOR || at(site, sa, sb) === BUILT) continue;
+        world.stairs.set(keyOf(si, sj), doorSide);
+        if (sa >= 0 && sb >= 0 && sa < site.size && sb < site.size) site.plan[sa * site.size + sb] = STREET;
+      }
     }
   }
   return ruin;
@@ -304,11 +322,12 @@ function raise(ruin: Ruin): void {
   }
 }
 
-function column(site: Site, a: number, b: number, standing?: boolean): void {
+function column(site: Site, a: number, b: number, standing?: boolean, statue = false): void {
   if (at(site, a, b) === BUILT || a < 0 || b < 0 || a >= site.size || b >= site.size) return;
   const ti = site.i + a, tj = site.j + b, key = keyOf(ti, tj);
   if (world.tiles[ti][tj] !== FLOOR) return;
-  world.columns.set(key, (standing ?? site.random() < 0.55) ? 'standing' : 'broken');
+  const whole = standing ?? site.random() < 0.55;
+  world.columns.set(key, statue ? (whole ? 'statue' : 'toppled') : whole ? 'standing' : 'broken');
   world.spires.add(key);
   site.plan[a * site.size + b] = BUILT;
 }
@@ -375,6 +394,8 @@ function laySettlement(site: Site): void {
   const hallSize = 5, hallFrom = middle - 2 - hallSize - 1;
   if (roomAt(site, hallFrom, hallFrom, hallSize, hallSize)) build(site, 'hall', hallFrom, hallFrom, hallSize, hallSize, 'roofless', random() < 0.5 ? 'i' : 'j');
   for (const [a, b] of [[middle - 3, middle - 3], [middle - 3, middle + 2], [middle + 2, middle - 3], [middle + 2, middle + 2]]) column(site, a, b, random() < 0.7);
+  // A statue in the middle of the plaza, where the streets cross
+  column(site, middle - 1, middle - 1, random() < 0.75, true);
   // Doors toward the street where that face is seen, else on the side street
   const toward = (a: number, b: number, length: number, depth: number): 'i' | 'j' => {
     const streetAlongI = a + length <= middle - 1, streetAlongJ = b + depth <= middle - 1;
@@ -408,7 +429,8 @@ function layCity(site: Site): void {
   const hallLength = 6, hallDepth = 6, hallA = middle - 5, hallB = middle - 3;
   for (let a = hallA - 1; a <= hallA + hallLength + 3; a++) for (let b = hallB - 1; b <= hallB + hallDepth; b++) { site.plan[a * size + b] = FREE; pave(site, a, b); }
   build(site, 'hall', hallA, hallB, hallLength, hallDepth, 'roofless', 'i');
-  for (let a = hallA + hallLength + 1; a < inner - 1; a += 2) for (const b of [middle - 3, middle + 2]) column(site, a, b);
+  // A row of statues of dwarves either side of the avenue, from the hall's steps to the gate, their heads gone
+  for (let a = hallA + hallLength + 2; a < inner - 2; a += 3) for (const b of [middle - 3, middle + 2]) column(site, a, b, random() < 0.75, true);
   // The ring wall with its gate in the middle of the +i side
   const gate = (a: number, b: number) => a === inner && (b === middle - 1 || b === middle);
   const towerAt = (a: number, b: number) => site.plan[a * size + b] === BUILT;
@@ -423,6 +445,8 @@ function layCity(site: Site): void {
     build(site, 'wall', a, b, 1, 1, roll < 0.25 ? 'shell' : 'intact');
   }
   for (let k = inner - 1; k <= inner + 1; k++) for (const b of [middle - 1, middle]) pave(site, k, b);
+  // The arch over the gate, taller than the wall beside it, drawn by the gate's frontmost tile
+  world.gates.set(keyOf(site.i + inner, site.j + middle), { i: site.i + inner, j: site.j + middle - 1, width: 2 });
   // Corner towers, where they still stand
   for (const [ca, cb] of [[wall, wall], [wall, inner - 1], [inner - 1, wall], [inner - 1, inner - 1]]) {
     if (random() < 0.4) continue;

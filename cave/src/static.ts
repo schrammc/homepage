@@ -3,7 +3,7 @@
 // The frame (render.js) copies the visible part of it each frame and lights it.
 
 import type { TileKey, Footprint, Fissure, Campground, Pile, Mine, MineYields } from './world.ts';
-import type { Ruin, WallSide, DebrisKind } from './ruins.ts';
+import type { Ruin, WallSide, DebrisKind, ColumnKind, Gate } from './ruins.ts';
 import { ruinWindows, wallTop, fullHeight, wallLength, WALL_SIDES, WALL_STEP, WALL_THICKNESS, PAVED, PAVED_DRUM, RUBBLE } from './ruins.ts';
 import { world, MAP, WALL, WATER, campTentsOf, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, POST_SIZE, MINE_SIZE, GOODS, MINE_HOLDS, hash, keyOf, tileOf, footprint } from './world.ts';
 
@@ -904,7 +904,8 @@ function drawDebris(i: number, j: number, kind: DebrisKind): void {
 }
 
 // A column of hexagonal section on a plinth, under a capital; a broken one is a stump with a jagged top
-function drawColumn(i: number, j: number, state: 'standing' | 'broken'): void {
+function drawColumn(i: number, j: number, state: ColumnKind): void {
+  if (state === 'statue' || state === 'toppled') { drawStatue(i, j, state === 'toppled'); return; }
   const [x, y] = iso(i + 0.5, j + 0.5), seed = world.seed;
   const height = state === 'standing' ? 28 + Math.floor(hash(i, j, seed + 6900) * 5) : 7 + Math.floor(hash(i, j, seed + 6901) * 6);
   const plinth = (cy: number, half: number, color: Color) => polygon([[x - half, cy], [x - half / 2, cy - 2], [x + half / 2, cy - 2], [x + half, cy], [x + half / 2, cy + 2], [x - half / 2, cy + 2]], color);
@@ -919,6 +920,160 @@ function drawColumn(i: number, j: number, state: 'standing' | 'broken'): void {
     plinth(y - height, 5, columnMid);
     plinth(y - height - 2, 6, columnLight);
     dot(x - 1, y - height - 2, slateTrim); dot(x, y - height - 2, slateTrim);
+  }
+}
+
+// A block on the ground from (i0, j0) to (i1, j1) and z0 to z1: its two faces toward the viewer and its top
+function block(i0: number, j0: number, i1: number, j1: number, z0: number, z1: number, top: Color, left: Color, right: Color): void {
+  polygon([iso(i0, j1, z1), iso(i1, j1, z1), iso(i1, j1, z0), iso(i0, j1, z0)], left);
+  polygon([iso(i1, j0, z1), iso(i1, j1, z1), iso(i1, j1, z0), iso(i1, j0, z0)], right);
+  polygon([iso(i0, j0, z1), iso(i1, j0, z1), iso(i1, j1, z1), iso(i0, j1, z1)], top);
+}
+
+// A dwarf in stone, 15 x 25, from the stump of its neck down to its boots: shoulders broader than the plinth, a pale
+// beard in a wedge down its chest, arms at its sides parted from the body by a dark line (O), both hands (H) on the
+// haft of an axe held head down before it (A), a robe flaring at the hem. D, M and L are the stone in shadow, half
+// lit and lit (left to right, as everything is lit from the right here), B the beard. Every one has lost its head.
+const STATUE = [
+  '......D.L......',
+  '......DML......',
+  '.....DDMLL.....',
+  '..DDDDDMLLLLL..',
+  '.DDDDMMMMMLLLL.',
+  'DDDDMBBBBBMLLLL',
+  'DDDOMBBBBBMOLLL',
+  'DDDOMBBBBBMOLLL',
+  'DDDOMMBBBMMOLLL',
+  'DDDOMMBBBMMOLLL',
+  '.DDOMMMBMMMOLL.',
+  '.DDOMMMBMMMOLL.',
+  '..DDHHHAHHHLL..',
+  '...DMMMAMMML...',
+  '...DMMMAMMML...',
+  '...DMMMAMMML...',
+  '...DMMMAMMML...',
+  '..DDMMMAMMMLL..',
+  '..DDMAAAAAMLL..',
+  '..DDAAAAAAALL..',
+  '..DDMAAAAAMLL..',
+  '..DDDMMAMMLLL..',
+  '.DDDDDMMMLLLLL.',
+  '.DDD.......LLL.',
+  '.OOO.......OOO.',
+];
+const statueBeard = rgb('#666b79'), statueIron = rgb('#252830');
+const STATUE_PLINTH = 8;
+// A statue of a dwarf on a plinth; toppled, only the plinth with its boots and the hem of its robe on it, and the
+// rest lying broken on the ground in front
+function drawStatue(i: number, j: number, toppled: boolean): void {
+  const seed = world.seed;
+  block(i + 0.1, j + 0.1, i + 0.9, j + 0.9, 0, 2, columnMid, columnDark, columnLight);
+  block(i + 0.18, j + 0.18, i + 0.82, j + 0.82, 0, STATUE_PLINTH, columnMid, columnDark, columnLight);
+  line(iso(i + 0.18, j + 0.82, STATUE_PLINTH), iso(i + 0.82, j + 0.82, STATUE_PLINTH), slateTrim);
+  line(iso(i + 0.82, j + 0.18, STATUE_PLINTH), iso(i + 0.82, j + 0.82, STATUE_PLINTH), slateTrim);
+  const [x, y] = iso(i + 0.5, j + 0.5, STATUE_PLINTH + 1);
+  const colors: Record<string, Color> = { D: columnDark, M: columnMid, L: columnLight, B: statueBeard, H: statueBeard, A: statueIron, O: slateCourse };
+  const from = toppled ? STATUE.length - 4 - Math.floor(hash(i, j, seed + 6750) * 3) : 0;
+  STATUE.forEach((row, r) => {
+    if (r < from) return;
+    for (let c = 0; c < row.length; c++) {
+      if (row[c] === '.') continue;
+      // A toppled one broke off raggedly
+      if (toppled && r === from && hash(i * 13 + c, j, seed + 6751) < 0.5) continue;
+      dot(x - 7 + c, y - STATUE.length + r, colors[row[c]]);
+    }
+  });
+  if (!toppled) return;
+  // What fell: the body lying along the ground before it, and pieces of it
+  const flip = hash(i, j, seed + 6752) < 0.5;
+  const [a0, b0] = flip ? [i + 0.55, j + 0.95] : [i + 0.95, j + 0.55];
+  if (flip) block(a0, b0, a0 + 0.35, b0 + 0.55, 0, 4, columnMid, columnDark, columnLight);
+  else block(a0, b0, a0 + 0.55, b0 + 0.35, 0, 4, columnMid, columnDark, columnLight);
+  for (let piece = 0; piece < 3; piece++) {
+    const u = i + 0.1 + hash(i + piece, j, seed + 6753) * 0.9, v = j + 0.85 + hash(i, j + piece, seed + 6754) * 0.3;
+    const [pu, pv] = piece % 2 ? [v, u] : [u, v];
+    block(pu, pv, pu + 0.12, pv + 0.12, 0, 2, columnMid, columnDark, columnLight);
+  }
+}
+
+// Steps up to a hall's door: three slabs over the tile, rising toward the hall
+function drawStairs(i: number, j: number, toward: 'i' | 'j'): void {
+  for (let step = 0; step < 3; step++) {
+    const short = 1 - step / 3, z = 2 * (step + 1);
+    if (toward === 'i') block(i, j, i + short, j + 1, 0, z, columnMid, columnDark, shade(columnMid, 0.8));
+    else block(i, j, i + 1, j + short, 0, z, columnMid, columnDark, shade(columnMid, 0.8));
+    const edge = toward === 'i' ? [iso(i + short, j, z), iso(i + short, j + 1, z)] as const : [iso(i, j + short, z), iso(i + 1, j + short, z)] as const;
+    line(edge[0], edge[1], columnLight);
+  }
+}
+
+// The city's gate: a screen of stone over the front of the opening in the wall, taller than the wall, with a high
+// pointed arch through it, its jambs a fifth of a tile thick. Thin (GATE_DEPTH), so the way through shows past the
+// jamb; a tile deep, the inside of the jamb filled the arch and it looked bricked up. Drawn in strips across its
+// face, as polygons fill only convex shapes.
+const GATE_TOP = 46, GATE_SPRINGS = 20, GATE_PEAK = 34, GATE_JAMB = 0.2, GATE_DEPTH = 0.4;
+function drawGate(gate: Gate): void {
+  const { j, width } = gate, front = gate.i + 1, i = front - GATE_DEPTH;
+  const underside = (t: number): number => {
+    if (t < GATE_JAMB || t > width - GATE_JAMB) return 0;
+    const s = (t - GATE_JAMB) / (width - 2 * GATE_JAMB);
+    // Pointed: two arcs meeting at the top
+    return GATE_SPRINGS + (GATE_PEAK - GATE_SPRINGS) * Math.sqrt(1 - (1 - 2 * Math.min(s, 1 - s)) ** 2);
+  };
+  // The inside of the right jamb, seen through the arch, in shadow
+  polygon([iso(i, j + GATE_JAMB, GATE_SPRINGS), iso(front, j + GATE_JAMB, GATE_SPRINGS), iso(front, j + GATE_JAMB, 0), iso(i, j + GATE_JAMB, 0)], slateLeft);
+  line(iso(i, j + GATE_JAMB, 10), iso(front, j + GATE_JAMB, 10), slateCourse);
+  const strips = width * HALF_W * 2;
+  for (let n = 0; n < strips; n++) {
+    const t0 = n / strips * width, t1 = (n + 1) / strips * width, low = Math.min(underside(t0), underside(t1));
+    polygon([iso(front, j + t0, GATE_TOP), iso(front, j + t1, GATE_TOP), iso(front, j + t1, low), iso(front, j + t0, low)], slateRight);
+    if (low > 0) dot(...iso(front, j + (t0 + t1) / 2, low + 1), slateTrim);
+  }
+  // Courses across its face, a band of trim under the top, a keystone
+  for (let z = 8; z < GATE_TOP - 4; z += 8) {
+    for (let n = 0; n < strips; n++) {
+      const t = (n + 0.5) / strips * width;
+      if (underside(t) < z) dot(...iso(front, j + t, z), slateCourse);
+    }
+  }
+  line(iso(front, j, GATE_TOP - 4), iso(front, j + width, GATE_TOP - 4), slateTrim);
+  const [kx, ky] = iso(front, j + width / 2, GATE_PEAK);
+  for (let dy = 0; dy < 5; dy++) for (let dx = -1; dx <= 1; dx++) dot(kx + dx, ky - dy, dy === 4 ? slateTrim : columnMid);
+  polygon([iso(i, j, GATE_TOP), iso(front, j, GATE_TOP), iso(front, j + width, GATE_TOP), iso(i, j + width, GATE_TOP)], slateTop);
+  line(iso(front, j, GATE_TOP), iso(front, j + width, GATE_TOP), slateTrim);
+  // Merlons along it
+  for (let m = 0; m < width * 2; m += 2) {
+    const n0 = j + m * 0.5 + 0.08, n1 = n0 + 0.4;
+    block(front - 0.25, n0, front, n1, GATE_TOP, GATE_TOP + 4, slateTrim, slateLeft, slateRight);
+  }
+}
+
+// A buttress against a hall's façade, on the floor tile before it: two stepped piers with sloping tops, between its
+// windows. On the hall's tiles that have no window, away from its door and its corners, where the wall still stands
+// tall enough to need one.
+function drawButtress(i: number, j: number): void {
+  for (const side of ['front-i', 'front-j'] as const) {
+    const [wi, wj] = side === 'front-i' ? [i - 1, j] : [i, j - 1];
+    const index = world.ruinAt.get(keyOf(wi, wj));
+    if (index === undefined) continue;
+    const ruin = world.ruins[index];
+    if (ruin.kind !== 'hall' || ruin.state === 'shell') continue;
+    const along = side === 'front-i' ? j - ruin.j : i - ruin.i, length = wallLength(ruin, side);
+    if (side === 'front-i' ? wi !== ruin.i + ruin.length - 1 : wj !== ruin.j + ruin.depth - 1) continue;
+    if (along % 2 || along < 1 || along >= length - 1) continue;
+    const height = wallTop(ruin, side, along + 0.5) - 6;
+    if (height < 16) continue;
+    const face = side === 'front-i' ? i : j, middle = along + 0.5 + (side === 'front-i' ? ruin.j : ruin.i);
+    const at = (out: number, across: number, z: number): Point => side === 'front-i' ? iso(face + out, middle + across, z) : iso(middle + across, face + out, z);
+    const [frontColor, sideColor] = side === 'front-i' ? [slateRight, slateLeft] : [slateLeft, slateRight];
+    const pier = (out: number, half: number, high: number, low: number) => {
+      polygon([at(0, half, high), at(out, half, low), at(out, half, 0), at(0, half, 0)], sideColor);
+      polygon([at(out, -half, low), at(out, half, low), at(out, half, 0), at(out, -half, 0)], frontColor);
+      polygon([at(0, -half, high), at(out, -half, low), at(out, half, low), at(0, half, high)], slateTop);
+      line(at(out, -half, low), at(out, half, low), slateTrim);
+    };
+    pier(0.2, 0.15, height, height - 5);
+    pier(0.38, 0.17, Math.round(height * 0.5), Math.round(height * 0.5) - 5);
   }
 }
 
@@ -1379,6 +1534,11 @@ function drawTile(i: number, j: number, drawAt: Map<TileKey, TileKey>): void {
   if (debris) { drawingDepth = 1; drawDebris(i, j, debris); drawingDepth = raised; }
   const ruin = world.ruinAt.get(key);
   if (ruin !== undefined && world.ruins[ruin].door === key) { drawingOwner = key + 1; drawRuinDoorway(i, j, world.ruins[ruin]); drawingOwner = 0; }
+  const stairs = world.stairs.get(key);
+  if (stairs) { drawingDepth = 1; drawStairs(i, j, stairs); drawingDepth = raised; }
+  drawingOwner = key + 1; drawButtress(i, j); drawingOwner = 0;
+  const gate = world.gates.get(key);
+  if (gate) { drawingOwner = key + 1; drawGate(gate); drawingOwner = 0; }
   const column = world.columns.get(key);
   if (column) { drawingOwner = key + 1; drawColumn(i, j, column); drawingOwner = 0; }
   else if (world.spires.has(key)) { drawingOwner = key + 1; drawSpire(i, j); drawingOwner = 0; }
