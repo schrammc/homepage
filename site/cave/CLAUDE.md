@@ -341,7 +341,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   button for both, as a tenth wouldn't fit 1400 pixels then; renamed Mine with the coal), Lamp (9, an iron brazier),
   with
   icon, key and cost (green, red when the stock is short; the party's 20 also when the potatoes are short), then a column of two half-height buttons: Inspect (Q)
-  over the speed (F, "Speed 1x" or "Speed 2x", lit turquoise while fast). At 2x the simulation takes twice the
+  over the speed (F, "Speed 1x" or "Speed 2x", lit turquoise while fast). With the Tent tool, R turns the campground. At 2x the simulation takes twice the
   steps per frame (at most five in one, as a gap of more than 250 ms isn't made up for); the camera keeps its
   pace and the menu still pauses. The step costs 0.2–1.6 ms, so doubling it fits the frame easily. Inspect is the default and comes back
   with Q, or by choosing the active tool again (click or key). Above the panel a line of hints, wrapped to
@@ -354,7 +354,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   out. A fire is the exception: it may stand up to half a fire's radius beyond that, 2.25 tiles from ground lit 0.2
   (`FIRE_BEYOND_LIGHT`, `nearLight`), so a new fire can stand about 8.5 tiles from the last one instead of 6.3 and
   pushes the light out further (on five starting bases, 40–50 more spots for a fire). That lit ground has to be a
-  settlement's range: a fire stands within 2.25 tiles of it. A campground (the Tent tool) covers 3 × 2 tiles and needs
+  settlement's range: a fire stands within 2.25 tiles of it. A campground (the Tent tool) covers 3 × 2 tiles (2 × 3 turned, R) and needs
   more light at its centre (0.45, about 4.7 tiles from a fire). A stockpile covers 2 × 2; removing it loses what it holds.
 - **Settlements** (December 2026): every object belongs to one (`object.settlement`, a number), and settlements
   stay apart, so the player runs several small bases rather than one sprawl. Each has its own stock (its stockpiles), one range shared by all its tents (`range.js`: its light, see Range),
@@ -477,7 +477,10 @@ the light pass, the halos around flames and the tent candles dithered against th
   stalks are a cooler green than grass, which the warm light turns olive, so they stand out.
 - **Campgrounds** (December 2026; before, one big ridge tent stood on the 3 × 2 tiles): three small tents
   (`CAMP_TENTS` in `world.js`, `drawCampground` in `static.js`), two on the right with their doors at the +i end and
-  one along the left, turned, with its door at the +j end, so no door faces another tent. Each is one of four kinds
+  one along the left, turned, with its door at the +j end, so no door faces another tent. R turns the campground
+  while placing it, from 3 × 2 to 2 × 3 and back, and the choice is kept for the next one (`tent.turned`; `footprint`
+  gives its size, `campTentsOf` its tents, mirrored across the diagonal, and `doorSpots` where its people come out,
+  mirrored the same way). Starting bases and the camps parties found are never turned. Each is one of four kinds
   (`TENT_MODELS`), chosen by its place (`campTentModel`, not stored, so redraws, loaded games and the candles agree): a
   ridge tent of canvas with a seam and poles; a wall tent, low walls under a pitched fly with a dark hem and a guy line;
   a round tent of dark hides sewn together, with a paler patch or two and poles crossed over its door; and a lean-to,
@@ -804,7 +807,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   the lurkers (their calm included), the fissures (new ones open during a game) with when the next opens, the
   blackdamp on every tile, the camps' names, the tally and what has been seen; about 390 KB, nearly all of it grass and blackdamp. Derived
   things (occupancy, light, ranges, the lurkers' fields, the static layer) are worked out again. A save names its
-  format (`dark-cave`) and version (`SAVE_VERSION`, 14 since the camps' names). Since December 2026 only a save of the current version loads:
+  format (`dark-cave`) and version (`SAVE_VERSION`, 15 since campgrounds can be turned). Since December 2026 only a save of the current version loads:
   saves aren't kept anywhere yet, so a change to the state raises `SAVE_VERSION` without steps to bring older saves
   up to date (until then there were such steps, from version 1 to 11). A save that isn't one, is of another
   version, or is for another cave size is refused before anything is touched ("This game was saved by an older
@@ -875,7 +878,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   do, a lost base included; leaving out the random state is caught). Each game also sends an exploration party into
   the dark, whose lantern goes out as the game is saved, so the lurkers hunt it across the save, and founds a second camp about
   30 tiles away, named, with a trading post in each, with routes both ways for goods the camps have beyond their reserve, so
-  the caravans carry goods across it, and an empty campground in the first camp, so newcomers come (none happened
+  the caravans carry goods across it, and an empty campground in the first camp, turned, so newcomers come (none happened
   to be walking at the save on the five caves; a scratch test with one walking came out the same). On loading, the lurkers' fields are
   worked out from the loaded state at once (`refreshFields`): left to the next step, a caravan's lantern had moved on
   and one cave of five came out different. Also checks that broken, newer and

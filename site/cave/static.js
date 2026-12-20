@@ -2,7 +2,7 @@
 // for raised things, and redrawn only where something changes (redrawAreas) or grass grows (repaintTiles).
 // The frame (render.js) copies the visible part of it each frame and lights it.
 
-import { world, MAP, WALL, WATER, CAMP_TENTS, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, POST_SIZE, MINE_SIZE, GOODS, MINE_HOLDS, hash, keyOf, tileOf, footprint } from './world.js?v=ASSET_VERSION';
+import { world, MAP, WALL, WATER, campTentsOf, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, POST_SIZE, MINE_SIZE, GOODS, MINE_HOLDS, hash, keyOf, tileOf, footprint } from './world.js?v=ASSET_VERSION';
 
 export const HALF_W = 12, HALF_H = 6;          // tiles are 24 x 12 pixels
 export const OX = MAP * HALF_W + 24, OY = 110;  // where tile (0, 0) sits in the static buffer
@@ -429,7 +429,7 @@ function drawSpire(i, j) {
   polygon([[x, y], [x + width, y], [x, y - height]], spireDark);
 }
 
-// A campground over 3 x 2 tiles: three small tents (CAMP_TENTS), each of one of four kinds, so no two camps look
+// A campground over 3 x 2 tiles (or 2 x 3, turned): three small tents (CAMP_TENTS, mirrored when turned), each of one of four kinds, so no two camps look
 // alike, with a dark door at the end that faces open ground. Whether someone lives in one shows by the candle in its
 // door, drawn each frame (render.js), which takes the door's shape from campTentDoor.
 // A ridge tent of canvas, a wall tent (low walls under a pitched roof), a round tent of patched hides and a lean-to,
@@ -459,8 +459,9 @@ export function campTentDoor(tent, model) {
   if (model === 'lean') return [at(width * 0.1, 0), at(width * 0.1, LEAN_HEIGHT * 0.78), at(width * 0.78, 0)];
   return [at(width * 0.28, 0), at(width / 2, CAMP_RIDGE * 0.62), at(width * 0.72, 0)];
 }
-function drawCampground(i, j, variant) {
-  const tents = CAMP_TENTS.map((place, k) => ({ ...place, k, ci: i + place.i, cj: j + place.j }));
+function drawCampground(i, j, campground) {
+  const variant = campground.variant;
+  const tents = campTentsOf(campground).map((place, k) => ({ ...place, k, ci: i + place.i, cj: j + place.j }));
   // Back to front, so a tent further back never covers one in front of it (each tent's i and j extent are
   // `length` and `depth` whichever way it is turned)
   tents.sort((a, b) => (a.ci + a.length / 2 + a.cj + a.depth / 2) - (b.ci + b.length / 2 + b.cj + b.depth / 2));
@@ -823,7 +824,7 @@ function drawTile(i, j, drawAt) {
   if (anchor === undefined) return;
   const object = world.objects.get(anchor), [ai, aj] = tileOf(anchor);
   drawingObject = true;
-  if (object.type === 'tent') drawCampground(ai, aj, object.variant);
+  if (object.type === 'tent') drawCampground(ai, aj, object);
   if (object.type === 'fire') drawFirePit(ai, aj);
   if (object.type === 'pile') drawStockpile(ai, aj, object);
   if (object.type === 'post') drawPost(ai, aj);

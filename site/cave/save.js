@@ -20,7 +20,7 @@ import { world, MAP, seededRandom, generate, rebuildOccupancy, rebuildRifts } fr
 import { refreshFields } from './lurkers.js?v=ASSET_VERSION';
 
 export const SAVE_FORMAT = 'dark-cave';
-export const SAVE_VERSION = 14;
+export const SAVE_VERSION = 15;
 
 // Typed arrays go in as base64 of their bytes: exact, and far shorter than a list of numbers
 const toBase64 = array => {

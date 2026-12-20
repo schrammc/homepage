@@ -29,6 +29,8 @@ useStickCursor();
 // ---------- Tools ----------
 
 let tool = 'inspect', hover = null, dragging = false;
+// Whether the next campground is placed turned, 2 x 3 instead of 3 x 2 (R); kept between placements
+let tentTurned = false;
 // Twice the simulation's pace, for the long waits of a game that is mostly watched (F or the button under Inspect)
 let fast = false;
 function toggleSpeed() {
@@ -47,10 +49,10 @@ const CHOSEN_HINT = 'Click where the party should go. Enter founds a camp where 
 // What each tool builds
 const BUILD = {
   fire: newFire, pile: newPile, field: newField, post: newPost, mine: newMine, forge: newForge, brazier: newBrazier,
-  tent: () => newTent(Math.floor(Math.random() * 4), world.time + 2500),  // empty: newcomers come to it from the dark
+  tent: () => newTent(Math.floor(Math.random() * 4), world.time + 2500, [], tentTurned),  // empty: newcomers come to it from the dark
 };
 
-// What a click on the hovered tile would affect: a tent is centred on the cursor along its length,
+// What a click on the hovered tile would affect: a campground is centred on the cursor along its length,
 // removing targets the whole object under it
 function targetOf(tile) {
   if (tool === 'remove') {
@@ -63,8 +65,12 @@ function targetOf(tile) {
   }
   if (tool === 'iron') return ironTarget(tile);
   if (!BUILD[tool]) return { i: tile.i, j: tile.j, length: 1, depth: 1, type: tool };
+  if (tool === 'tent') {
+    const [length, depth] = footprint({ type: tool, turned: tentTurned });
+    return { i: tentTurned ? tile.i : tile.i - 1, j: tentTurned ? tile.j - 1 : tile.j, length, depth, type: tool, turned: tentTurned };
+  }
   const [length, depth] = footprint({ type: tool });
-  return { i: tool === 'tent' ? tile.i - 1 : tile.i, j: tile.j, length, depth, type: tool };
+  return { i: tile.i, j: tile.j, length, depth, type: tool };
 }
 
 // The Mine tool builds a forge over a magma vent and a mine anywhere else (it is only allowed beside ore or coal): one
@@ -684,7 +690,7 @@ function selectTool(name) {
   if (name === 'post') hint = `${costOf(name)}, one to a settlement. Its caravans carry goods to other trading posts and back, on routes you give them.`;
   if (name === 'brazier') hint = `${costOf(name)}, taken from the stockpiles. It burns coal, lights two tiles further than a fire and burns half an hour when full; one coal mine keeps three going. It can stand up to ${FIRE_BEYOND_LIGHT} tiles beyond a settlement's light.`;
   if (name === 'iron') hint = `A mine (${COSTS.mine} stalks) stands right beside a vein of iron ore (rust-flecked rock) or a seam of coal (black rock) and digs it; a forge (${COSTS.forge} stalks) over a magma vent. A mine needs a crew of ${MINE_CREW}, a forge ${FORGE_CREW}.`;
-  if (name === 'tent') hint = `${costOf(name)}: three small tents, a bed in each. People come in from the dark to free beds while the camp has potatoes to spare, ${FOOD_PER_HEAD} for each of its people, and leave when the food runs out.`;
+  if (name === 'tent') hint = `${costOf(name)}: three small tents, a bed in each. People come in from the dark to free beds while the camp has potatoes to spare, ${FOOD_PER_HEAD} for each of its people, and leave when the food runs out. R turns it.`;
   if (name === 'pile') hint = `Free. Holds up to ${PILE_HOLDS} of one kind of goods, stalks or potatoes; its menu opens once it stands, to choose which.`;
 }
 
@@ -821,6 +827,7 @@ addEventListener('keydown', event => {
   if (event.key === 'Escape') { if (objectMenu !== null) objectMenu = null; else openMenu('main'); return; }
   if (event.key === 'Enter') found();
   if (event.key === 'q' || event.key === 'Q') selectTool('inspect');
+  if ((event.key === 'r' || event.key === 'R') && tool === 'tent') tentTurned = !tentTurned;
   if (event.key === 'f' || event.key === 'F') toggleSpeed();
   if (TOOL_KEYS.has(event.key)) selectTool(TOOL_KEYS.get(event.key));
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's'].includes(event.key)) {

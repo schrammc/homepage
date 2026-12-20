@@ -557,11 +557,12 @@ async function roundtrip(seeds, minutes) {
       rebuildOccupancy();
       world.caravans.push(newCaravan(keyOf(best.i, best.j)));
     }
-    // An empty campground in the first camp, so newcomers walk in from the dark across the save
+    // An empty campground in the first camp, so newcomers walk in from the dark across the save; turned, 2 x 3, so
+    // that is saved too
     empty: for (let a = -6; a <= 6; a++) for (let b = -6; b <= 6; b++) {
-      const target = { i: i + a, j: j + b, length: TENT_LENGTH, depth: TENT_DEPTH };
+      const target = { i: i + a, j: j + b, length: TENT_DEPTH, depth: TENT_LENGTH };
       if (!roomFor(target) || !litToBuild(target) || !lit(target)) continue;
-      world.objects.set(keyOf(target.i, target.j), { ...newTent(1, world.time + 1000), settlement: 1 });
+      world.objects.set(keyOf(target.i, target.j), { ...newTent(1, world.time + 1000, [], true), settlement: 1 });
       rebuildOccupancy();
       break empty;
     }

@@ -162,8 +162,9 @@ export const newForge = (makes = 'tools') => ({ type: 'forge', makes, iron: 0, s
 // `arriving` marks a newcomer still on the way in from the dark (newcomers.js). Its residents eat from the stockpiles
 // near it; `hungrySince` is when it last found none (null while fed).
 export const BEDS_PER_TENT = 3;
-export const newTent = (variant, nextSpawn, residents = []) => ({
-  type: 'tent', variant, nextSpawn, nextMeal: world.time + 60000, hungrySince: null,
+// A campground stands 3 x 2 tiles, or turned, 2 x 3 (`turned`: the player chooses while placing it)
+export const newTent = (variant, nextSpawn, residents = [], turned = false) => ({
+  type: 'tent', variant, turned, nextSpawn, nextMeal: world.time + 60000, hungrySince: null,
   beds: Array.from({ length: BEDS_PER_TENT }, (_, bed) => (residents[bed] ? { ...residents[bed] } : null)),
 });
 // The three small tents on a campground's 3 x 2 tiles, in tiles from its corner: two on the right, one behind the
@@ -174,6 +175,9 @@ export const CAMP_TENTS = [
   { i: 1.6, j: 1.06, length: 1.32, depth: 0.82, alongJ: false },
   { i: 0.12, j: 0.12, length: 0.9, depth: 1.76, alongJ: true },
 ];
+// A turned campground is the same one mirrored across the diagonal, so its doors still face open ground
+const TURNED_CAMP_TENTS = CAMP_TENTS.map(tent => ({ i: tent.j, j: tent.i, length: tent.depth, depth: tent.length, alongJ: !tent.alongJ }));
+export const campTentsOf = campground => (campground.turned ? TURNED_CAMP_TENTS : CAMP_TENTS);
 // What someone looks like; nothing else about them is kept. From the simulation's random numbers for newcomers (so
 // a loaded game goes on the same), from Math.random for the party a player equips.
 const hairColors = ['#3b2a22', '#6b4a2a', '#2a2a2e', '#8a6a3a'];
@@ -272,7 +276,7 @@ export function pay(amount, i, j, settlement, kind = 'stalks') {
 }
 
 const SIZES = { tent: [TENT_LENGTH, TENT_DEPTH], pile: [PILE_SIZE, PILE_SIZE], field: [FIELD_SIZE, FIELD_SIZE], post: [POST_SIZE, POST_SIZE], mine: [MINE_SIZE, MINE_SIZE], forge: [FORGE_SIZE, FORGE_SIZE] };
-export const footprint = object => SIZES[object.type] ?? [1, 1];
+export const footprint = object => (object.type === 'tent' && object.turned ? [TENT_DEPTH, TENT_LENGTH] : SIZES[object.type] ?? [1, 1]);
 
 // Ask the renderer to redraw the tiles under an object, after something about its look changed
 export function redrawObject(key) {

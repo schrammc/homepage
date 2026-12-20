@@ -17,9 +17,11 @@ const WALKING_SPEED = 0.0009;  // tiles per millisecond
 
 // The open tile in front of the tent's entrance, or any open tile next to the tent
 // Where a tent's people come out, in order of preference: the first of these that is open
-export const doorSpots = (i, j) => [[i + TENT_LENGTH, j + 1], [i + TENT_LENGTH, j], [i + 1, j + TENT_DEPTH], [i + 1, j - 1], [i - 1, j]];
+// (a turned campground's, mirrored across the diagonal like its tents)
+const DOOR_OFFSETS = [[TENT_LENGTH, 1], [TENT_LENGTH, 0], [1, TENT_DEPTH], [1, -1], [-1, 0]];
+export const doorSpots = (i, j, turned = false) => DOOR_OFFSETS.map(([a, b]) => (turned ? [i + b, j + a] : [i + a, j + b]));
 function doorOf(anchor) {
-  return doorSpots(...tileOf(anchor)).find(([a, b]) => walkable(a, b)) ?? null;
+  return doorSpots(...tileOf(anchor), world.objects.get(anchor)?.turned).find(([a, b]) => walkable(a, b)) ?? null;
 }
 
 // Set someone on the way to the nearest tile where isGoal holds, ending at `end` if given (a point in
@@ -538,8 +540,8 @@ export function updatePeople(delta) {
   // Residents come out of lit tents, one at a time
   for (const [key, object] of world.objects) {
     if (object.type !== 'tent' || world.time < object.nextSpawn) continue;
-    const [i, j] = tileOf(key);
-    if (!lit({ i, j, length: TENT_LENGTH, depth: TENT_DEPTH })) continue;
+    const [i, j] = tileOf(key), [length, depth] = footprint(object);
+    if (!lit({ i, j, length, depth })) continue;
     const bed = object.beds.findIndex((resident, index) => resident && !resident.arriving && !world.people.some(person => person.tent === key && person.bed === index));
     if (bed < 0) continue;
     object.nextSpawn = world.time + 8000 + world.random() * 8000;

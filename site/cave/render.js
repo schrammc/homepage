@@ -2,7 +2,7 @@
 // map, then the glowing things (flames, embers, fungus, eyes), crops and people are added on top, then what the
 // cursor shows. Also the camera and the view's size.
 
-import { world, MAP, PILE_SIZE, TENT_LENGTH, TENT_DEPTH, CAMP_TENTS, hash, keyOf, tileOf, fires } from './world.js?v=ASSET_VERSION';
+import { world, MAP, PILE_SIZE, campTentsOf, footprint, hash, keyOf, tileOf, fires } from './world.js?v=ASSET_VERSION';
 import { WORKING, FORGE_CREW, canWork } from './people.js?v=ASSET_VERSION';
 import { standing } from './lurkers.js?v=ASSET_VERSION';
 import { updateExplored } from './explored.js?v=ASSET_VERSION';
@@ -332,8 +332,8 @@ export function render(now, overlay, between, drawOver) {
       return { depth: depthOf(i, j), draw: () => drawVent(i, j, now) };
     }),
     ...[...world.objects].filter(([, object]) => object.type === 'tent').map(([key, tent]) => {
-      const [i, j] = tileOf(key);
-      return { depth: depthOf(i + TENT_LENGTH - 1, j + TENT_DEPTH - 1), draw: () => drawCandles(i, j, tent, now) };
+      const [i, j] = tileOf(key), [length, depth] = footprint(tent);
+      return { depth: depthOf(i + length - 1, j + depth - 1), draw: () => drawCandles(i, j, tent, now) };
     }),
     ...world.people.map(person => {
       // People move in steps; drawing them part of the way along keeps their walk smooth
@@ -514,7 +514,7 @@ const CANDLE_GOES_OUT_SECONDS = 60, CANDLE_LIGHTS_SECONDS = 3;
 const candleWarm = rgb('#ffa847'), candleCore = rgb('#ffe7a3'), candleEmber = rgb('#a8401c');
 const candles = new WeakMap();
 function candleLevels(i, j, tent) {
-  const lightHere = lightAt(i + TENT_LENGTH / 2, j + TENT_DEPTH / 2) >= LIGHT_TO_WORK_IN;
+  const [length, depth] = footprint(tent), lightHere = lightAt(i + length / 2, j + depth / 2) >= LIGHT_TO_WORK_IN;
   let levels = candles.get(tent);
   if (!levels) { levels = { at: world.time, of: tent.beds.map(resident => (resident && !resident.arriving && lightHere ? 1 : 0)) }; candles.set(tent, levels); }
   const seconds = Math.max(0, world.time - levels.at) / 1000;
@@ -527,9 +527,9 @@ function candleLevels(i, j, tent) {
 }
 
 function drawCandles(i, j, tent, now) {
-  const layer = depthOf(i + TENT_LENGTH - 1, j + TENT_DEPTH - 1);
+  const [length, depth] = footprint(tent), layer = depthOf(i + length - 1, j + depth - 1), places = campTentsOf(tent);
   candleLevels(i, j, tent).forEach((level, bed) => {
-    if (level > 0) drawCandle({ ...CAMP_TENTS[bed], ci: i + CAMP_TENTS[bed].i, cj: j + CAMP_TENTS[bed].j }, campTentModel(i, j, bed), level, layer, now, bed);
+    if (level > 0) drawCandle({ ...places[bed], ci: i + places[bed].i, cj: j + places[bed].j }, campTentModel(i, j, bed), level, layer, now, bed);
   });
 }
 

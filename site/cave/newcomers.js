@@ -7,7 +7,7 @@
 // the same way and is gone. On the way either can be taken by lurkers (lurkers.js treats them like caravans, with a
 // one strike enough), which on a walk this short is rare.
 
-import { world, tileOf, walkable, newLooks, bedsOf, food, TENT_LENGTH, TENT_DEPTH } from './world.js?v=ASSET_VERSION';
+import { world, tileOf, walkable, newLooks, bedsOf, food, footprint } from './world.js?v=ASSET_VERSION';
 import { lightAt, lit, LIGHT_TO_WORK_IN } from './light.js?v=ASSET_VERSION';
 import { settlementRangeTiles } from './range.js?v=ASSET_VERSION';
 import { findPath, waypoints, walkingDistances } from './paths.js?v=ASSET_VERSION';
@@ -28,7 +28,7 @@ const between = ([low, high]) => (low + world.random() * (high - low)) * 1000;
 // The settlements with a campground
 const settlements = () => [...new Set([...world.objects.values()].filter(object => object.type === 'tent').map(object => object.settlement))];
 
-const doorOf = key => doorSpots(...tileOf(key)).find(([a, b]) => walkable(a, b)) ?? null;
+const doorOf = key => doorSpots(...tileOf(key), world.objects.get(key)?.turned).find(([a, b]) => walkable(a, b)) ?? null;
 
 // The free beds in the settlement's campgrounds, other than `except`'s, each with a door to walk in by: [{ key, bed,
 // door }], one per campground. A newcomer comes only to a lit one; someone whose tent went takes any.
@@ -36,8 +36,8 @@ function freeBeds(settlement, except = null, needsLight = true) {
   const found = [];
   for (const [key, object] of world.objects) {
     if (object.type !== 'tent' || object.settlement !== settlement || key === except) continue;
-    const [i, j] = tileOf(key);
-    if (needsLight && !lit({ i, j, length: TENT_LENGTH, depth: TENT_DEPTH })) continue;
+    const [i, j] = tileOf(key), [length, depth] = footprint(object);
+    if (needsLight && !lit({ i, j, length, depth })) continue;
     const bed = object.beds.indexOf(null), door = doorOf(key);
     if (bed >= 0 && door) found.push({ key, bed, door });
   }

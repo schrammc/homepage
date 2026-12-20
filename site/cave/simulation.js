@@ -203,7 +203,7 @@ export function buildStartingBase(fireI, fireJ, supplies = { stalks: Math.floor(
   const covers = (target, i, j) => target && i >= target.i && i < target.i + target.length && j >= target.j && j < target.j + target.depth;
   const doorReachesFire = (tent, building) => {
     const open = (i, j) => walkable(i, j) && !covers(tent, i, j) && !covers(building, i, j) && lightAt(i, j) >= LIGHT_TO_WORK_IN;
-    const door = doorSpots(tent.i, tent.j).find(([i, j]) => walkable(i, j) && !covers(building, i, j));
+    const door = doorSpots(tent.i, tent.j, tent.turned).find(([i, j]) => walkable(i, j) && !covers(building, i, j));
     if (!door || !open(...door)) return false;
     const seen = new Set([keyOf(...door)]);
     let frontier = [door];
