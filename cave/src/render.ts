@@ -12,7 +12,7 @@ import type { Newcomer } from './newcomers.ts';
 import type { SampleRegion } from './light.ts';
 import type { Color, PlacedTent, Point, RiftPixel, TentModel } from './static.ts';
 import { WORKING, FORGE_CREW, MINE_CREW, canWork } from './people.ts';
-import { standing } from './lurkers.ts';
+import { standing, isBrute } from './lurkers.ts';
 import { updateExplored } from './explored.ts';
 import { lightAt, LIGHT_TO_WORK_IN, updateFrameLight, frameLight, frameDamp, fireStrength, SAMPLES, MARGIN, GRID } from './light.ts';
 import { stirring } from './blackdamp.ts';
@@ -813,6 +813,10 @@ function drawCandle(tent: PlacedTent, model: TentModel, level: number, layer: nu
 // dips. It hides behind walls like the eyes always did, without a ghost: it isn't the player's.
 const lurkerRows = ['....b..b', 'b...bebe', '.bbbbbbb', '.bbbbbb.'];
 const lurkerLegs = [['.b.b.b.b'], ['b.b.b.b.']], lurkerStanding = ['.bb..bb.'];
+// A brute (lurkers.ts) half as big again, 12 x 7: a hump over its shoulders, horns, a heavy head carried low, a
+// thick tail, two rows of legs; its eyes glow wider. Its legs move slower, a heavier gait.
+const bruteRows = ['........b..b', 'b......bbebe', '.b..bbbbbbbb', '.bbbbbbbbbbb', '..bbbbbbbbb.'];
+const bruteLegs = [['..b..b.b..b.', '.b...b.b...b'], ['...b.b...b.b', '..b..b...b..']], bruteStanding = ['..bb...bb...', '..bb...bb...'];
 const lurkerBody = rgb('#141118');
 function drawLurker(lurker: Lurker, i: number, j: number, now: number) {
   if (lurker.state === 'den') { drawEyesInWindow(lurker, now); return; }
@@ -821,22 +825,25 @@ function drawLurker(lurker: Lurker, i: number, j: number, now: number) {
   if (sx < -8 || sy < -8 || sx > VIEW_W + 8 || sy > VIEW_H + 8) return;
   const body = shadedByLight(lightAt(i - 0.5, j - 0.5))(lurkerBody);
   const depth = depthOf(Math.floor(i), Math.floor(j)) + 1;
-  const still = standing(lurker) || reducedMotion;
-  const rows = [...lurkerRows, ...(still ? lurkerStanding : lurkerLegs[Math.floor(now / 160) % 2])];
+  const still = standing(lurker) || reducedMotion, brute = isBrute(lurker);
+  const rows = brute
+    ? [...bruteRows, ...(still ? bruteStanding : bruteLegs[Math.floor(now / 240) % 2])]
+    : [...lurkerRows, ...(still ? lurkerStanding : lurkerLegs[Math.floor(now / 160) % 2])];
+  const half = brute ? 6 : 4, headFrom = brute ? 7 : 4;
   const dipping = lurker.state === 'feed' && !reducedMotion && Math.floor(now / 300) % 2 === 1;
   const blinking = !reducedMotion && (now + lurker.phase) % 5200 < 160;
   const eyes: [number, number][] = [];
   rows.forEach((row, r) => {
     for (let c = 0; c < row.length; c++) {
       if (row[c] === '.') continue;
-      const px = sx - 4 + (lurker.facing > 0 ? c : row.length - 1 - c);
-      const py = sy - rows.length + r + (dipping && r < 2 && c >= 4 ? 1 : 0);
+      const px = sx - half + (lurker.facing > 0 ? c : row.length - 1 - c);
+      const py = sy - rows.length + r + (dipping && r < 2 && c >= headFrom ? 1 : 0);
       if (row[c] === 'e') { if (!blinking) eyes.push([px, py]); else put(px, py, body, 1, depth); }
       else put(px, py, body, 1, depth);
     }
   });
   for (const [px, py] of eyes) put(px, py, eyeColor, 1, depth);
-  if (eyes.length) glow((eyes[0][0] + eyes[1][0]) / 2, eyes[0][1], eyeColor, 3, 0.22, depth);
+  if (eyes.length) glow((eyes[0][0] + eyes[1][0]) / 2, eyes[0][1], eyeColor, brute ? 4.5 : 3, brute ? 0.3 : 0.22, depth);
 }
 
 // A lurker resting in a ruined house (ruins.ts) is seen only by an eye in one of the house's windows, a different one

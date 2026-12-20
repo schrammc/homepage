@@ -10,6 +10,7 @@
 import { world, fires, seededRandom, tileOf, keyOf } from './world.ts';
 import type { BuildingType } from './world.ts';
 import type { Lurker, LurkerState } from './lurkers.ts';
+import { isBrute } from './lurkers.ts';
 import { fireStrength } from './light.ts';
 import { iso } from './static.ts';
 import { stirring } from './blackdamp.ts';
@@ -380,7 +381,7 @@ export function updateSound(): void {
     if (lurker.state === 'feed' || lurker.state === 'strike') { if (snarl(x, y, 1)) nextSnarl = now + between(2, 4); continue; }
     const settles = lurker.state === 'lurk' && random() < 0.5;
     if (!settles && lurker.state !== 'hunt') continue;
-    if (growl(x, y, settles ? 0.7 : 1)) nextSnarl = now + between(4, 9);
+    if (growl(x, y, settles ? 0.7 : 1, isBrute(lurker))) nextSnarl = now + between(4, 9);
   }
 
   // A building brought down: one of three crashes, at random. A caravan struck by a pack: blows on the donkey's
@@ -429,11 +430,12 @@ function pop(time: number, loudness: number, pan: number): void {
 }
 
 // A growl: a buzzing low voice with a wavering pitch, rough like a throat, and breath over it
-function growl(x: number, y: number, level: number): boolean {
+// A brute's growl is deeper and longer
+function growl(x: number, y: number, level: number, brute = false): boolean {
   const context = built();
   const out = placed(x, y, level);
   if (!out) return false;
-  const time = context.currentTime + 0.02, length = between(1.1, 1.9), base = between(70, 105);
+  const time = context.currentTime + 0.02, length = between(1.1, 1.9) * (brute ? 1.4 : 1), base = between(70, 105) * (brute ? 0.6 : 1);
   const end = time + length + 0.1;
 
   const envelope = context.createGain();

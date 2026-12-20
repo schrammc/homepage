@@ -9,6 +9,9 @@
 // Packs of them stalk and strike caravans travelling in the dark, and newcomers walking in or out (see the Caravans
 // section below).
 //
+// In the settlements and cities of the dwarves live brutes, a bigger kind that does twice the harm, but keeps to its
+// site: it never sets foot outside it, not even after prey (see Brutes below).
+//
 // They walk by flow fields shared by all of them (see paths.js): toward the edge of the light, toward the
 // buildings left in the dark, and, while there is a reason, back to the dark for one caught in the light, to a party
 // whose lantern went out, and out from the camps' light, where newcomers are safe. They are worked out again every
@@ -36,7 +39,28 @@ export interface Lurker {
   calmUntil?: number;
   // The ruin it rests in, while its state is 'den' (ruins.ts): it is inside, and its eyes show in a window
   den?: number;
+  // A brute's site of ruins, which it never leaves (an index into world.ruinSites); ordinary lurkers have none
+  home?: number;
 }
+
+// ---------- Brutes ----------
+//
+// The medium and large sites (settlements and cities, not outposts) each have a few brutes: lurkers half as big
+// again, which gnaw buildings down and eat potatoes twice as fast and strike a caravan twice as hard. They don't
+// leave their site, not to hunt, raid, stalk or flee: at its edge they stop and wait. So a city is dangerous ground,
+// but a camp outside it is safe from them. Two to a settlement, three to a city.
+const BRUTES_IN: Record<number, number> = { 19: 2, 31: 3 };
+export const isBrute = (lurker: Lurker): boolean => lurker.home !== undefined;
+const harmOf = (lurker: Lurker): number => (isBrute(lurker) ? 2 : 1);
+// Whether (i, j) is ground a lurker may go: anywhere for most, its own site (and the tile round it, where the site
+// was cut a little wider) for a brute
+export function mayGo(lurker: Lurker, i: number, j: number): boolean {
+  if (lurker.home === undefined) return true;
+  const site = world.ruinSites[lurker.home];
+  return i >= site.i - 1 && j >= site.j - 1 && i <= site.i + site.size && j <= site.j + site.size;
+}
+// A step, or null where it would take a brute out of its site
+const within = (lurker: Lurker, step: TileStep | null): TileStep | null => (step && mayGo(lurker, step[0], step[1]) ? step : null);
 // Someone the lurkers stalk and strike on the way through the dark: a caravan, or a newcomer walking in or out
 export type Traveller = Caravan | Newcomer;
 
@@ -178,7 +202,9 @@ function updateFields(): void {
   if (toParty && world.lurkers) {
     const field = toParty, costAt = (lurker: Lurker) => field[keyOf(Math.floor(lurker.i), Math.floor(lurker.j))];
     const hunting = world.lurkers.filter(lurker => lurker.state === 'hunt').length;
-    const nearest = world.lurkers.filter(lurker => lurker.state !== 'hunt' && lurker.state !== 'flee' && Number.isFinite(costAt(lurker)))
+    // A brute only for a party lost in its own site
+    const inReach = (lurker: Lurker) => !isBrute(lurker) || lost.some(party => mayGo(lurker, Math.floor(party.i), Math.floor(party.j)));
+    const nearest = world.lurkers.filter(lurker => lurker.state !== 'hunt' && lurker.state !== 'flee' && Number.isFinite(costAt(lurker)) && inReach(lurker))
       .sort((a, b) => costAt(a) - costAt(b)).slice(0, Math.max(0, HUNTERS - hunting));
     for (const lurker of nearest) { lurker.state = 'hunt'; lurker.next = null; lurker.prey = null; }
   }
@@ -256,6 +282,19 @@ function placeLurkers(): void {
       });
     }
   });
+  // And the brutes, anywhere in the dark of their site
+  world.ruinSites.forEach((site, home) => {
+    const ground: TileStep[] = [];
+    for (let i = site.i; i < site.i + site.size; i++) for (let j = site.j; j < site.j + site.size; j++) if (dark(i, j)) ground.push([i, j]);
+    for (let n = 0; n < (BRUTES_IN[site.size] ?? 0) && ground.length; n++) {
+      const [i, j] = ground.splice(Math.floor(world.random() * ground.length), 1)[0];
+      world.lurkers!.push({
+        i: i + 0.5, j: j + 0.5, fromI: i + 0.5, fromJ: j + 0.5, next: null, facing: world.random() < 0.5 ? -1 : 1,
+        state: 'rest', until: world.time + between(REST_SECONDS), withdrawing: 0, prey: null, nextBite: 0,
+        roaming: 0, heading: [0, 0], phase: world.random() * 6000, home,
+      });
+    }
+  });
 }
 
 // Bring a building down: gone, and everything that stood on it or depended on it with it
@@ -283,12 +322,12 @@ function feed(lurker: Lurker, delta: number): boolean {
     if (world.time >= lurker.nextBite) {
       object.potatoes--;
       world.tally.lurkersAte++;
-      lurker.nextBite = world.time + EATS_EVERY;
+      lurker.nextBite = world.time + EATS_EVERY / harmOf(lurker);
       redrawObject(key);
     }
     return true;
   }
-  object.gnawed = (object.gnawed ?? 0) + delta / 1000 / TOUGHNESS[object.type];
+  object.gnawed = (object.gnawed ?? 0) + delta / 1000 / TOUGHNESS[object.type] * harmOf(lurker);
   if (object.gnawed >= 1) { destroy(key); return false; }
   return true;
 }
@@ -312,7 +351,7 @@ function roamStep(lurker: Lurker, i: number, j: number): TileStep | null {
   const [hi, hj] = lurker.heading, options: [number, number, number][] = [];
   let total = 0;
   for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
-    if ((!a && !b) || !dark(i + a, j + b)) continue;
+    if ((!a && !b) || !dark(i + a, j + b) || !mayGo(lurker, i + a, j + b)) continue;
     if (a && b && (!dark(i + a, j) || !dark(i, j + b))) continue;
     const along = a * hi + b * hj;
     if ((hi || hj) && along < 0) continue;
@@ -352,13 +391,13 @@ function updateLurker(lurker: Lurker, delta: number): void {
     if (dark(ti, tj)) { lurker.state = 'withdraw'; lurker.withdrawing = WITHDRAW_STEPS; return; }
     // With nowhere to run (the dark more than FLEES_AT_MOST away, or walled in by what was built) it tries again
     // every step, until the light goes or the fields change
-    lurker.next = downhill(fleeField(), ti, tj);
+    lurker.next = within(lurker, downhill(fleeField(), ti, tj));
   } else if (lurker.state === 'approach') {
-    lurker.next = downhill(toEdge!, ti, tj, dark);
+    lurker.next = within(lurker, downhill(toEdge!, ti, tj, dark));
     if (!lurker.next) { lurker.state = 'lurk'; lurker.until = world.time + between(LURK_SECONDS); }
   } else if (lurker.state === 'raid') {
     if (!toPrey || !Number.isFinite(toPrey[tile])) { lurker.state = 'rest'; lurker.until = world.time; return; }
-    lurker.next = downhill(toPrey, ti, tj, dark);
+    lurker.next = within(lurker, downhill(toPrey, ti, tj, dark));
     if (!lurker.next) {
       lurker.prey = preyAt(tile);
       lurker.state = lurker.prey === null ? 'rest' : 'feed';
@@ -378,30 +417,31 @@ function updateLurker(lurker: Lurker, delta: number): void {
       lurker.state = 'rest'; lurker.until = world.time + between(REST_SECONDS);
       return;
     }
-    lurker.next = downhill(toParty, ti, tj, dark);
-    if (!lurker.next) lurker.next = [Math.floor(party.i), Math.floor(party.j)];
+    lurker.next = within(lurker, downhill(toParty, ti, tj, dark) ?? [Math.floor(party.i), Math.floor(party.j)]);
+    // A brute at the edge of its site lets it go
+    if (!lurker.next) { lurker.state = 'rest'; lurker.until = world.time + between(REST_SECONDS); }
   } else if (lurker.state === 'stalk') {
     // Up to the edge of the lantern's light and along with it; the pack gathers there (see gatherPacks)
     if (!toCaravan || !Number.isFinite(toCaravan[tile])) { lurker.state = 'rest'; lurker.until = world.time + between(ROAM_REST_SECONDS); return; }
-    lurker.next = downhill(toCaravan, ti, tj, dark);
+    lurker.next = within(lurker, downhill(toCaravan, ti, tj, dark));
   } else if (lurker.state === 'strike') {
     const caravan = nearestCaravan(lurker);
     if (!caravan || world.time >= lurker.until) { runOff(lurker); return; }
     const distance = Math.hypot(caravan.i - lurker.i, caravan.j - lurker.j);
-    if (distance < STRIKES_WITHIN) { strike(caravan); return; }
+    if (distance < STRIKES_WITHIN) { strike(caravan, lurker); return; }
     // The last stretch straight at it, the rest by the field (which may not exist yet: a newcomer or caravan can come
     // out into the dark between two workings-out of the fields)
     const straight: TileStep = [Math.floor(caravan.i), Math.floor(caravan.j)];
-    lurker.next = distance < 2 || !toCaravan ? straight : downhill(toCaravan, ti, tj, unsheltered) ?? straight;
+    lurker.next = within(lurker, distance < 2 || !toCaravan ? straight : downhill(toCaravan, ti, tj, unsheltered) ?? straight);
   } else if (lurker.state === 'feed') {
     if (!feed(lurker, delta)) { lurker.prey = null; lurker.state = 'rest'; lurker.until = world.time + 1000; }
   } else if (lurker.state === 'withdraw') {
-    lurker.next = lurker.withdrawing-- > 0 ? awayFromLight(ti, tj) : null;
+    lurker.next = lurker.withdrawing-- > 0 ? within(lurker, awayFromLight(ti, tj)) : null;
     if (!lurker.next) { lurker.state = 'rest'; lurker.until = world.time + between(REST_SECONDS); }
   } else if (lurker.state === 'nest') {
     // To the nearest house with room; on its doorstep, inside, if there is still room
     if (!toDen || !Number.isFinite(toDen[tile])) { lurker.state = 'rest'; lurker.until = world.time + between(ROAM_REST_SECONDS); return; }
-    lurker.next = downhill(toDen, ti, tj, dark);
+    lurker.next = within(lurker, downhill(toDen, ti, tj, dark));
     if (!lurker.next) {
       const den = denAt(tile);
       if (den === null) { lurker.state = 'rest'; lurker.until = world.time + between(ROAM_REST_SECONDS); return; }
@@ -450,19 +490,20 @@ function gatherPacks(): void {
   }
 }
 
-// A strike lands: the caravan is hurt and loses part of what it set out with; the whole pack runs off
-function strike(caravan: Traveller): void {
+// A strike lands: the caravan is hurt and loses part of what it set out with, twice as much where a brute struck;
+// the whole pack runs off
+function strike(caravan: Traveller, striker: Lurker): void {
   if (isNewcomer(caravan)) {
     for (const lurker of world.lurkers!) if (lurker.state === 'strike' && Math.hypot(caravan.i - lurker.i, caravan.j - lurker.j) < PACK_CLOSE * 2) runOff(lurker);
     world.fallen.push({ type: 'newcomer', i: caravan.i, j: caravan.j, settlement: caravan.settlement, leaving: caravan.leaving });
     newcomerTaken(caravan);
     return;
   }
-  caravan.health = Math.max(0, (caravan.health ?? 1) - STRIKE_HARM);
+  caravan.health = Math.max(0, (caravan.health ?? 1) - STRIKE_HARM * harmOf(striker));
   caravan.safeUntil = world.time + STRUCK_GAP;
   let taken = 0;
   for (const kind of GOODS) {
-    const lost = Math.min(caravan.cargo[kind], Math.round((caravan.setOutWith?.[kind] ?? caravan.cargo[kind]) * STRIKE_TAKES));
+    const lost = Math.min(caravan.cargo[kind], Math.round((caravan.setOutWith?.[kind] ?? caravan.cargo[kind]) * STRIKE_TAKES * harmOf(striker)));
     caravan.cargo[kind] -= lost; taken += lost;
   }
   world.tally.caravanStrikes++; world.tally.lurkersTook += taken;

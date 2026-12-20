@@ -156,6 +156,8 @@ export interface World {
   gates: Map<TileKey, Gate>;
   pits: Set<TileKey>;
   ruinStyle: RuinStyle;
+  // Where each site of ruins lies, its corner and size, for the brutes that keep to theirs (lurkers.ts)
+  ruinSites: { i: number; j: number; size: number }[];
   objectChanges: number;
   lightChanges: number;
   redraw: Footprint[];
@@ -234,6 +236,7 @@ export const world: World = {
   // The sealed pit before a city's great hall, by the tile whose back corner is its middle
   pits: new Set(),
   ruinStyle: 'none',
+  ruinSites: [],
   // Counters that derived things check to know when to update: objectChanges counts changes to which objects
   // stand where (ranges, paths), lightChanges anything that moves the light (a fire built, removed, burning
   // down or fed). Kept apart because the light changes nearly every step while fires burn low, and a tent's

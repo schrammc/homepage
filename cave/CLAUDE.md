@@ -42,7 +42,8 @@ uses it.
   sets.
 - `ruins.ts` – the dwarves' ruins: outposts, settlements or cities laid over the cave from the seed, their buildings,
   paving, columns, windows and what lies about.
-- `lurkers.ts` – the creatures of the dark: lurking at the edge of the light, raiding what is left in the dark.
+- `lurkers.ts` – the creatures of the dark: lurking at the edge of the light, raiding what is left in the dark; the
+  brutes that keep to the ruins.
 - `blackdamp.ts` – the blackdamp: fissures that breathe a dark fog, its density, the surges, new fissures opening.
 - `paths.ts` – finding the way: A* on the tile grid, straightened into waypoints; walking distances and flow fields.
 - `tools/colony.ts` – a grown colony for the stress check.
@@ -864,6 +865,18 @@ the light pass, the halos around flames and the tent candles dithered against th
   When anyone walks within 10 tiles of the house (`WATCHES_WITHIN`: a party, caravan, newcomer or resident), it
   watches them: the eye goes to the window nearest them and follows them from window to window. Everything else still
   reaches it there: light on the doorstep sends it running, a building in the dark or a caravan draws it out.
+  **Brutes** (December 2026): the settlements and cities (not the outposts) have a bigger kind of lurker, two to a
+  settlement and three to a city (`BRUTES_IN`), placed in the dark of their site at the start over and above the
+  rest: half as big again (12 × 7, a hump, horns, a heavy head carried low and a thick tail, wider glowing eyes, a
+  slower gait; `bruteRows` in render.ts), a deeper, longer growl. They do twice the harm (`harmOf`): they gnaw a
+  building down and eat potatoes twice as fast, and a caravan they strike loses 68 % of its health and 60 % of its
+  goods. But they never leave their site (`lurker.home`, an index into `world.ruinSites`; `mayGo`, `within`): not to
+  raid, hunt a lost party, stalk or strike a caravan, or flee the light; at its edge (one tile past the site, where it
+  was cut wider) they stop and wait, and none is sent after a party lost outside it. So a ruined city is dangerous
+  ground, and a camp outside it is safe from them. In a test with a dead fire just inside and just outside each site,
+  on three caves over ten minutes, no brute stood outside its site once and every fire inside fell; the balance check
+  came out the same on four caves. They rest in the ruins like the others. Saves keep `home` with the lurker
+  (`SAVE_VERSION` 18).
 - **Caravan raids** (`lurkers.ts`, December 2026): a caravan travelling over ground not lit 0.2 by fires and vents
   (`placeLitAt`; its own lantern doesn't count) draws lurkers within 14 steps of it (`STALKS_WITHIN`): they stalk it
   through the dark, keeping out of its lantern, a little faster than it walks. Once three or more stalkers are within
@@ -1009,7 +1022,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   the lurkers (their calm included), the fissures (new ones open during a game) with when the next opens, the
   blackdamp on every tile, the camps' names, the tally and what has been seen; about 390 KB, nearly all of it grass and blackdamp. Derived
   things (occupancy, light, ranges, the lurkers' fields, the static layer) are worked out again. A save names its
-  format (`dark-cave`) and version (`SAVE_VERSION`, 17 since the lurkers' dens). Since December 2026 only a save of the current version loads:
+  format (`dark-cave`) and version (`SAVE_VERSION`, 18 since the brutes). Since December 2026 only a save of the current version loads:
   saves aren't kept anywhere yet, so a change to the state raises `SAVE_VERSION` without steps to bring older saves
   up to date (until then there were such steps, from version 1 to 11). A save that isn't one, is of another
   version, or is for another cave size is refused before anything is touched ("This game was saved by an older

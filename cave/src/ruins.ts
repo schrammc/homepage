@@ -85,6 +85,7 @@ export function generateRuins(start: [number, number]): void {
   world.paving = new Uint8Array(MAP * MAP);
   world.columns = new Map();
   world.debris = new Map();
+  world.ruinSites = [];
   world.stairs = new Map();
   world.gates = new Map();
   world.pits = new Set();
@@ -105,6 +106,7 @@ export function generateRuins(start: [number, number]): void {
       if (style === 'settlements') laySettlement(site);
       if (style === 'cities') layCity(site);
       placed.push(site);
+      world.ruinSites.push({ i, j, size });
       break;
     }
   }
