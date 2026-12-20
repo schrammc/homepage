@@ -7,11 +7,11 @@
 // the same way and is gone. On the way either can be taken by lurkers (lurkers.js treats them like caravans, with a
 // one strike enough), which on a walk this short is rare.
 
-import { world, tileOf, walkable, newLooks, bedsOf, food, footprint } from './world.js?v=ASSET_VERSION';
-import { lightAt, lit, LIGHT_TO_WORK_IN } from './light.js?v=ASSET_VERSION';
-import { settlementRangeTiles } from './range.js?v=ASSET_VERSION';
-import { findPath, waypoints, walkingDistances } from './paths.js?v=ASSET_VERSION';
-import { doorSpots } from './people.js?v=ASSET_VERSION';
+import { world, tileOf, walkable, newLooks, bedsOf, food, footprint } from './world.js';
+import { lightAt, lit, LIGHT_TO_WORK_IN } from './light.js';
+import { settlementRangeTiles } from './range.js';
+import { findPath, waypoints, walkingDistances } from './paths.js';
+import { doorSpots } from './people.js';
 
 const NEWCOMER_SPEED = 0.0007;          // tiles per millisecond: a little slower than a worker, carrying their things
 const COMES_FROM = [20, 30];            // steps from the camp's light

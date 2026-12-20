@@ -1,1 +1,4 @@
 .DS_Store
+# The cave is built into the site by the deploy (cave/, npm run build)
+/site/cave/
+node_modules/

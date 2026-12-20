@@ -7,11 +7,11 @@
 // Sound is on by default, but browsers only allow it after a click or a key, so it starts with the first
 // one. M or Settings in the menu turns it off, and the choice is remembered. It stops in a hidden tab.
 
-import { world, fires, seededRandom, tileOf } from './world.js?v=ASSET_VERSION';
-import { fireStrength } from './light.js?v=ASSET_VERSION';
-import { iso } from './static.js?v=ASSET_VERSION';
-import { stirring } from './blackdamp.js?v=ASSET_VERSION';
-import { camera, VIEW_W, VIEW_H } from './render.js?v=ASSET_VERSION';
+import { world, fires, seededRandom, tileOf } from './world.js';
+import { fireStrength } from './light.js';
+import { iso } from './static.js';
+import { stirring } from './blackdamp.js';
+import { camera, VIEW_W, VIEW_H } from './render.js';
 
 // Its own random numbers: Math.random is seeded in the snapshot check, and sound must not change the picture
 const random = seededRandom(Date.now() % 2147483647);

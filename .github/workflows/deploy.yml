@@ -13,11 +13,26 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # The cave game is a Vite project in cave/, built into site/cave/ (not in git)
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cave/package-lock.json
+
+      - name: Build the cave
+        working-directory: cave
+        run: |
+          npm ci
+          npm run build
+
       # Cache busting: give stylesheet and script URLs the commit hash, so
       # browsers load the new files on every deploy instead of a cached copy.
       # Scripts too, because ES modules import each other with the same ?v=.
+      # Not in the cave, whose built files carry a hash of their own in their names.
       - name: Version asset URLs
-        run: find site \( -name '*.html' -o -name '*.js' \) -exec sed -i "s/ASSET_VERSION/${GITHUB_SHA::8}/g" {} +
+        run: find site -path site/cave -prune -o \( -name '*.html' -o -name '*.js' \) -exec sed -i "s/ASSET_VERSION/${GITHUB_SHA::8}/g" {} +
 
       - name: Deploy via FTP
         uses: pressidium/lftp-mirror-action@v1
@@ -37,8 +52,7 @@ jobs:
           ignoreFile: '.lftp_ignore'
           # --delete removes remote files that are no longer in the build,
           # replacing the separate wipe step so the site is never left empty.
-          # CLAUDE.md files are notes for working on the code, not part of the site,
-          # and cave/tools/ holds development scripts for the cave.
+          # CLAUDE.md files are notes for working on the code, not part of the site.
           # Written with '=' because the action splits options on spaces and would
           # otherwise turn the pattern itself into a flag.
-          options: '--verbose --delete --exclude-glob=CLAUDE.md --exclude-glob=*/CLAUDE.md --exclude-glob=cave/tools/'
+          options: '--verbose --delete --exclude-glob=CLAUDE.md --exclude-glob=*/CLAUDE.md'

@@ -7,21 +7,21 @@
 // people.js and their range in range.js; the static layer is drawn in static.js and each
 // frame in render.js, the sound made in sound.js. It opens on the menu (title.js), which Escape brings back.
 
-import { world, PILE_HOLDS, COSTS, FOOD_COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newTent, newPost, newMine, newForge, newBrazier, besideVein, goodsIn, TOOL_COSTS, FORGE_SIZE, MINE_HOLDS, FORGE_HOLDS_IRON, FORGE_MAKES, IRON_PER_PIECE, stock, food, pay, fieldOnSoil, walkable, toClear, redrawObject, bedsOf, BEDS_PER_TENT, campName, suggestName, NAME_LONGEST } from './world.js?v=ASSET_VERSION';
-import { lit, litToBuild, inPlaceLight, nearLight, fieldLight, GRASS_GROWS_ABOVE, FIRE_BEYOND_LIGHT } from './light.js?v=ASSET_VERSION';
-import { STEP, step, foundCamp, FIRST_LEAVES_AFTER, EATS_EVERY, residentsIn } from './simulation.js?v=ASSET_VERSION';
-import { rehome, takeResidents, anyoneLeft, FOOD_PER_HEAD } from './newcomers.js?v=ASSET_VERSION';
-import { MINE_CREW, FORGE_CREW, crewOf } from './people.js?v=ASSET_VERSION';
-import { newParty, sendParty, partyAt, PARTY_LIGHT_SECONDS, PARTY_REFILLS } from './parties.js?v=ASSET_VERSION';
-import { newCaravan, caravanAt, caravansOf, postOf, plan, CARAVANS_PER_POST, CARAVAN_COSTS, GOODS, STACK, KEEPS, HEALS_SECONDS } from './caravans.js?v=ASSET_VERSION';
-import { rangeTiles, settlementCovering, settlementRangeTiles, tooCloseToAnother, APART } from './range.js?v=ASSET_VERSION';
-import { useStickCursor, drawHud, hudAt, TOOLS, drawObjectMenu, objectMenuAt, drawNameBox, drawIntro } from './hud.js?v=ASSET_VERSION';
-import { openGroup, clickGroup, pressGroup, highlightInGroup, closeGroup, groupDue, groupWaited } from './groups.js?v=ASSET_VERSION';
-import { buildStatic, redrawAreas, repaintTiles } from './static.js?v=ASSET_VERSION';
-import { fissureAt, surgeOf, dampAt, smothering } from './blackdamp.js?v=ASSET_VERSION';
-import { drawMenu, menuAt, menuButtons } from './title.js?v=ASSET_VERSION';
-import { startSound, toggleSound, soundOn, updateSound, playBuild, playRemove, storySound, storyOver } from './sound.js?v=ASSET_VERSION';
-import { camera, attach, render, clampCamera, centerOn, fitToWindow, tileAt, viewAt, VIEW_W, VIEW_H } from './render.js?v=ASSET_VERSION';
+import { world, PILE_HOLDS, COSTS, FOOD_COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newTent, newPost, newMine, newForge, newBrazier, besideVein, goodsIn, TOOL_COSTS, FORGE_SIZE, MINE_HOLDS, FORGE_HOLDS_IRON, FORGE_MAKES, IRON_PER_PIECE, stock, food, pay, fieldOnSoil, walkable, toClear, redrawObject, bedsOf, BEDS_PER_TENT, campName, suggestName, NAME_LONGEST } from './world.js';
+import { lit, litToBuild, inPlaceLight, nearLight, fieldLight, GRASS_GROWS_ABOVE, FIRE_BEYOND_LIGHT } from './light.js';
+import { STEP, step, foundCamp, FIRST_LEAVES_AFTER, EATS_EVERY, residentsIn } from './simulation.js';
+import { rehome, takeResidents, anyoneLeft, FOOD_PER_HEAD } from './newcomers.js';
+import { MINE_CREW, FORGE_CREW, crewOf } from './people.js';
+import { newParty, sendParty, partyAt, PARTY_LIGHT_SECONDS, PARTY_REFILLS } from './parties.js';
+import { newCaravan, caravanAt, caravansOf, postOf, plan, CARAVANS_PER_POST, CARAVAN_COSTS, GOODS, STACK, KEEPS, HEALS_SECONDS } from './caravans.js';
+import { rangeTiles, settlementCovering, settlementRangeTiles, tooCloseToAnother, APART } from './range.js';
+import { useStickCursor, drawHud, hudAt, TOOLS, drawObjectMenu, objectMenuAt, drawNameBox, drawIntro } from './hud.js';
+import { openGroup, clickGroup, pressGroup, highlightInGroup, closeGroup, groupDue, groupWaited } from './groups.js';
+import { buildStatic, redrawAreas, repaintTiles } from './static.js';
+import { fissureAt, surgeOf, dampAt, smothering } from './blackdamp.js';
+import { drawMenu, menuAt, menuButtons } from './title.js';
+import { startSound, toggleSound, soundOn, updateSound, playBuild, playRemove, storySound, storyOver } from './sound.js';
+import { camera, attach, render, clampCamera, centerOn, fitToWindow, tileAt, viewAt, VIEW_W, VIEW_H } from './render.js';
 
 const canvas = document.querySelector('.cave');
 attach(canvas);

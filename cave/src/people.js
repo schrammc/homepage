@@ -6,10 +6,10 @@
 // carry iron, coal and wares, work in a mine or forge crew, harvest for a stockpile, wander.
 // Where they may go is their settlement's range, its light (range.js).
 
-import { world, TENT_LENGTH, TENT_DEPTH, CROPS, keyOf, tileOf, footprint, walkable, redrawObject, fires, roomIn, toClear, MINE_HOLDS, FORGE_HOLDS, FORGE_HOLDS_IRON, FORGE_MAKES, IRON_PER_PIECE } from './world.js?v=ASSET_VERSION';
-import { lightAt, lit, fieldLight, LIGHT_TO_WORK_IN, GRASS_GROWS_ABOVE } from './light.js?v=ASSET_VERSION';
-import { findPath, waypoints } from './paths.js?v=ASSET_VERSION';
-import { inWorkRange, footprintInRange } from './range.js?v=ASSET_VERSION';
+import { world, TENT_LENGTH, TENT_DEPTH, CROPS, keyOf, tileOf, footprint, walkable, redrawObject, fires, roomIn, toClear, MINE_HOLDS, FORGE_HOLDS, FORGE_HOLDS_IRON, FORGE_MAKES, IRON_PER_PIECE } from './world.js';
+import { lightAt, lit, fieldLight, LIGHT_TO_WORK_IN, GRASS_GROWS_ABOVE } from './light.js';
+import { findPath, waypoints } from './paths.js';
+import { inWorkRange, footprintInRange } from './range.js';
 
 // ---------- Coming and going ----------
 

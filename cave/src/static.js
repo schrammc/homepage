@@ -2,7 +2,7 @@
 // for raised things, and redrawn only where something changes (redrawAreas) or grass grows (repaintTiles).
 // The frame (render.js) copies the visible part of it each frame and lights it.
 
-import { world, MAP, WALL, WATER, campTentsOf, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, POST_SIZE, MINE_SIZE, GOODS, MINE_HOLDS, hash, keyOf, tileOf, footprint } from './world.js?v=ASSET_VERSION';
+import { world, MAP, WALL, WATER, campTentsOf, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, POST_SIZE, MINE_SIZE, GOODS, MINE_HOLDS, hash, keyOf, tileOf, footprint } from './world.js';
 
 export const HALF_W = 12, HALF_H = 6;          // tiles are 24 x 12 pixels
 export const OX = MAP * HALF_W + 24, OY = 110;  // where tile (0, 0) sits in the static buffer

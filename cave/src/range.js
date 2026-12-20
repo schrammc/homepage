@@ -3,8 +3,8 @@
 // something is within a settlement's reach asks here: work, stockpiles, fields, eating, building, and the outline
 // shown while building, which is exactly the rule.
 
-import { world, MAP, WALL, keyOf, tileOf, walkable } from './world.js?v=ASSET_VERSION';
-import { placeLitAt, placeLitVersion, FIRE_BEYOND_LIGHT } from './light.js?v=ASSET_VERSION';
+import { world, MAP, WALL, keyOf, tileOf, walkable } from './world.js';
+import { placeLitAt, placeLitVersion, FIRE_BEYOND_LIGHT } from './light.js';
 
 // The range is a flood over the light: from the settlement's fires (which may be out: a fire is fed from beside it,
 // in another fire's light) to every walkable tile lit LIGHT_TO_WORK_IN that can be reached from them without

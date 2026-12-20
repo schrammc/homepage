@@ -7,7 +7,7 @@
 // the player sees is what the rules decide. Rock casts shadows into both: a fire lights a point only if
 // the straight line from the fire to it doesn't cross tall rock; in shadow it gets a little bounced light (IN_SHADOW).
 
-import { world, MAP, WALL, FIELD_SIZE, fires, keyOf } from './world.js?v=ASSET_VERSION';
+import { world, MAP, WALL, FIELD_SIZE, fires, keyOf } from './world.js';
 
 export const LIGHT_RADIUS_TILES = 4.5;
 

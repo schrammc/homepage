@@ -16,8 +16,8 @@
 // yet, so a change to the state raises SAVE_VERSION without steps to bring older saves up to date (until December
 // 2026 there were such steps, from version 1 on).
 
-import { world, MAP, seededRandom, generate, rebuildOccupancy, rebuildRifts } from './world.js?v=ASSET_VERSION';
-import { refreshFields } from './lurkers.js?v=ASSET_VERSION';
+import { world, MAP, seededRandom, generate, rebuildOccupancy, rebuildRifts } from './world.js';
+import { refreshFields } from './lurkers.js';
 
 export const SAVE_FORMAT = 'dark-cave';
 export const SAVE_VERSION = 16;

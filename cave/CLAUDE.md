@@ -1,11 +1,24 @@
 # Cave: an underground colony where light is the territory
 
-A hobby game prototype at `/cave/` (unlinked, `noindex`), and an experiment that may be thrown away.
-Everything that belongs to it lives in this folder, `site/cave/`, and nothing outside uses it, so deleting the
-folder removes it completely (plus the `cave/tools/` exclusion in `.github/workflows/deploy.yml`).
-This file and `tools/` are excluded from the deploy.
+A game, Dark Cave, served at `/cave/` on the homepage for now (unlinked, `noindex`), soon to move into its own
+repository under its own domain. Everything that belongs to it lives in this folder, `cave/`, and nothing outside
+uses it.
 
-- `index.html`, `style.css` – the page.
+## The project
+
+- A Vite project: `npm install` once, then `npm run dev` (dev server, `/cave/` on port 5173), `npm run build`
+  (into `../site/cave/`, which the homepage's deploy mirrors; not in git), `npm run check -- <command>` (see
+  Checking changes). Node 22.18 or newer. Playwright for the checks is a dev dependency; its browser comes with
+  `npx playwright install chromium`.
+- `index.html` (the page, at the root as Vite wants it), `public/` (copied as it is: the favicon), `src/` (the
+  game's modules and its stylesheet), `tools/` (the checks; never built or deployed), `vite.config.js`.
+- Built files carry a hash in their names, so browsers never keep a stale one; modules import each other by plain
+  relative paths (`./world.js`). Until December 2026 the cave lived in `site/cave/` as plain files with
+  `?v=ASSET_VERSION` on every import.
+
+## The files
+
+- `src/style.css` – the page's stylesheet.
 - `world.js` – the cave and all game state, in one `world` object: generation, tiles, objects, occupancy.
 - `light.js` – the light field, for the rules (`lightAt`, whether a tent's spot is lit, the thresholds for work and
   growth) and for the picture.
@@ -879,19 +892,21 @@ the light pass, the halos around flames and the tent candles dithered against th
 
 ## Checking changes
 
-`tools/check.js` (Node and Playwright, run from the repository root; not deployed):
+`tools/check.js` (Node and Playwright, run from `cave/`, `node tools/check.js <command>` or `npm run check -- <command>`;
+the checks that open the page start Vite's dev server on a free port and import the game's modules in the page from
+`/cave/src/`; those in Node import them from `src/`):
 
 - Every check that opens the page presses Enter to get past the start screen, then Space to get past the story;
   the snapshot check seeds its fake `Math.random` again at the Enter, so the game draws the same numbers whatever
   the start screen's cave used (Space, not a second Enter, as Enter reseeds it).
-- `node site/cave/tools/check.js snapshots <dir>` plays a fixed scenario on seed 424242 (build fires and tents,
+- `node tools/check.js snapshots <dir>` plays a fixed scenario on seed 424242 (build fires and tents,
   wait 40 s, remove a fire, pan) on Playwright's fake clock with a seeded `Math.random`, and saves the canvas
   at its own size (700 × 425 in the check's 1400 × 850 window) after each step. The game starts with an
   exploration party, so the scenario first presses Enter to found the camp (`1-founded`, with the box to name it), then
   Enter again to keep the name offered. The same code always gives the same pixels.
-- `node site/cave/tools/check.js compare <dirA> <dirB>` counts differing pixels. A refactor that should change
+- `node tools/check.js compare <dirA> <dirB>` counts differing pixels. A refactor that should change
   nothing must come out identical: take snapshots before and after.
-- `node site/cave/tools/check.js balance [field] [minutes] [seed ...]` runs the simulation alone in Node (no browser, no
+- `node tools/check.js balance [field] [minutes] [seed ...]` runs the simulation alone in Node (no browser, no
   frames: ten caves × 30 minutes in about 28 s on the cave of 168 × 168, mostly the lurkers' fields) from each cave's starting base, with nothing built, and reports
   the beds in reach and their yield, the fire's fuel, the stock, and where the stalks went (`world.tally`:
   harvested, burned, wasted by overfilling, stored, fetched, carried inside), and the food: potatoes dug and eaten,
@@ -918,20 +933,20 @@ the light pass, the halos around flames and the tent candles dithered against th
   three hungry minutes). With one field, tents whose fire lasts are fed (24–36 potatoes dug, 30 eaten); where the
   fire dies, the crop withers with it and the tent is abandoned after 23–27 minutes. The first check placed the
   field in the brightest spot and so sealed off a stockpile and a bed beside the fire: placement matters.
-- `node site/cave/tools/check.js stress [size]` builds a cave of 168 × 168 (or `size`; it was three times the
+- `node tools/check.js stress [size]` builds a cave of 168 × 168 (or `size`; it was three times the
   game's cave when it was written, and is the game's size now) with a grown colony
   (`tools/colony.js`: 27 fires each with a starting base, a field per tent, about 80 people; fires are topped up
   once low, so they keep shrinking below half as in play) and 40 stand-ins for hostiles, which don't exist yet:
   half search their own way to a random tile every 3 s (A*), half follow a shared flow field to the light. It
   reports simulation step times in Node over ten minutes, then in the browser the static layer's build and
   redraw times and how often redraws are asked for, and frame times. The cave's size is a constant
-  (`MAP`); the check rewrites that line in the world.js it serves or copies, so the game has no test hook.
+  (`MAP`); the check rewrites that line in the world.js it serves (a Vite plugin) or copies, so the game has no test hook.
   Before and after the fixes it led to (168 × 168): the step's median 0.42 → 0.18 ms and 99th percentile
   3.7 → 1.6 ms; hostile searches 3.2 → 0.15 ms median, 56 → 11 ms at worst; a static rebuild about once a
   second at 130–150 ms became a redraw of 0.8 ms, and the slowest frame went from 153 to 17 ms. With a fire
   on every fourth tile of that cave, a frame took 58 ms and now takes 27 ms (light only for what is on
   screen). On the cave of 56 × 56 nothing got slower.
-- `node site/cave/tools/check.js roundtrip` saves five games after 4 minutes, plays each on for 4 more, then plays
+- `node tools/check.js roundtrip` saves five games after 4 minutes, plays each on for 4 more, then plays
   another cave, loads the save and plays the same 4 minutes: both must end the same, down to every number (they
   do, a lost base included; leaving out the random state is caught). Each game also sends an exploration party into
   the dark, whose lantern goes out as the game is saved, so the lurkers hunt it across the save, and founds a second camp about
@@ -941,7 +956,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   worked out from the loaded state at once (`refreshFields`): left to the next step, a caravan's lantern had moved on
   and one cave of five came out different. Also checks that broken, newer and
   wrong-size saves are refused and leave the world alone.
-- `node site/cave/tools/check.js performance` measures render time with one fire and with a fire on every fourth
+- `node tools/check.js performance` measures render time with one fire and with a fire on every fourth
   tile (placed directly, as the build tools only work in the light), and checks that there is exactly one
   animation loop after hiding and showing the tab.
 

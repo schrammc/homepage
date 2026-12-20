@@ -1,0 +1,19 @@
+{
+  "name": "dark-cave",
+  "private": true,
+  "description": "Dark Cave: an underground colony where light is the territory",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "check": "node tools/check.js"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0",
+    "vite": "8.4.4"
+  }
+}

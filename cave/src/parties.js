@@ -12,9 +12,9 @@
 // dark. Once it is out the party stops where it is, and in the dark the lurkers come for it (lurkers.js): a party
 // that hasn't found its place or a light by then is lost. One whose lantern went out in the light lights it again.
 
-import { world, walkable, newLooks } from './world.js?v=ASSET_VERSION';
-import { partyStrength, inPlaceLight } from './light.js?v=ASSET_VERSION';
-import { findPath, waypoints } from './paths.js?v=ASSET_VERSION';
+import { world, walkable, newLooks } from './world.js';
+import { partyStrength, inPlaceLight } from './light.js';
+import { findPath, waypoints } from './paths.js';
 
 export const PARTY_LIGHT_SECONDS = 240;  // as long as a fire burns
 export const PARTY_REFILLS = 2;          // how many times faster than it burns the lantern fills in the light

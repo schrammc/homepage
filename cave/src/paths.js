@@ -2,7 +2,7 @@
 // diagonally between two walls. The tile path is then straightened wherever the line is clear,
 // so people walk in straight lines across open ground rather than zigzagging from tile to tile.
 
-import { MAP, keyOf, walkable } from './world.js?v=ASSET_VERSION';
+import { MAP, keyOf, walkable } from './world.js';
 
 const NEIGHBOURS = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]];
 // The same steps as flat arrays, for the loops that visit every tile of the cave

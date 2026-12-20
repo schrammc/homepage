@@ -2,13 +2,13 @@
 // map, then the glowing things (flames, embers, fungus, eyes), crops and people are added on top, then what the
 // cursor shows. Also the camera and the view's size.
 
-import { world, MAP, PILE_SIZE, campTentsOf, footprint, hash, keyOf, tileOf, fires } from './world.js?v=ASSET_VERSION';
-import { WORKING, FORGE_CREW, MINE_CREW, canWork } from './people.js?v=ASSET_VERSION';
-import { standing } from './lurkers.js?v=ASSET_VERSION';
-import { updateExplored } from './explored.js?v=ASSET_VERSION';
-import { lightAt, LIGHT_TO_WORK_IN, updateFrameLight, frameLight, frameDamp, fireStrength, SAMPLES, MARGIN, GRID } from './light.js?v=ASSET_VERSION';
-import { stirring } from './blackdamp.js?v=ASSET_VERSION';
-import { ventPixels, riftPixels, RIFT_SEAM, RIFT_DEEP, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, behindBuffer, behindDepth, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, FORGE_MOUTH, BRAZIER_BOWL, MINE_SHAFT, inShaftMouth, campTentModel, campTentDoor, wetness, SHORE } from './static.js?v=ASSET_VERSION';
+import { world, MAP, PILE_SIZE, campTentsOf, footprint, hash, keyOf, tileOf, fires } from './world.js';
+import { WORKING, FORGE_CREW, MINE_CREW, canWork } from './people.js';
+import { standing } from './lurkers.js';
+import { updateExplored } from './explored.js';
+import { lightAt, LIGHT_TO_WORK_IN, updateFrameLight, frameLight, frameDamp, fireStrength, SAMPLES, MARGIN, GRID } from './light.js';
+import { stirring } from './blackdamp.js';
+import { ventPixels, riftPixels, RIFT_SEAM, RIFT_DEEP, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, behindBuffer, behindDepth, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, FORGE_MOUTH, BRAZIER_BOWL, MINE_SHAFT, inShaftMouth, campTentModel, campTentDoor, wetness, SHORE } from './static.js';
 
 // The picture's size in game pixels: as much as fills the window at PIXEL_SIZE (set in fitToWindow)
 export let VIEW_W = 480, VIEW_H = 270;

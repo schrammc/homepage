@@ -9,9 +9,9 @@
 //
 // Only for the picture: no rule reads it. It is saved with the game, as it can't be worked out from the state.
 
-import { world, MAP, WALL } from './world.js?v=ASSET_VERSION';
-import { lightAt, litByThePlayer, LIGHT_TO_WORK_IN } from './light.js?v=ASSET_VERSION';
-import { walkingDistances } from './paths.js?v=ASSET_VERSION';
+import { world, MAP, WALL } from './world.js';
+import { lightAt, litByThePlayer, LIGHT_TO_WORK_IN } from './light.js';
+import { walkingDistances } from './paths.js';
 
 export const SEES_INTO_DARK = 10, FADES_OVER = 3;
 

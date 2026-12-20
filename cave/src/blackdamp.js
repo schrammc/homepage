@@ -12,10 +12,10 @@
 //
 // Nothing here touches pixels: the fog and the fissures are drawn in static.js and render.js.
 
-import { world, MAP, WALL, keyOf, tileOf, walkable, growFissure, riftAllowed, rebuildRifts, rebuildOccupancy } from './world.js?v=ASSET_VERSION';
-import { walkingDistances } from './paths.js?v=ASSET_VERSION';
-import { holdingLight, placeLitAt } from './light.js?v=ASSET_VERSION';
-import { livingSettlements, settlementLit } from './range.js?v=ASSET_VERSION';
+import { world, MAP, WALL, keyOf, tileOf, walkable, growFissure, riftAllowed, rebuildRifts, rebuildOccupancy } from './world.js';
+import { walkingDistances } from './paths.js';
+import { holdingLight, placeLitAt } from './light.js';
+import { livingSettlements, settlementLit } from './range.js';
 
 // Once a second, three tenths of a second after the grass's whole seconds and off the lurkers' half seconds, so no
 // two of them add up in one step

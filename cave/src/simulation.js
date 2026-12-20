@@ -5,15 +5,15 @@
 // frame rate, so rules and their numbers behave the same on every machine and a game
 // can be paused, sped up or replayed. The renderer interpolates between steps.
 
-import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, BRAZIER_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, CROPS, hash, keyOf, tileOf, walkable, roomFor, rebuildOccupancy, redrawObject, newFire, newPile, newTent, newSettlementId, newLooks, BEDS_PER_TENT } from './world.js?v=ASSET_VERSION';
-import { lightAt, lit, litToBuild, fireStrength, fieldLight, GRASS_GROWS_ABOVE, GRASS_DIES_BELOW, SHORE_FUNGUS_DIES_ABOVE, LIGHT_TO_WORK_IN } from './light.js?v=ASSET_VERSION';
-import { footprintInRange, tooCloseToAnother } from './range.js?v=ASSET_VERSION';
-import { updatePeople, updateWorks, doorSpots } from './people.js?v=ASSET_VERSION';
-import { updateLurkers } from './lurkers.js?v=ASSET_VERSION';
-import { updateParties, PARTY_SUPPLIES } from './parties.js?v=ASSET_VERSION';
-import { updateCaravans } from './caravans.js?v=ASSET_VERSION';
-import { updateNewcomers, leaveOne } from './newcomers.js?v=ASSET_VERSION';
-import { updateBlackdamp, smothering } from './blackdamp.js?v=ASSET_VERSION';
+import { world, MAP, FLOOR, TENT_LENGTH, TENT_DEPTH, FIRE_BURNS_SECONDS, BRAZIER_BURNS_SECONDS, PILE_SIZE, PILE_HOLDS, CROPS, hash, keyOf, tileOf, walkable, roomFor, rebuildOccupancy, redrawObject, newFire, newPile, newTent, newSettlementId, newLooks, BEDS_PER_TENT } from './world.js';
+import { lightAt, lit, litToBuild, fireStrength, fieldLight, GRASS_GROWS_ABOVE, GRASS_DIES_BELOW, SHORE_FUNGUS_DIES_ABOVE, LIGHT_TO_WORK_IN } from './light.js';
+import { footprintInRange, tooCloseToAnother } from './range.js';
+import { updatePeople, updateWorks, doorSpots } from './people.js';
+import { updateLurkers } from './lurkers.js';
+import { updateParties, PARTY_SUPPLIES } from './parties.js';
+import { updateCaravans } from './caravans.js';
+import { updateNewcomers, leaveOne } from './newcomers.js';
+import { updateBlackdamp, smothering } from './blackdamp.js';
 
 export const STEP = 100;               // milliseconds: ten steps a second
 const GRASS_EVERY = 10;                // steps: grass grows once a second

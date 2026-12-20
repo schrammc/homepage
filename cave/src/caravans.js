@@ -20,11 +20,11 @@
 // half or less, it turns aside to rest at a lit camp near its way, or at the post it is going to, and heals to full
 // there before it goes on, goods and all (see Rest stops below).
 
-import { world, GOODS, POST_SIZE, keyOf, tileOf, walkable, pay, redrawObject, roomIn } from './world.js?v=ASSET_VERSION';
-import { findPath, waypoints, walkingDistances } from './paths.js?v=ASSET_VERSION';
-import { livingSettlements, settlementLit } from './range.js?v=ASSET_VERSION';
-import { PARTY_SPEED } from './parties.js?v=ASSET_VERSION';
-import { placeLitAt } from './light.js?v=ASSET_VERSION';
+import { world, GOODS, POST_SIZE, keyOf, tileOf, walkable, pay, redrawObject, roomIn } from './world.js';
+import { findPath, waypoints, walkingDistances } from './paths.js';
+import { livingSettlements, settlementLit } from './range.js';
+import { PARTY_SPEED } from './parties.js';
+import { placeLitAt } from './light.js';
 
 export const STACK = 20, CARAVANS_PER_POST = 2;
 // A camp's reserve of what it lives on; iron, swords and tools it gives away to the last

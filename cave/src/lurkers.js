@@ -14,10 +14,10 @@
 // whose lantern went out, and out from the camps' light, where newcomers are safe. They are worked out again every
 // couple of seconds, as the light moves.
 
-import { world, MAP, FLOOR, GOODS, keyOf, tileOf, footprint, walkable, rebuildOccupancy, redrawObject } from './world.js?v=ASSET_VERSION';
-import { lightAt, placeLitAt, LIGHT_TO_WORK_IN } from './light.js?v=ASSET_VERSION';
-import { walkingDistances, downhill } from './paths.js?v=ASSET_VERSION';
-import { rehome, newcomerTaken } from './newcomers.js?v=ASSET_VERSION';
+import { world, MAP, FLOOR, GOODS, keyOf, tileOf, footprint, walkable, rebuildOccupancy, redrawObject } from './world.js';
+import { lightAt, placeLitAt, LIGHT_TO_WORK_IN } from './light.js';
+import { walkingDistances, downhill } from './paths.js';
+import { rehome, newcomerTaken } from './newcomers.js';
 
 const OPEN_TILES_PER_LURKER = 300, FEWEST = 3;
 const STARTS_AT_LEAST = 10;            // steps into the dark from the edge of the light, at the start
