@@ -593,8 +593,14 @@ the light pass, the halos around flames and the tent candles dithered against th
   Ore lies 40 tiles and more from the vents, so iron usually travels between camps by caravan: on seed 424242 a
   mine camp and a forge camp with a route for iron mined 52 bars in 24 minutes, the caravan carried 45 and the forge
   made 16 swords, which filled a stockpile. Tools build iron braziers; swords are only goods yet.
-  Drawn in the static layer: a mine is a shaft with a timber frame, a windlass and rope, and ore lumps beside it
-  (`drawMine`); a forge a stone block with a chimney, a glowing mouth and an anvil (`drawForge`), and per frame the
+  Drawn in the static layer: a mine is a shaft in a collar of timber cribbing, its rock walls dithered down into the dark,
+  under a windlass on two braced posts, with a spoil heap at its left corner and ore lumps at the front (`drawMine`,
+  geometry in `MINE_SHAFT`; until December 2026 a black square under four posts). Its rope, bucket, crank and lantern
+  are drawn each frame (`drawMineWork` in `render.js`): while the whole crew is there and it has room, the bucket goes
+  down the shaft, fading into the dark below the rim, and comes up with a lump of iron or coal about every 4 s
+  (`MINE_CYCLE`), the crank winding with the rope, dust drifting up out of the mouth and the lantern on the back post
+  lit; short of hands, or full, the bucket hangs still under the drum and the lantern is dark. With reduced motion a
+  working mine's bucket hangs half way down with the lantern lit; a forge a stone block with a chimney, a glowing mouth and an anvil (`drawForge`), and per frame the
   vent's glow in its mouth, smoke from the chimney and sparks while its crew works (`drawForgeGlow` in
   `render.js`). A stockpile shows what lies in it: iron as ingots, tools heaped, swords laid across. Hovering
   either says who is at work, what it holds and why it waits; a bar shows a mine's iron and a forge's piece in hand.

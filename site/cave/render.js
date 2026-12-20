@@ -3,12 +3,12 @@
 // cursor shows. Also the camera and the view's size.
 
 import { world, MAP, PILE_SIZE, campTentsOf, footprint, hash, keyOf, tileOf, fires } from './world.js?v=ASSET_VERSION';
-import { WORKING, FORGE_CREW, canWork } from './people.js?v=ASSET_VERSION';
+import { WORKING, FORGE_CREW, MINE_CREW, canWork } from './people.js?v=ASSET_VERSION';
 import { standing } from './lurkers.js?v=ASSET_VERSION';
 import { updateExplored } from './explored.js?v=ASSET_VERSION';
 import { lightAt, LIGHT_TO_WORK_IN, updateFrameLight, frameLight, frameDamp, fireStrength, SAMPLES, MARGIN, GRID } from './light.js?v=ASSET_VERSION';
 import { stirring } from './blackdamp.js?v=ASSET_VERSION';
-import { ventPixels, riftPixels, RIFT_SEAM, RIFT_DEEP, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, FORGE_MOUTH, BRAZIER_BOWL, campTentModel, campTentDoor } from './static.js?v=ASSET_VERSION';
+import { ventPixels, riftPixels, RIFT_SEAM, RIFT_DEEP, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, FORGE_MOUTH, BRAZIER_BOWL, MINE_SHAFT, inShaftMouth, campTentModel, campTentDoor } from './static.js?v=ASSET_VERSION';
 
 // The picture's size in game pixels: as much as fills the window at PIXEL_SIZE (set in fitToWindow)
 export let VIEW_W = 480, VIEW_H = 270;
@@ -330,6 +330,10 @@ export function render(now, overlay, between, drawOver) {
       const [i, j] = tileOf(key), forge = world.occupied.get(key);
       if (forge !== undefined && world.objects.get(forge)?.type === 'forge') { const [fi, fj] = tileOf(forge); return { depth: depthOf(fi + 1, fj + 1), draw: () => drawForgeGlow(forge, now) }; }
       return { depth: depthOf(i, j), draw: () => drawVent(i, j, now) };
+    }),
+    ...[...world.objects].filter(([, object]) => object.type === 'mine').map(([key]) => {
+      const [i, j] = tileOf(key);
+      return { depth: depthOf(i + 1, j + 1), draw: () => drawMineWork(key, now) };
     }),
     ...[...world.objects].filter(([, object]) => object.type === 'tent').map(([key, tent]) => {
       const [i, j] = tileOf(key), [length, depth] = footprint(tent);
@@ -756,6 +760,66 @@ function drawForgeGlow(key, now) {
   if (since < 0.4) for (let k = 0; k < 5; k++) {
     const angle = -Math.PI / 2 + (hash(i, Math.floor(now / 600), k) - 0.5) * 2.4, speed = 6 + hash(j, Math.floor(now / 600), k) * 6, t = since / 0.4;
     put(anvilX + Math.cos(angle) * speed * t, anvilY + Math.sin(angle) * speed * t + 6 * t * t, k % 2 ? emberBright : ember, 1 - t, depth);
+  }
+}
+
+// A mine's moving parts: the rope and bucket under the windlass, its crank, the lantern on the back post. While the
+// whole crew works (and the mine has room for what it digs) the bucket goes down the shaft and comes up with a lump,
+// about every 4 s, the crank winding with the rope, dust rising from the mouth and the lantern lit; otherwise the
+// bucket hangs still under the drum and the lantern is dark, so a mine short of hands shows it at a glance.
+const MINE_CYCLE = 4000, ROPE_SHORT = 3, ROPE_LONG = 24;
+const ropeColor = rgb('#c8b088'), crankHandle = rgb('#4a2e1c'), bucketWood = rgb('#3a261a'), bucketBand = rgb('#9a96a2'), crankIron = rgb('#5e5a64'), dust = rgb('#8a8070');
+const oreInBucket = { iron: rgb('#a8643e'), coal: rgb('#26222a') };
+function ropeAt(phase) {
+  if (phase < 0.4) return ROPE_SHORT + (ROPE_LONG - ROPE_SHORT) * (phase / 0.4);
+  if (phase < 0.55) return ROPE_LONG;
+  if (phase < 0.95) return ROPE_LONG - (ROPE_LONG - ROPE_SHORT) * ((phase - 0.55) / 0.4);
+  return ROPE_SHORT;
+}
+function drawMineWork(key, now) {
+  const [i, j] = tileOf(key), mine = world.objects.get(key);
+  const { a, b, n, rim, top } = MINE_SHAFT;
+  const [dx, dy] = iso(i + a + n / 2, j + b + n / 2, top);
+  const drumX = Math.round(dx - camera.x), drumY = Math.round(dy - camera.y);
+  if (drumX < -30 || drumY < -30 || drumX > VIEW_W + 30 || drumY > VIEW_H + 50) return;
+  const crew = world.people.filter(person => person.station === key && person.task === 'manning').length;
+  const working = crew >= MINE_CREW && canWork(mine);
+  const phase = (now % MINE_CYCLE) / MINE_CYCLE;
+  const rope = working ? (reducedMotion ? 12 : ropeAt(phase)) : ROPE_SHORT, coming = working && phase >= 0.55;
+  const depth = depthOf(i + 1, j + 1) + 1, lit = shadedByLight(lightAt(i + 1, j + 1));
+  // The mouth's height on screen: the rope is seen above it, and below it only within the mouth, fading into the dark
+  const rimY = drumY + (top - rim);
+  const draw = (x, y, color) => {
+    const below = y - rimY;
+    if (below <= 0) { put(x, y, lit(color), 1, depth); return; }
+    if (inShaftMouth(i, j, x + camera.x, y + camera.y) < 0 || below > 9) return;
+    put(x, y, lit(color), 1 - below / 9, depth);
+  };
+  for (let h = 1; h < rope; h++) draw(drumX, drumY + h, ropeColor);
+  // The bucket, 3 wide and 3 high, an iron band round its top, with a lump of what the mine digs on top on the way up
+  const bucketY = Math.round(drumY + rope);
+  for (let row = 0; row < 3; row++) for (let col = -1; col <= 1; col++) draw(drumX + col, bucketY + row, row === 0 ? bucketBand : bucketWood);
+  if (coming) draw(drumX, bucketY - 1, oreInBucket[mine.yields] ?? oreInBucket.iron);
+  // The crank on the front post turns as the rope winds, a turn for every few pixels of rope
+  const [fx, fy] = iso(i + a + n + 0.06, j + b + n / 2, top);
+  const axleX = Math.round(fx - camera.x) + 2, axleY = Math.round(fy - camera.y);
+  const angle = rope * 0.55;
+  const handX = Math.round(axleX + Math.cos(angle) * 2.5), handY = Math.round(axleY + Math.sin(angle) * 2.5);
+  put(axleX, axleY, lit(crankIron), 1, depth);
+  put(Math.round((axleX + handX) / 2), Math.round((axleY + handY) / 2), lit(crankIron), 1, depth);
+  put(handX, handY, lit(crankHandle), 1, depth);
+  // The lantern on the back post
+  const [px, py] = iso(i + a - 0.06, j + b + n / 2, top - 1);
+  const lanternX = Math.round(px - camera.x) - 3, lanternY = Math.round(py - camera.y) + 2;
+  if (!working) return;
+  put(lanternX, lanternY, lanternCore, 1, depth);
+  glow(lanternX, lanternY, fireGlow, 5, 0.3, depth);
+  if (reducedMotion) return;
+  // Dust drifting up out of the mouth
+  for (let k = 0; k < 4; k++) {
+    const life = (now * 0.00045 + hash(i, j, 4300 + k) * 10) % 1;
+    const mx = drumX - 6 + hash(i, k, 4301) * 12 + Math.sin(life * 5 + k) * 1.5, my = rimY + 2 - life * 14;
+    put(mx, my, lit(dust), 0.45 * (1 - life), depth);
   }
 }
 

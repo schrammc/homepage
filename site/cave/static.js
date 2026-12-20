@@ -659,22 +659,69 @@ function drawSwords(bi, bj, swords) {
   }
 }
 
-// A mine: a dark shaft in a frame of beams with a windlass over it, and the iron dug up heaped at its front corner.
-// It stands on the floor beside the ore, whichever side that is, so it reads the same from every side.
-const shaftDark = rgb('#120e10'), shaftEdge = rgb('#3a2e26'), oreLump = rgb('#7a4a32'), oreLumpLight = rgb('#a8643e');
+// A mine: a shaft framed in timber cribbing, dropping into the dark, under a windlass on two braced posts, with the
+// spoil heap beside it at the left and what it dug waiting at the front corner. The rope, the bucket and the
+// windlass's crank are drawn each frame (drawMineWork in render.js), as they move while the crew works, and so is the
+// lantern on the back post, lit only then. MINE_SHAFT is the geometry both share, in tiles from the mine's corner and
+// pixels up.
+const shaftDark = rgb('#120e10'), oreLump = rgb('#7a4a32'), oreLumpLight = rgb('#a8643e');
+const shaftWall = rgb('#4a3f36'), shaftWallDeep = rgb('#2c2520'), cribLight = rgb('#7a5a3a'), lanternFrame = rgb('#2a2620');
+export const MINE_SHAFT = { a: 0.42, b: 0.42, n: 0.92, rim: 3, inset: 0.13, top: 12 };
+// Whether a cave pixel lies in the shaft's open mouth, and how far in from its back walls (in tiles): the walls
+// show at the back and the rest is dark
+export function inShaftMouth(i, j, x, y) {
+  const { a, b, n, rim, inset } = MINE_SHAFT;
+  const across = (x + 0.5 - OX) / HALF_W, down = (y + 0.5 + rim - OY) / HALF_H;
+  const ti = (down + across) / 2 - i - a - inset, tj = (down - across) / 2 - j - b - inset, size = n - 2 * inset;
+  return ti >= 0 && tj >= 0 && ti <= size && tj <= size ? Math.min(ti, tj) : -1;
+}
 function drawMine(i, j, mine) {
-  const a0 = i + 0.25, b0 = j + 0.25, n = 1.1;
-  polygon([iso(a0 - 0.1, b0 - 0.1), iso(a0 + n + 0.1, b0 - 0.1), iso(a0 + n + 0.1, b0 + n + 0.1), iso(a0 - 0.1, b0 + n + 0.1)], shaftEdge);
-  polygon([iso(a0, b0), iso(a0 + n, b0), iso(a0 + n, b0 + n), iso(a0, b0 + n)], shaftDark);
-  const beam = (a, b, height) => { const [x, y] = iso(a0 + a, b0 + b); for (let h = 0; h < height; h++) { dot(x, y - h, logDark); dot(x + 1, y - h, h % 5 === 2 ? logDark : log); } };
-  const top = 16;
-  beam(0, 0, top); beam(n, 0, top); beam(0, n, top);
-  // The crossbeam with the windlass and a rope down the shaft
-  const [xa, ya] = iso(a0, b0 + n / 2, top), [xb, yb] = iso(a0 + n, b0 + n / 2, top), steps = Math.round(Math.abs(xb - xa));
-  for (let t = 0; t <= steps; t++) { const x = xa + (xb - xa) * t / steps, y = ya + (yb - ya) * t / steps; dot(x, y, log); dot(x, y + 1, logDark); }
-  const [rx, ry] = iso(a0 + n / 2, b0 + n / 2, top);
-  for (let h = 2; h < 12; h++) dot(rx, ry + h, h % 3 ? rgb('#a8906a') : rgb('#7a6a4a'));
-  beam(n, n, top);
+  const { a, b, n, rim, inset, top } = MINE_SHAFT;
+  const a0 = i + a, b0 = j + b, middle = b0 + n / 2;
+  // The spoil heap: rubble brought up, in a low mound at the left corner, lit from the top left
+  const [hx, hy] = iso(i + 0.42, j + 1.62);
+  for (let dy = -5; dy <= 0; dy++) for (let dx = -7; dx <= 7; dx++) {
+    if ((dx / 7) ** 2 + ((dy + 0.5) / 5.5) ** 2 > 1) continue;
+    const noise = hash(i * 31 + dx, j * 17 + dy, 4200);
+    dot(hx + dx, hy + dy, noise < 0.12 ? stoneLit : dx + dy * 1.4 < -3 ? stoneLit : dx - dy > 6 ? stoneShade : noise > 0.85 ? stoneShade : stoneBody);
+  }
+  // A post with a strut braced against it from outside, each a pair of pixels wide
+  const post = (pi, pj, height) => { const [x, y] = iso(pi, pj); for (let h = 0; h < height; h++) { dot(x, y - h, logDark); dot(x + 1, y - h, h % 5 === 2 ? logDark : log); } };
+  const strut = (from, to) => {
+    const [x0, y0] = iso(...from), [x1, y1] = iso(...to), steps = Math.ceil(Math.hypot(x1 - x0, y1 - y0));
+    for (let t = 0; t <= steps; t++) dot(x0 + (x1 - x0) * t / steps, y0 + (y1 - y0) * t / steps, logDark);
+  };
+  // The back post (behind the shaft), its strut, and the lantern hanging from an arm off it
+  strut([a0 - 0.4, middle, 0], [a0 - 0.06, middle, top - 2]);
+  post(a0 - 0.06, middle, top + 2);
+  const [px, py] = iso(a0 - 0.06, middle, top - 1);
+  for (let dx = -3; dx <= 0; dx++) dot(px + dx, py, logDark);
+  dot(px - 3, py + 1, lanternFrame); dot(px - 4, py + 2, lanternFrame); dot(px - 2, py + 2, lanternFrame); dot(px - 3, py + 3, lanternFrame); dot(px - 3, py + 2, rgb('#4a3a28'));
+  // The collar: logs laid round the shaft, their top as a rim, two courses showing on the near sides
+  const corner = (u, v, z) => iso(a0 + u, b0 + v, z);
+  polygon([corner(0, 0, rim), corner(n, 0, rim), corner(n, n, rim), corner(0, n, rim)], log);
+  polygon([corner(0, n, 0), corner(n, n, 0), corner(n, n, rim), corner(0, n, rim)], logDark);
+  polygon([corner(n, 0, 0), corner(n, n, 0), corner(n, n, rim), corner(n, 0, rim)], shade(logDark, 0.8));
+  for (let t = 0.04; t < 1; t += 0.06) { dot(...corner(t * n, n, rim), cribLight); dot(...corner(n, t * n, rim), cribLight); dot(...corner(t * n, n, 1.5), shade(logDark, 0.7)); dot(...corner(n, t * n, 1.5), shade(logDark, 0.6)); }
+  // Log ends at the near corners
+  for (const [u, v] of [[0, n], [n, n], [n, 0]]) { dot(...corner(u, v, 2), cribLight); dot(...corner(u, v, 0.6), cribLight); }
+  // The mouth: rock walls at the back going down into the dark, dithered
+  const mouth = [corner(inset, inset, rim), corner(n - inset, inset, rim), corner(n - inset, n - inset, rim), corner(inset, n - inset, rim)];
+  const xs = mouth.map(([x]) => x), ys = mouth.map(([, y]) => y);
+  for (let y = Math.floor(Math.min(...ys)); y <= Math.ceil(Math.max(...ys)); y++) for (let x = Math.floor(Math.min(...xs)); x <= Math.ceil(Math.max(...xs)); x++) {
+    const inward = inShaftMouth(i, j, x, y);
+    if (inward < 0) continue;
+    const deep = inward * 2 * HALF_H + BAYER[(y & 3) * 4 + (x & 3)] * 2.2;
+    dot(x, y, deep < 1.4 ? shaftWall : deep < 3.2 ? shaftWallDeep : shaftDark);
+  }
+  // The front post and its strut, in front of the shaft; the windlass's drum lies between the posts
+  post(a0 + n + 0.06, middle, top + 2);
+  strut([a0 + n + 0.4, middle, 0], [a0 + n + 0.06, middle, top - 2]);
+  const [xa, ya] = iso(a0 - 0.06, middle, top), [xb, yb] = iso(a0 + n + 0.06, middle, top), steps = Math.round(Math.abs(xb - xa));
+  for (let t = 0; t <= steps; t++) {
+    const x = xa + (xb - xa) * t / steps, y = ya + (yb - ya) * t / steps;
+    dot(x, y - 1, cribLight); dot(x, y, t % 2 ? rgb('#a8906a') : rgb('#7a6a4a')); dot(x, y + 1, logDark);
+  }
   // The ore at the front corner, as much as waits there
   const coal = mine.yields === 'coal', lumps = Math.min(mine[mine.yields], MINE_HOLDS);
   for (let k = 0; k < lumps; k++) {
