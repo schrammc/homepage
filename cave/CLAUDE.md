@@ -258,10 +258,14 @@ the light pass, the halos around flames and the tent candles dithered against th
   14 apart, where there is no water or soil and enough floor already (`SITES`). A site is cut out of the rock as open
   floor (a little past its edge where noise says), its stalagmites and mushroom beds gone, the natural walls around it
   cut down as everywhere. An outpost is a watchtower and a house or two round a patch of paving with a few columns; a
-  settlement two streets crossing at a plaza with a column at each corner and 6–10 houses along them, a path of paving
-  from each door; a city a ring wall (16–22 px, a tile fallen here and there) with a gate between two towers on its +i
-  side, towers at most corners, an avenue from the gate to a great hall (6 × 6, roofless) with columns along it, cross
-  streets and houses in the blocks. Very few buildings stand whole: a house is intact 8 % of the time, roofless 52 % and only foundations 40 %; towers
+  settlement two streets crossing at a plaza with a column at each corner, a smaller hall (5 × 5, roofless) behind the
+  plaza facing it, and 6–10 houses along the streets, a path of paving from each door; a city a ring wall (30 px, a
+  tile fallen here and there) with a gate between two towers on its +i side, towers at most corners, an avenue from the
+  gate to a great hall (6 × 6, roofless) with columns along it, cross streets and houses in the blocks. Outposts have no
+  hall (Christof: a smaller hall only in the settlements, the great one only in the cities). They are meant to feel
+  ominous and imposing, so the dwarves built big: a person is 7 px, a house 24–28, the city's wall 30, a tower 50–58,
+  the settlements' hall 40–44 and the great hall 58–62 (`fullHeight`; until December 2026 towers were 34–40, the hall
+  32–38 and the wall 19). The static layer's redraws reach 90 px up for them (`TALLEST`). Very few buildings stand whole: a house is intact 8 % of the time, roofless 52 % and only foundations 40 %; towers
   15 / 60 / 25 %. Buildings are rock to every rule: WALL tiles (`world.ruins`, `world.ruinAt`) as high as the walls on
   them stand (`raise`), the floor inside a roofless building 2 px, so they block, cast shadows from 20 px, and the light
   reads their faces by tile; explored.ts sees a building whole once one of its walls is seen. The larger ones without
@@ -295,10 +299,13 @@ the light pass, the halos around flames and the tent candles dithered against th
   its door tile draws the walls on it over that and then puts back what lay in the doorway before (`drawRuinDoorway`),
   so the doorway is a real opening: the floor inside, the far wall and anyone in there show through it, framed in trim.
   Where the wall over a door has fallen too low, or only foundations are left, there is a gap in the wall instead. Slate in a dark,
-  cool grey (`#4a4f5c` top, `#2f333d` and `#3a3f4a` sides) in courses. The windows are arrow slits, a pixel wide and
-  seven tall with a ring of trim, a row along each façade, one to a tile (`ruinWindows`, `WINDOW_ROWS`; two rows on a
-  tower, every other tile on the hall); they were hexagons of 5 × 9 at first, which read as ovals, and Christof wanted
-  them much narrower, like slits in a castle. The door is a hexagon with a flat top and bottom (`DOOR_ROWS`), 7 × 12.
+  cold grey that eats the firelight (`#3a3e49` top, `#23262d` and `#2c3038` sides, trim `#5d6371`; it was lighter,
+  `#4a4f5c`, with bright trim, which looked tidy and friendly) in courses. The windows are arrow slits, a pixel wide and
+  seven tall with a ring of trim, a row along each façade, one to a tile (`ruinWindows`, `WINDOW_ROWS`; a row every
+  12 px up from 14 as high as the wall stands, so up to four on a tower; every other tile on a hall); they were hexagons of 5 × 9 at first, which read as ovals, and Christof wanted
+  them much narrower, like slits in a castle. The door is a hexagon with a flat top and bottom (`doorRows`), much bigger than the
+  people who use it now: 7 × 14 on a house, 9 × 20 on a tower or a hall (as wide as a tile's face allows). A hall's
+  door is in the middle of its façade.
   Openings are near black and sheared onto the face. Hexagonal paving stones on a grid fixed to the cave, each its own
   shade, a few missing, laid where a stone's middle lies on a paved tile, so the edge follows the stones
   (`drawPaving`). Columns of hexagonal section on a plinth under a capital, 28–32 px, or broken stumps (`drawColumn`).

@@ -474,11 +474,11 @@ function drawSpire(i: number, j: number): void {
 // The dwarves built in a dark, cool slate, set in courses, with hexagons for every opening: windows, doors, the
 // stones of the streets, the section of the columns. All of it drawn flat and even, so the light shades it; the
 // windows and doors are near black, so they stay black in any light.
-const slateTop = rgb('#4a4f5c'), slateLeft = rgb('#2f333d'), slateRight = rgb('#3a3f4a'), slateTrim = rgb('#868c9c');
-const slateCourse = rgb('#262a32'), opening = rgb('#08080c'), ruinInside = rgb('#1d1c22'), beamWood = rgb('#4a3424');
+const slateTop = rgb('#3a3e49'), slateLeft = rgb('#23262d'), slateRight = rgb('#2c3038'), slateTrim = rgb('#5d6371');
+const slateCourse = rgb('#1a1c22'), opening = rgb('#08080c'), ruinInside = rgb('#1d1c22'), beamWood = rgb('#4a3424');
 const rubbleLight = rgb('#5c616e'), rubbleDark = rgb('#2a2d35'), shellFloor = rgb('#3e3d45');
-const paveColors = ['#575963', '#4f515b', '#5f616a'].map(rgb), mortar = rgb('#2e2d33'), paveEdge = rgb('#6c6e78');
-const columnLight = rgb('#6e7484'), columnMid = rgb('#575c6a'), columnDark = rgb('#3c404b');
+const paveColors = ['#4b4d57', '#45474f', '#52545d'].map(rgb), mortar = rgb('#26252b'), paveEdge = rgb('#5e606a');
+const columnLight = rgb('#5a5f6c'), columnMid = rgb('#474b57'), columnDark = rgb('#30333c');
 
 // Points on a building's faces: the face toward +i ('i') or +j ('j') of tile (i, j), `u` along it from 0 to 1 and
 // `z` pixels up.
@@ -490,13 +490,17 @@ export const facePoint = (i: number, j: number, side: 'i' | 'j', u: number, z: n
 // both ends (the first windows were hexagons seven wide, which made a house look like cheese). The door is a hexagon
 // with a flat top and bottom (at this size a pointed one rounds into an oval).
 const WINDOW_ROWS: [number, number][] = Array.from({ length: 7 }, (): [number, number] => [0, 0]);
-const DOOR_ROWS: [number, number][] = [[-1, 1], [-2, 2], ...Array.from({ length: 8 }, (): [number, number] => [-3, 3]), [-2, 2], [-1, 1]];
+// Doors are much bigger than the people who use them now: twice a person's height on a house, three times on a tower
+// or a hall, as wide as the face of a tile allows
+const HOUSE_DOOR: [number, number][] = [[-1, 1], [-2, 2], ...Array.from({ length: 10 }, (): [number, number] => [-3, 3]), [-2, 2], [-1, 1]];
+const GREAT_DOOR: [number, number][] = [[-1, 1], [-2, 2], [-3, 3], ...Array.from({ length: 14 }, (): [number, number] => [-4, 4]), [-3, 3], [-2, 2], [-1, 1]];
+export const doorRows = (ruin: Ruin): [number, number][] => (ruin.kind === 'house' ? HOUSE_DOOR : GREAT_DOOR);
 // The pixels of an opening and of its ring of trim, in the static buffer
 function openingPixels(i: number, j: number, side: 'i' | 'j', bottomZ: number, rows: [number, number][]): { x: number; y: number; open: boolean }[] {
   const [x0, y0] = facePoint(i, j, side, 0.5, bottomZ), slope = side === 'j' ? 0.5 : -0.5;
   const inside = (dx: number, row: number) => row >= 0 && row < rows.length && dx >= rows[row][0] && dx <= rows[row][1];
   const pixels: { x: number; y: number; open: boolean }[] = [];
-  for (let row = -1; row <= rows.length; row++) for (let dx = -4; dx <= 4; dx++) {
+  for (let row = -1; row <= rows.length; row++) for (let dx = -5; dx <= 5; dx++) {
     const open = inside(dx, row);
     const ring = !open && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => inside(dx + a, row + b));
     if (open || ring) pixels.push({ x: Math.round(x0) + dx, y: Math.round(y0 + dx * slope) - row, open });
@@ -543,7 +547,7 @@ function drawRuinBlock(i: number, j: number, ruin: Ruin): void {
   else if (ruin.state === 'intact') drawSolidRuin(i, j, ruin);
   else { drawRuinFloor(i, j, ruin); drawRuinWalls(i, j, ruin); }
   drawWindows(i, j, ruin);
-  if (keyOf(i, j) === ruin.door && doorTop(ruin) >= DOOR_ROWS.length + 4) faceOpening(i, j, ruin.doorSide, 1, DOOR_ROWS, opening, slateTrim);
+  if (keyOf(i, j) === ruin.door && doorTop(ruin) >= doorRows(ruin).length + 4) faceOpening(i, j, ruin.doorSide, 1, doorRows(ruin), opening, slateTrim);
 }
 function drawWindows(i: number, j: number, ruin: Ruin): void {
   for (const window of ruinWindows(ruin)) {
@@ -561,8 +565,8 @@ function doorTop(ruin: Ruin): number {
 // far wall, people in there) shows through it, framed in trim. Where the wall over it has fallen too low for a door
 // there is a gap in the wall instead.
 function drawRuinDoorway(i: number, j: number, ruin: Ruin): void {
-  if (doorTop(ruin) < DOOR_ROWS.length + 4 || ruin.state === 'shell') { drawRuinWalls(i, j, ruin, true); drawWindows(i, j, ruin); return; }
-  const pixels = openingPixels(i, j, ruin.doorSide, 1, DOOR_ROWS), kept: number[][] = [];
+  if (doorTop(ruin) < doorRows(ruin).length + 4 || ruin.state === 'shell') { drawRuinWalls(i, j, ruin, true); drawWindows(i, j, ruin); return; }
+  const pixels = openingPixels(i, j, ruin.doorSide, 1, doorRows(ruin)), kept: number[][] = [];
   for (const { x, y, open } of pixels) {
     const index = y * SW + x;
     if (open && x >= clip.left && y >= clip.top && x < clip.right && y < clip.bottom) {
@@ -1414,7 +1418,7 @@ function drawClipped(drawAt: Map<TileKey, TileKey>): void {
   // A tile draws from TALLEST pixels above its back corner (the highest wall) down to its front corner. Across,
   // an object drawn at its front tile reaches back over its footprint: up to three columns left of that tile
   // and two right (a tent), with a few pixels more for what sticks out (posts, a pit's stones).
-  const TALLEST = 60, SIDEWAYS = 8;
+  const TALLEST = 90, SIDEWAYS = 8;
   const firstRow = Math.max(0, Math.floor((top - OY) / HALF_H) - 3), lastRow = Math.min(MAP * 2 - 2, Math.ceil((bottom - OY + TALLEST) / HALF_H));
   const firstColumn = Math.floor((left - OX - SIDEWAYS) / HALF_W) - 3, lastColumn = Math.ceil((right - OX + SIDEWAYS) / HALF_W) + 4;
   for (let sum = firstRow; sum <= lastRow; sum++) {

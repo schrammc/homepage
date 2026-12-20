@@ -194,10 +194,10 @@ function roomAt(site: Site, a: number, b: number, length: number, depth: number,
 function build(site: Site, kind: RuinKind, a: number, b: number, length: number, depth: number, state: RuinState, doorToward?: 'i' | 'j'): Ruin {
   const random = site.random, i = site.i + a, j = site.j + b;
   for (let x = 0; x < length; x++) for (let y = 0; y < depth; y++) site.plan[(a + x) * site.size + b + y] = BUILT;
-  // The door on a face that is seen, toward the street where it can be
+  // The door on a face that is seen, toward the street where it can be; a hall's in the middle of its façade
   const doorSide = doorToward ?? (random() < 0.5 ? 'i' : 'j');
   const along = doorSide === 'i' ? depth : length;
-  const offset = along > 2 ? 1 + Math.floor(random() * (along - 2)) : Math.floor(random() * along);
+  const offset = kind === 'hall' ? Math.floor(along / 2) : along > 2 ? 1 + Math.floor(random() * (along - 2)) : Math.floor(random() * along);
   const door = kind === 'wall' ? null : doorSide === 'i' ? keyOf(i + length - 1, j + offset) : keyOf(i + offset, j + depth - 1);
   const ruin: Ruin = { kind, state, i, j, length, depth, door, doorSide };
   world.ruins.push(ruin);
@@ -213,13 +213,14 @@ function build(site: Site, kind: RuinKind, a: number, b: number, length: number,
   return ruin;
 }
 
-// How tall a building stands where it stands whole: a tower over the roofs, the hall over the houses, the city's wall
-// lower, all of one height along its length
+// How tall a building stands where it stands whole, all of one height along its length. The dwarves built big: a
+// person is 7 pixels, a house more than three times that, the city's wall four times, a tower and the great hall
+// seven or eight, so the ruins loom over anyone who walks among them. The settlements' smaller hall stands between.
 export function fullHeight(ruin: Ruin): number {
   const { i, j, kind } = ruin, seed = world.seed;
-  if (kind === 'tower') return 34 + Math.floor(hash(i, j, seed + 6200) * 7);
-  if (kind === 'hall') return 32 + Math.floor(hash(i, j, seed + 6201) * 7);
-  if (kind === 'wall') return 19;
+  if (kind === 'tower') return 50 + Math.floor(hash(i, j, seed + 6200) * 9);
+  if (kind === 'hall') return ruin.length >= 6 ? 58 + Math.floor(hash(i, j, seed + 6201) * 5) : 40 + Math.floor(hash(i, j, seed + 6202) * 5);
+  if (kind === 'wall') return 30;
   return 24 + Math.floor(hash(i, j, seed + 6203) * 5);
 }
 
@@ -370,6 +371,9 @@ function laySettlement(site: Site): void {
     for (const [a, b] of [[k, across], [across, k]]) { site.plan[a * size + b] = STREET; pave(site, a, b); }
   }
   for (let a = middle - 2; a <= middle + 1; a++) for (let b = middle - 2; b <= middle + 1; b++) { site.plan[a * size + b] = STREET; pave(site, a, b); }
+  // A smaller hall behind the plaza, facing it across a free row, roofless like the great one
+  const hallSize = 5, hallFrom = middle - 2 - hallSize - 1;
+  if (roomAt(site, hallFrom, hallFrom, hallSize, hallSize)) build(site, 'hall', hallFrom, hallFrom, hallSize, hallSize, 'roofless', random() < 0.5 ? 'i' : 'j');
   for (const [a, b] of [[middle - 3, middle - 3], [middle - 3, middle + 2], [middle + 2, middle - 3], [middle + 2, middle + 2]]) column(site, a, b, random() < 0.7);
   // Doors toward the street where that face is seen, else on the side street
   const toward = (a: number, b: number, length: number, depth: number): 'i' | 'j' => {
@@ -462,7 +466,7 @@ export function ruinWindows(ruin: Ruin): RuinWindow[] {
   if (ruin.kind === 'wall' || ruin.state === 'shell') return windows;
   const { tiles, heights } = world, full = fullHeight(ruin);
   // A row of windows at the height of a storey, a second over it in a tower and in the hall
-  const rows = full >= 32 ? [14, 26] : [14];
+  const rows = [14, 26, 38, 50].filter(z => z + 8 <= full);
   for (const side of ['front-i', 'front-j'] as const) {
     for (let along = 0; along < wallLength(ruin, side); along++) {
       const [i, j] = side === 'front-i' ? [ruin.i + ruin.length - 1, ruin.j + along] : [ruin.i + along, ruin.j + ruin.depth - 1];
