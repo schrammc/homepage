@@ -7,48 +7,56 @@ uses it.
 ## The project
 
 - A Vite project: `npm install` once, then `npm run dev` (dev server, `/cave/` on port 5173), `npm run build`
-  (into `../site/cave/`, which the homepage's deploy mirrors; not in git), `npm run check -- <command>` (see
-  Checking changes). Node 22.18 or newer. Playwright for the checks is a dev dependency; its browser comes with
+  (into `../site/cave/`, which the homepage's deploy mirrors; not in git), `npm run typecheck`, `npm run check -- <command>`
+  (see Checking changes). Node 22.18 or newer (the first that runs TypeScript files by stripping their types). Playwright for the checks is a dev dependency; its browser comes with
   `npx playwright install chromium`.
 - `index.html` (the page, at the root as Vite wants it), `public/` (copied as it is: the favicon), `src/` (the
-  game's modules and its stylesheet), `tools/` (the checks; never built or deployed), `vite.config.js`.
-- Built files carry a hash in their names, so browsers never keep a stale one; modules import each other by plain
-  relative paths (`./world.js`). Until December 2026 the cave lived in `site/cave/` as plain files with
-  `?v=ASSET_VERSION` on every import.
+  game's modules and its stylesheet), `tools/` (the checks; never built or deployed), `vite.config.ts`.
+- TypeScript, strict (`tsconfig.json` for the game, `tools/tsconfig.json` for the checks and the Vite config, with
+  Node's types). `npm run typecheck` checks both; the deploy runs it before the build and stops on a type error, as
+  Vite and Node only strip the types. Only syntax that can be stripped (`erasableSyntaxOnly`: no enums, namespaces or
+  parameter properties), so Node runs the checks' `.ts` files as they are, with no build of their own. No `any` and
+  no `@ts-ignore`. Imports name the `.ts` file (`./world.ts`), type-only imports say so (`import type`).
+- Types live with what they describe: `world.ts` has the `World`, the buildings (`Building`, a union on `type`), goods,
+  tiles and footprints; each entity's module has its own (`Person` in `people.ts`, `Lurker`, `Party`, `Caravan`,
+  `Newcomer`, `Waypoint` in `paths.ts`). Every field of `world` holds an empty value until `generate` fills it, so
+  nothing has to be checked for null; only `world.lurkers` is null until the lurkers are placed.
+- Built files carry a hash in their names, so browsers never keep a stale one. Until December 2026 the cave lived in
+  `site/cave/` as plain JavaScript files with `?v=ASSET_VERSION` on every import.
 
 ## The files
 
 - `src/style.css` – the page's stylesheet.
-- `world.js` – the cave and all game state, in one `world` object: generation, tiles, objects, occupancy.
-- `light.js` – the light field, for the rules (`lightAt`, whether a tent's spot is lit, the thresholds for work and
+- `world.ts` – the cave and all game state, in one `world` object: generation, tiles, objects, occupancy.
+- `light.ts` – the light field, for the rules (`lightAt`, whether a tent's spot is lit, the thresholds for work and
   growth) and for the picture.
-- `simulation.js` – what happens on its own: fires burning, grass, mushrooms, shore fungus, crops, eating; the starting base.
-- `people.js` – the people: residents coming out of their tents and going home, and the worker's priority list.
-- `newcomers.js` – people coming in from the dark to free beds, and leaving again: arrivals, departures, moving
+- `simulation.ts` – what happens on its own: fires burning, grass, mushrooms, shore fungus, crops, eating; the starting base.
+- `people.ts` – the people: residents coming out of their tents and going home, and the worker's priority list.
+- `newcomers.ts` – people coming in from the dark to free beds, and leaving again: arrivals, departures, moving
   house when a campground goes.
-- `range.js` – a settlement's range: the lit ground its people can walk to from its fires.
-- `explored.js` – what the player has seen of the cave: the fog over the unknown.
-- `parties.js` – exploration parties: a donkey, three people and a lantern, walked through the dark to found a
+- `range.ts` – a settlement's range: the lit ground its people can walk to from its fires.
+- `explored.ts` – what the player has seen of the cave: the fog over the unknown.
+- `parties.ts` – exploration parties: a donkey, three people and a lantern, walked through the dark to found a
   settlement.
-- `caravans.js` – trading posts' caravans: two people, a donkey and a lantern, carrying goods on routes the player
+- `caravans.ts` – trading posts' caravans: two people, a donkey and a lantern, carrying goods on routes the player
   sets.
-- `lurkers.js` – the creatures of the dark: lurking at the edge of the light, raiding what is left in the dark.
-- `blackdamp.js` – the blackdamp: fissures that breathe a dark fog, its density, the surges, new fissures opening.
-- `paths.js` – finding the way: A* on the tile grid, straightened into waypoints; walking distances and flow fields.
-- `tools/colony.js` – a grown colony for the stress check.
-- `static.js` – the static layer: terrain and objects drawn into a large buffer, full builds and redraws.
-- `render.js` – each frame: the light pass over the static layer, sprites, overlays; the camera.
-- `main.js` – the entry point: the start screen's cave, the story told before a new game, tools, input, the main loop.
-- `title.js` – the menu, over the start screen's cave or a paused game, and Game Over: the title and buttons in a gold blackletter of its own.
-- `sound.js` – the sound, made in code: fires, lurkers, fissures, building, the story's drum.
-- `save.js` – saving and loading: the game as plain JSON and back.
-- `groups.js` – tool groups on the HUD: one button for several tools, their stack, the key that steps through it and
+- `lurkers.ts` – the creatures of the dark: lurking at the edge of the light, raiding what is left in the dark.
+- `blackdamp.ts` – the blackdamp: fissures that breathe a dark fog, its density, the surges, new fissures opening.
+- `paths.ts` – finding the way: A* on the tile grid, straightened into waypoints; walking distances and flow fields.
+- `tools/colony.ts` – a grown colony for the stress check.
+- `static.ts` – the static layer: terrain and objects drawn into a large buffer, full builds and redraws.
+- `render.ts` – each frame: the light pass over the static layer, sprites, overlays; the camera.
+- `main.ts` – the entry point: the start screen's cave, the story told before a new game, tools, input, the main loop.
+- `title.ts` – the menu, over the start screen's cave or a paused game, and Game Over: the title and buttons in a gold blackletter of its own.
+- `sound.ts` – the sound, made in code: fires, lurkers, fissures, building, the story's drum.
+- `save.ts` – saving and loading: the game as plain JSON and back.
+- `groups.ts` – tool groups on the HUD: one button for several tools, their stack, the key that steps through it and
   the wait that chooses.
-- `hud.js` – everything over the cave: the HUD drawn into the frame (pixel font, icons, layout and hit testing)
+- `hud.ts` – everything over the cave: the HUD drawn into the frame (pixel font, icons, layout and hit testing)
   and the stick cursor.
-- `tools/check.js` – snapshot and performance checks, see below.
+- `tools/check.ts` – snapshot and performance checks, see below.
 
-Only static.js and render.js touch pixels (and hud.js and title.js, the HUD's and the menu's); the simulation reports which tiles changed and the loop hands them over.
+Only static.ts and render.ts touch pixels (and hud.ts and title.ts, the HUD's and the menu's); the simulation reports which tiles changed and the loop hands them over.
 
 ## The idea
 
@@ -132,7 +140,8 @@ Roles are assigned per tent, not by clicking a 3 × 7 pixel person.
   window). It started at a fixed 480 × 270 scaled up, which made the pixels huge and the view narrow. The art
   stays as coarse as before (tiles of 24 × 12); only the field of view grew. Past the static buffer's size
   (1392 × 822) the pixels grow instead.
-- **Plain JavaScript.** If it ever gets slow, in this order: typed arrays for grids, lighting in a WebGL shader,
+- **TypeScript, no framework.** Plain JavaScript until December 2026; TypeScript as the game grows and moves into a
+  project of its own, for the types of the world's state more than anything. If it ever gets slow, in this order: typed arrays for grids, lighting in a WebGL shader,
   simulation and pathfinding in a Web Worker, and only then WebAssembly. The cave grew to three times its first width
   (168 × 168) and runs with about 80 people without any of these (see the stress check); what it needed was doing less work: redrawing
   only what changed, lighting only what is on screen, and searching only where people may go.
@@ -180,7 +189,7 @@ multiplies them: an ambient of `[0.09, 0.10, 0.15]` (the dark is faintly blue) p
 edge, and nothing needs drawing twice. Mid-tones vanish into the floor's brown in firelight; what must stand out is
 drawn darker or lighter than the floor (the blackened brazier, the light grey donkey with a dark outline). What glows
 (flames, embers, eyes, fungus, candles, seams, magma) is drawn after the light pass, so it glows in the dark and lights
-nothing the rules see; only `light.js` decides what is lit. Glows are dithered halos, not soft gradients.
+nothing the rules see; only `light.ts` decides what is lit. Glows are dithered halos, not soft gradients.
 
 **Scale and detail.** Tiles are 24 × 12, isometric; tall rock about 20 pixels and more. People 3 × 7 (hair, skin, an
 outfit colour, dark trousers and boots, nothing else), a lurker 8 × 5, the donkey 10 × 8, a campground's tents
@@ -189,7 +198,7 @@ lantern on a pole, a pennant's colour, the fill of a pile. A thing is recognised
 size, so a new object first gets a clear shape, then one or two accents.
 
 **Procedural first.** Rock, floor, soil, water, light, fog, particles and the cave itself are made in code, with noise
-fixed to the world. Objects and sprites are small pixel arrays or drawing code in `static.js` and `render.js`. Should
+fixed to the world. Objects and sprites are small pixel arrays or drawing code in `static.ts` and `render.ts`. Should
 sprites ever come from an image generator: snapped to the grid, reduced to these colours, flat and evenly lit.
 
 **Motion.** Few frames: bob, squash and shift instead of drawn walk cycles (two leg frames, a dip of the head, a bend
@@ -216,7 +225,7 @@ the light pass, the halos around flames and the tent candles dithered against th
 - **Map:** 168 × 168 tiles (`MAP`; it was 56 × 56 until December 2026), cellular automaton (46 % rock, five
   smoothing passes, only the largest cavern kept, about 60 % floor), one or two ponds per 56 × 56 tiles, stalagmites and glowing fungus near the walls. Isometric tiles of 24 × 12 pixels.
   Walls behind the floor stand tall; walls that would hide floor are cut down to rubble.
-- **Soil** (`world.soil`, `generateSoil` in `world.js`, `drawSoil` in `static.js`): fields grow only on soil: a few
+- **Soil** (`world.soil`, `generateSoil` in `world.ts`, `drawSoil` in `static.ts`): fields grow only on soil: a few
   plots of dark, crumbly earth in open ground, 4 to 6 on the cave of 168 × 168 (`SOIL_PATCHES`), ovals with a
   rough edge (`SOIL_RADII`), 23–39 tiles with room for 4 to 8 fields each, at least 32 tiles apart where that can
   be had (`SOIL_APART`), and only where most of the oval is open ground. Never on a mushroom bed, a stalagmite or
@@ -231,23 +240,23 @@ the light pass, the halos around flames and the tent candles dithered against th
   keeps off soil unless nothing else fits. Drawn like the shore: soil blended between tile centres plus
   noise fixed to the world, dithered into the floor, in two shades with crumbs and clods; in the dark it shows as a
   darker blob.
-- **Magma vents** (`world.vents`, `generateVents` in `world.js`, December 2026): one to three cracks in the floor
+- **Magma vents** (`world.vents`, `generateVents` in `world.ts`, December 2026): one to three cracks in the floor
   where the cave runs hot, at least 20 tiles from the start and 30 apart, in open floor (a 5 × 5 of floor, no soil,
   stalagmite or mushroom bed within a tile). They follow from the seed (their own random numbers, so adding them
   changed nothing else), and saves don't store them. A vent glows for ever, a light of 0.8 of a fire's radius
   without flicker or fuel (`VENT_LIGHT`, in `lightSources`), so the lurkers keep out of it and grass and mushrooms
   near it grow; nothing can be built on the vent itself, nor walked over. Its glow doesn't reveal the fog: the
-  player finds a vent by lighting it with a fire or a party's lantern (`litByThePlayer` in `light.js`, used by
-  `explored.js`). Drawn as a crack 19 × 9 pixels with a dark rim in the static layer (`ventPixels`), and per frame
-  molten pixels that seethe, a wide red glow, embers and smoke (`drawVent` in `render.js`). A forge is built over a
+  player finds a vent by lighting it with a fire or a party's lantern (`litByThePlayer` in `light.ts`, used by
+  `explored.ts`). Drawn as a crack 19 × 9 pixels with a dark rim in the static layer (`ventPixels`), and per frame
+  molten pixels that seethe, a wide red glow, embers and smoke (`drawVent` in `render.ts`). A forge is built over a
   vent (see Mines and forges); under a forge the vent is drawn as the forge's glow instead.
-- **Iron ore** (`world.ore`, `generateOre` in `world.js`, `drawOre` in `static.js`, December 2026): veins in the
+- **Iron ore** (`world.ore`, `generateOre` in `world.ts`, `drawOre` in `static.ts`, December 2026): veins in the
   rock, four to seven clusters of a few tall wall tiles each (8–19 tiles on ten caves), always walls that show a face
   to the floor, so someone can stand in front of them. At least 40 tiles from every vent (relaxed step by step where
   that can't be had; 42–96 on ten caves), so iron will have to be carried to the smithy, and at least 12 from the
   first fire. From the vents' random numbers, after them. Drawn as clumps of rust-coloured specks with a glint now
   and then on the faces and the top. A mine is built beside it (see Mines and forges).
-- **Coal** (`world.coal`, `generateCoal` in `world.js`, December 2026): seams in the rock like the ore, five to eight
+- **Coal** (`world.coal`, `generateCoal` in `world.ts`, December 2026): seams in the rock like the ore, five to eight
   clusters of three to six wall tiles that show a face to the floor, at least 12 tiles from the first fire and 3 from
   any ore. From the same random numbers, after the ore, so nothing generated before it moved (the balance check came
   out the same). Drawn with `drawOre` in near-black lumps with a cold sheen. A mine beside a seam digs coal, beside
@@ -267,7 +276,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   from a coal pile (`stoke`), carry coal from a mine straight to it when it is below 75 % (else to a pile), and
   harvest no stalks for it. Drawn as blackened iron in the static layer (`drawBrazier`; plain iron gray vanished into
   the floor in its own glow), with the glowing coal and a flame in its bowl each frame.
-- **Ponds** (`drawShore` in `static.js`): water is a tile rule, but the tiles at a pond are drawn pixel by pixel
+- **Ponds** (`drawShore` in `static.ts`): water is a tile rule, but the tiles at a pond are drawn pixel by pixel
   from how wet each point looks: the tiles' water blended smoothly between their centres (rounding the corners)
   plus a little noise fixed to the world, so the shore is round and wanders instead of a staircase of diamonds.
   A strip of damp earth dithered in around it, a solid strip of shallow water at the edge, deep water dithered in
@@ -292,7 +301,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   about ninety fires in the check on the cave of 56 × 56; it was about 60 ms with fifty before the light grid).
   On the cave of 168 × 168 a frame takes about 14 ms with one fire and 34 ms with a fire on every fourth tile
   (1025 fires).
-- **Exploration** (`explored.js`): the cave beyond what the light has shown is unknown and drawn as nothing,
+- **Exploration** (`explored.ts`): the cave beyond what the light has shown is unknown and drawn as nothing,
   the plain background. `world.seen` holds a level per tile, 0 to 255: full within 10 steps of walking from ground
   lit 0.2 (`SEES_INTO_DARK`; through anything but rock, so across a pond), fading out over 3 more steps
   (`FADES_OVER`), and walls as seen as the ground beside them. Seen stays seen once the fire is out. Only tiles lit
@@ -310,7 +319,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   picture per sample. Walls and stalagmites remember which tile drew each pixel (`ownerOf`), and their light
   is read within that tile: read as if everything lay flat, a wall's face would take the light of the ground
   behind it, which is where its shadow falls.
-- **Start screen** (`title.js`, its cave in `main.js`): the game is called Dark Cave. The page opens on the
+- **Start screen** (`title.ts`, its cave in `main.ts`): the game is called Dark Cave. The page opens on the
   title over a cave of its own: seed 1042 (`TITLE_SEED`), chosen from a search for a first fire in front of tall
   rock with mushroom beds and open ground in front, not far from the middle of the map. Its fire is kept full and nothing
   is built; the simulation runs ahead two minutes before it shows (`TITLE_HEAD_START`, about 0.25 s; with the cave's
@@ -331,17 +340,17 @@ the light pass, the halos around flames and the tent candles dithered against th
   two buttons at the top left of the HUD, and Escape went back to inspecting (now Q alone).
   **The story** (December 2026): every new game opens on a second of black and silence (`STORY_SILENCE`), then a
   single beat of a deep drum in a vast cave, and the text fades in over 3 s (`STORY_FADE`, eased) as the black lifts to
-  the new game's cave, dimmed and paused (`STORY` and `storyFaded` in `main.js`, drawn by `drawIntro` in `hud.js` in
+  the new game's cave, dimmed and paused (`STORY` and `storyFaded` in `main.ts`, drawn by `drawIntro` in `hud.ts` in
   the HUD's pixel font, twice its size in a window 560 game pixels wide and more): "It is the year 1038 of the Second
   Era. The last stronghold of the dwarves has fallen to the dark that rose from below. The survivors wander the
   caverns, hiding, searching for light. This is the story of a party that is alone in the dark." It explains why
   people wander in from the dark. "Click to skip" fades in below it, then reads "Click to begin". A click or any key
   but M starts the game at any moment. With reduced motion the text is there at once with the drum. The cave's own
-  sounds wait through the black and come in with the fade (`storySound` in `sound.js` holds `master` at nothing and
+  sounds wait through the black and come in with the fade (`storySound` in `sound.ts` holds `master` at nothing and
   ramps it up; skipping brings them back at once, `storyOver`). Revised from Christof's first draft (light instead of
   hope, alone instead of stranded). The people are drawn as humans for now, which the story doesn't explain yet.
   **Game Over** (December 2026): the game is lost when nobody is left and nobody can come (`anyoneLeft` in
-  `newcomers.js`): no one living in a camp or on the way in, no exploration party, and no camp that could still take
+  `newcomers.ts`): no one living in a camp or on the way in, no exploration party, and no camp that could still take
   someone in (a free lit bed and food to spare; nobody eats in an empty camp, so it waits until its light goes out or
   the lurkers eat its potatoes). Caravans don't count. Three seconds later (`GAME_OVER_AFTER`, so a party taken or the
   last one leaving is seen first) the menu opens on its own page: Game Over in the title's gold blackletter in place
@@ -357,8 +366,8 @@ the light pass, the halos around flames and the tent candles dithered against th
   with
   icon, key and cost (green, red when the stock is short; the party's 20 also when the potatoes are short), then a column of two half-height buttons: Inspect (Q)
   over the speed (F, "Speed 1x" or "Speed 2x", lit turquoise while fast). With the Tent tool, R turns the campground.
-  **Tool groups** (`groups.js`, December 2026): a button can stand for several tools, so the bar doesn't grow with
-  every one (a tenth button wouldn't fit 1400 pixels). A group is an entry in `TOOLS` (`hud.js`) with `group`, its
+  **Tool groups** (`groups.ts`, December 2026): a button can stand for several tools, so the bar doesn't grow with
+  every one (a tenth button wouldn't fit 1400 pixels). A group is an entry in `TOOLS` (`hud.ts`) with `group`, its
   label, key and icon, and its `tools`; nothing else names its tools. Clicking the button or pressing its key opens
   it: its tools stand in a stack above the button on a panel of their own, the first nearest the button and
   highlighted. The key again moves the highlight up the stack and round; resting the pointer on one highlights it.
@@ -385,7 +394,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   settlement's range: a fire stands within 2.25 tiles of it. A campground (the Tent tool) covers 3 × 2 tiles (2 × 3 turned, R) and needs
   more light at its centre (0.45, about 4.7 tiles from a fire). A stockpile covers 2 × 2; removing it loses what it holds.
 - **Settlements** (December 2026): every object belongs to one (`object.settlement`, a number), and settlements
-  stay apart, so the player runs several small bases rather than one sprawl. Each has its own stock (its stockpiles), one range shared by all its tents (`range.js`: its light, see Range),
+  stay apart, so the player runs several small bases rather than one sprawl. Each has its own stock (its stockpiles), one range shared by all its tents (`range.ts`: its light, see Range),
   and its tents eat only from its own stockpiles; its people feed only its own fires and use
   only its own stockpiles and fields. Building takes the settlement whose range covers the spot
   (`settlementCovering`; where two reach, the one with a tent nearest), which pays and owns it; outside every
@@ -398,7 +407,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   all its campgrounds; red at none). New settlements are founded (the starting base is settlement 1, numbered
   by `newSettlementId`) by exploration parties; they never grow together, even where their ranges would touch.
   **Camp names** (December 2026): a camp is named when a party founds it. Enter founds it and opens a box in the middle
-  of the view offering a name (`suggestName` in `world.js`: a thing of the cave and a word for a small place, Mossnook,
+  of the view offering a name (`suggestName` in `world.ts`: a thing of the cave and a word for a small place, Mossnook,
   Emberdell, Flintcroft; never one that sounds like a town, never one taken; from `Math.random`, so the seeded game
   plays the same whatever is offered), marked, so the first letter typed replaces it; up to 14 letters, digits,
   spaces, ' and -. Enter keeps it, Escape the name offered, a click anywhere keeps what is typed. While the box is
@@ -413,7 +422,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   an exploration party 20 stalks, 10 potatoes and three of the camp's people (`COSTS`, `FOOD_COSTS`, potatoes from the settlement's stockpiles, nearest first). They are taken at once from the
   settlement's stockpiles, nearest to the build first (a pile being cleared of that kind before all others); its piles together are its stock, shown in the HUD. Removing
   gives nothing back. A new fire still starts full.
-- **Exploration parties** (`parties.js`, December 2026): a donkey carrying provisions, three people, and one of them
+- **Exploration parties** (`parties.ts`, December 2026): a donkey carrying provisions, three people, and one of them
   holding a lantern on a pole. The game starts with one and nothing built, where the first fire would have stood
   (generate() still picks that spot, by mushroom beds; soil may be far) and chosen, so the first click sends it.
   The opening hint says that fields need soil and to lead the party to some.
@@ -422,7 +431,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   game's first party is three people from nowhere.
   Click a party to choose it (or let go of it), click a tile to send it there: it finds its own way, through the dark
   as through the light, at 0.6 tiles a second (a lurker hunts at 1). Enter founds a camp where it stands
-  (`foundCamp` in `simulation.js`): a fire on the best open tile within two of it (open ground, beds near, as close
+  (`foundCamp` in `simulation.ts`): a fire on the best open tile within two of it (open ground, beds near, as close
   as that allows, off soil), then a campground where the party's three people live, a stockpile with its 14 stalks and
   another with its 10 potatoes, placed as the starting base (`buildStartingBase` with `supplies` and `residents`); the
   other 6 stalks are the campground and the fire.
@@ -430,10 +439,10 @@ the light pass, the halos around flames and the tent candles dithered against th
   stand within 9 tiles of another settlement's light (`tooCloseToAnother`: settlements stay apart), or in the dark.
   Its lantern burns 4 minutes in the dark (`PARTY_LIGHT_SECONDS`), a light of 0.6 of a fire's radius (`PARTY_LIGHT`) that dims as
   a fire does. Standing in the light of a fire or a vent (0.2, the light to work in, from those alone: `inPlaceLight`
-  in `light.js` leaves every lantern out, or two parties side by side would never run out) it burns nothing and fills
+  in `light.ts` leaves every lantern out, or two parties side by side would never run out) it burns nothing and fills
   up twice as fast as it burns (`PARTY_REFILLS`, December 2026): two minutes from out to full. A lantern that went
   out in such light lights again, so the party can rest at a camp or a vent between stretches of dark. Its light is enough to keep the lurkers about four tiles off and to show the cave around it (`lightSources` in
-  `light.js` adds it to the fires; the rules' light is worked out again each time it enters another tile, about 4 ms
+  `light.ts` adds it to the fires; the rules' light is worked out again each time it enters another tile, about 4 ms
   for each tile it hasn't lit from before). When it is out the party stops; in the dark the three lurkers nearest to it,
   from however far, hunt it down and it is lost (26–33 s after the lantern went out on three caves); standing in a
   settlement's light it is safe. Hovering a party, or having one chosen, shows a bar for its lantern and says how long
@@ -442,7 +451,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   leader in front with the lantern, glowing while it burns. The hint says when the lurkers took a party; when that
   was the last of the game, Game Over follows (see Start screen). A camp holds 10 minutes on the party's
   potatoes, so the first field is the first job (the starting base had 15).
-- **Trading posts** (`caravans.js`, December 2026): a stall of planks under an awning striped red and cream, 2 × 2,
+- **Trading posts** (`caravans.ts`, December 2026): a stall of planks under an awning striped red and cream, 2 × 2,
   6 stalks, one to a settlement ("Mossnook has its trading post already"). It goes by its camp's name (see Camp
   names), so routes read from camp to camp.
   Clicking a post (or one of its caravans) opens its menu at the top left: the camp's name with Rename and X, and for each
@@ -505,24 +514,24 @@ the light pass, the halos around flames and the tent candles dithered against th
   stalks are a cooler green than grass, which the warm light turns olive, so they stand out.
 - **Shore fungus** (December 2026, only for the eye; no rule reads it): small red horns on the floor beside the ponds,
   the other way round from the mushrooms: it grows in the dark and in twilight and dies only in full light, above 0.6
-  (`SHORE_FUNGUS_DIES_ABOVE` in `light.js`, about four tiles from a fire's middle), so a fire by a pond clears the
+  (`SHORE_FUNGUS_DIES_ABOVE` in `light.ts`, about four tiles from a fire's middle), so a fire by a pond clears the
   shore near it and leaves the fungus at the edge of its light. On about two shore tiles in three (`SHORE_FUNGUS_ON`;
   floor 8-adjacent to water, not a stalagmite, mushroom bed, vent or rift; 111–155 tiles on two caves), 3–6 horns each
   crowding toward the water, curling one way or the other (`flip`), about a third of them larger; horns that would
-  stand on the water a tile's corner shows are left out (`wetness` from `static.js`). From hashes only
-  (`generateShoreFungus` in `world.js`), so nothing else in the cave moved; a new cave starts with it grown
+  stand on the water a tile's corner shows are left out (`wetness` from `static.ts`). From hashes only
+  (`generateShoreFungus` in `world.ts`), so nothing else in the cave moved; a new cave starts with it grown
   (0.6–1). `world.shoreTiles` lists the tiles and their caps, `world.shoreFungus` how far each has grown (0 to 1).
-  On the grass's tick (`growShoreFungus` in `simulation.js`) it grows back over about three minutes, each tile at
+  On the grass's tick (`growShoreFungus` in `simulation.ts`) it grows back over about three minutes, each tile at
   its own pace (0.7–1.3), and dies over 30 s in full light, under anything built or on a rift that opened over it.
   Horns come up one after another as a tile grows: a two-pixel sprout, a small horn three pixels tall, and the larger
-  ones above 0.8 a curved trumpet five tall with a mouth four wide (`SHORE_HORNS` in `render.js`, rows of a coral rim
+  ones above 0.8 a curved trumpet five tall with a mouth four wide (`SHORE_HORNS` in `render.ts`, rows of a coral rim
   `#d08a6a`, the mouth's dark inside, a rust body `#a04c3a` and a darker foot). Drawn each frame after the light pass
   (`drawShoreFungus`), flat and lit like everything else: it doesn't glow, so in the dark it is barely seen and shows
   in the twilight at the edge of a fire's light, where it lives. Rust and coral, browner than the threat's red. The first
   version glowed pale blue like the mushrooms; Christof wanted it plain, reddish and horn-shaped. Saved as one number
   per shore tile, in their order.
 - **Campgrounds** (December 2026; before, one big ridge tent stood on the 3 × 2 tiles): three small tents
-  (`CAMP_TENTS` in `world.js`, `drawCampground` in `static.js`), two on the right with their doors at the +i end and
+  (`CAMP_TENTS` in `world.ts`, `drawCampground` in `static.ts`), two on the right with their doors at the +i end and
   one along the left, turned, with its door at the +j end, so no door faces another tent. R turns the campground
   while placing it, from 3 × 2 to 2 × 3 and back, and the choice is kept for the next one (`tent.turned`; `footprint`
   gives its size, `campTentsOf` its tents, mirrored across the diagonal, and `doorSpots` where its people come out,
@@ -540,7 +549,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   dark (the campground's centre below 0.2) or once its bed is empty it burns down over a minute
   (`CANDLE_GOES_OUT_SECONDS`), the last third as a dim red ember, and goes out; back in the light, or with someone
   moved in, it is lit again within 3 s. So how full a camp is shows at a glance. Drawn per frame after the light pass
-  (`drawCandles` in `render.js`), so it glows in a dark camp; its levels are kept per campground in the renderer and
+  (`drawCandles` in `render.ts`), so it glows in a dark camp; its levels are kept per campground in the renderer and
   moved on with cave time, so they wait while the game is paused and aren't saved. A wall right beside a
   campground's +i side can hide the doors of its two right-hand tents.
 - **People** (residents since December 2026; before, each lit tent sent out up to three people of new looks, who
@@ -548,7 +557,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   campground) as the same person, `person.bed` naming their bed, with their looks (`newLooks`: hair, skin and an
   outfit colour, nothing more). They wander to open, lit spots near their tent (at most 8 tiles' walk), pause, move
   on, and walk home and go inside when it gets dark; inside they aren't simulated, their bed keeps them.
-- **Residents and newcomers** (`newcomers.js`, December 2026): a camp grows by food and room, not by building people.
+- **Residents and newcomers** (`newcomers.ts`, December 2026): a camp grows by food and room, not by building people.
   A settlement takes in a newcomer when it has a free bed in a lit campground, food to spare (its stockpiles hold 2
   potatoes for each of its people, the newcomer counted: `FOOD_PER_HEAD`, food for six minutes, so a full stockpile
   is enough for seven; at 3 a head one stockpile held a camp at four), nobody else on the way in, and its time has
@@ -593,7 +602,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   and a line on what it holds. It opens by itself when a pile is built. Switched to another kind while it still
   holds goods, the pile takes no more of the old kind: workers carry what is left to other piles of that kind, up
   to 4 at a time (the `clear` job, after planting and before harvesting stalks for the stock), and it takes the
-  new kind once it is empty (`accepts`, `roomIn`, `toClear` in `world.js`; 19–30 s for 10 potatoes on three
+  new kind once it is empty (`accepts`, `roomIn`, `toClear` in `world.ts`; 19–30 s for 10 potatoes on three
   caves). Meanwhile tents still eat from it and workers still fetch stalks from it for the fires, and building
   takes from it before any other pile. With nowhere for the old goods to go it stays as it is. Part of the static
   buffer, redrawn when its contents change.
@@ -603,7 +612,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   (`FETCH_AT_ONCE`), from a pile. Workers use a pile within their camp's range that has a lit
   tile beside it.
 - **Mines and forges** (December 2026): the first goods beyond fuel and food. Both are in the Mine group (8, see Tool groups): the Forge
-  tool snaps its footprint over a magma vent when the pointer is within a tile of one (`forgeTarget` in `main.js`;
+  tool snaps its footprint over a magma vent when the pointer is within a tile of one (`forgeTarget` in `main.ts`;
   `roomFor(target, true)` allows the vent under it) and builds nowhere else (`overVent`); the Mine tool needs a tile of ore
   right beside its footprint (`besideVein`; beside coal it digs coal, see Coal). Both 2 × 2, a mine 8 stalks, a forge 12, built in the light like
   anything else. The goods are coal, iron, swords and tools (`GOODS`); a stockpile can be set to store any of them, and a
@@ -627,13 +636,13 @@ the light pass, the halos around flames and the tent candles dithered against th
   Drawn in the static layer: a mine is a shaft in a collar of timber cribbing, its rock walls dithered down into the dark,
   under a windlass on two braced posts, with a spoil heap at its left corner and ore lumps at the front (`drawMine`,
   geometry in `MINE_SHAFT`; until December 2026 a black square under four posts). Its rope, bucket, crank and lantern
-  are drawn each frame (`drawMineWork` in `render.js`): while the whole crew is there and it has room, the bucket goes
+  are drawn each frame (`drawMineWork` in `render.ts`): while the whole crew is there and it has room, the bucket goes
   down the shaft, fading into the dark below the rim, and comes up with a lump of iron or coal about every 4 s
   (`MINE_CYCLE`), the crank winding with the rope, dust drifting up out of the mouth and the lantern on the back post
   lit; short of hands, or full, the bucket hangs still under the drum and the lantern is dark. With reduced motion a
   working mine's bucket hangs half way down with the lantern lit; a forge a stone block with a chimney, a glowing mouth and an anvil (`drawForge`), and per frame the
   vent's glow in its mouth, smoke from the chimney and sparks while its crew works (`drawForgeGlow` in
-  `render.js`). A stockpile shows what lies in it: iron as ingots, tools heaped, swords laid across. Hovering
+  `render.ts`). A stockpile shows what lies in it: iron as ingots, tools heaped, swords laid across. Hovering
   either says who is at work, what it holds and why it waits; a bar shows a mine's iron and a forge's piece in hand.
   `world.tally` counts `mined` and `smithed` (and `coalMined`, `coalBurned`).
 - **Fields:** 2 × 2 tiles of dug soil in furrows, only where all four tiles are soil, with a `crop` (only `potato` so far, see `CROPS`, so other crops
@@ -661,9 +670,9 @@ the light pass, the halos around flames and the tent candles dithered against th
   crew; harvest stalks for a stockpile with room; wander.
   Light first, then food, then the stock of stalks. A field, like a stockpile, is only worked by people whose
   camp's range covers it and who can stand on a lit tile beside it.
-- **Range** (`range.js`; by light since December 2026): a settlement's range is its light. From its fires (a fire
+- **Range** (`range.ts`; by light since December 2026): a settlement's range is its light. From its fires (a fire
   that is out too: it is fed from beside, in another's light) a flood over the walkable tiles lit 0.2 by fires and
-  vents (`placeLitAt` in `light.js`: lanterns don't count, or a caravan leaving a camp would carry the camp's reach
+  vents (`placeLitAt` in `light.ts`: lanterns don't count, or a caravan leaving a camp would carry the camp's reach
   with it), in eight directions but never squeezing diagonally between two blocked tiles, plus what stands right
   beside those tiles (fires, stockpiles, tents, fields are worked from beside). A vent's glow that joins a camp's
   light is the camp's, so a forge at a vent belongs to the camp whose light reaches it. Everyone in a camp reaches
@@ -690,8 +699,8 @@ the light pass, the halos around flames and the tent candles dithered against th
 - **Seeing through rock** (December 2026): rock thins out around what stands behind it, so buildings, people,
   fungus and flames behind tall rock show through it instead of as ghosts. The static layer keeps, for every pixel
   rock is drawn over, what the first rock covered and how far forward it stood (`behindBuffer`, `behindDepth` in
-  `static.js`). Each frame a sprite hidden by nothing but rock is drawn into a layer of that (`behindLit`, what lies
-  behind lit as the ground there; `put` in `render.js`), and a building's part hidden by rock counts the same; around
+  `static.ts`). Each frame a sprite hidden by nothing but rock is drawn into a layer of that (`behindLit`, what lies
+  behind lit as the ground there; `put` in `render.ts`), and a building's part hidden by rock counts the same; around
   every such pixel the rock is mixed with that layer, 65 % within 2 pixels (`SEE_THROUGH`, `SEE_THROUGH_FULL`) and
   fading out 7 pixels away (`SEE_THROUGH_REACH`), in dithered steps fixed to the cave (`seeThroughRock`, after the
   sprites, before the blackdamp and the ghosts). Faint halos show through where the rock has thinned but open no
@@ -712,7 +721,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   a cave of 168 × 168, leads any number of walkers to the nearest goal. The lurkers walk by two, so that each
   doesn't search the whole cave on its own (and by more while there is a reason: see Lurkers and Caravan raids); the
   stress check's stand-ins for hostiles use one too.
-- **Lurkers** (`lurkers.js`): four-legged creatures, black with glowing red eyes, one per 300 open tiles and at
+- **Lurkers** (`lurkers.ts`): four-legged creatures, black with glowing red eyes, one per 300 open tiles and at
   least three, placed at the start anywhere in the dark, at least 10 steps from the light. They never step on
   ground lit 0.2 or more (the light people work in). One caught in the light (a fire built beside it) runs for
   the dark at once, at 2 tiles a second, across the light by a third field (from the dark over open floor, up to
@@ -741,7 +750,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   An exploration party whose lantern has gone out in the dark draws the three lurkers nearest to it, by a field over
   the whole dark cave worked out with the others while such a party exists; they come at 1 tile a second and take it
   (`hunt`), and growl as they set off.
-- **Caravan raids** (`lurkers.js`, December 2026): a caravan travelling over ground not lit 0.2 by fires and vents
+- **Caravan raids** (`lurkers.ts`, December 2026): a caravan travelling over ground not lit 0.2 by fires and vents
   (`placeLitAt`; its own lantern doesn't count) draws lurkers within 14 steps of it (`STALKS_WITHIN`): they stalk it
   through the dark, keeping out of its lantern, a little faster than it walks. Once three or more stalkers are within
   6 tiles of it (`PACK`, `PACK_CLOSE`), they all charge (`strike`, snarling), through its light; the first to reach
@@ -757,7 +766,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   aside to the nearest lit ground of a camp that is no more than 12 steps of walking out of its way (`REST_DETOUR`:
   the walk there and on to its goal at most that much longer than the walk to its goal; about 20 s more through the
   dark), puts out its lantern there, heals to full and goes on with the leg it broke off (`restStop`, `turnAside`,
-  `goOn` in `caravans.js`; `state: 'resting'`, `rest` names the camp and the leg). It keeps its goods: nothing is
+  `goOn` in `caravans.ts`; `state: 'resting'`, `rest` names the camp and the leg). It keeps its goods: nothing is
   unloaded at a rest stop. Any camp will do, the one it just left too, when that is still within the detour. Where
   the nearest such camp is the one it is going to, it doesn't turn aside: at the other post it heals before it sets
   out for home, at home as before. If the light it rests in goes out, it goes on as it is. The hint says when a
@@ -778,10 +787,10 @@ the light pass, the halos around flames and the tent candles dithered against th
   lurkers rest about that far out after lurking at the edge, and with a pack of two and no safe ground they took about
   one newcomer in three, nearly all there. (The lurkers' own distance to the light wouldn't do: it counts the
   newcomer's lantern.)
-- **Blackdamp** (`blackdamp.js`, December 2026): the cave's own pressure on the player, growing over a game. A dark
+- **Blackdamp** (`blackdamp.ts`, December 2026): the cave's own pressure on the player, growing over a game. A dark
   fog breathes out of fissures in the floor and drowns the light; it is a threat above all to small camps, as more
-  fires closer together hold it back. Not the fog over the unknown (`explored.js`), which is only for the picture.
-  **Fissures** (`world.fissures`, `growFissure` and `generateFissures` in `world.js`): jagged, branching rifts of
+  fires closer together hold it back. Not the fog over the unknown (`explored.ts`), which is only for the picture.
+  **Fissures** (`world.fissures`, `growFissure` and `generateFissures` in `world.ts`): jagged, branching rifts of
   4–9 floor tiles (a line that keeps roughly to one direction, a branch or two of 2–3 tiles), never on soil, a mushroom
   bed, a stalagmite, a vent or anything built; nobody walks or builds on one (`world.rifts`, in `blocked` and
   `roomFor`) and no grass grows there. Three to five at the start, at least 30 tiles from the first fire, 24 apart and 8
@@ -797,11 +806,11 @@ the light pass, the halos around flames and the tent candles dithered against th
   two surges of a fissure shrinks from 6–10 minutes to 3–5. Steps count walking through anything but rock (over water,
   under tents), worked out once per fissure (`spreadOf`); only the tiles some fissure can reach are looked at. The
   density follows what the fissures breathe out at 0.15 a second rising and 0.06 clearing (`RISES`, `CLEARS`), and
-  every unit of fire, brazier and vent light on a tile (before the damp drowned any: `holdingLight` in `light.js`)
+  every unit of fire, brazier and vent light on a tile (before the damp drowned any: `holdingLight` in `light.ts`)
   thins it by 0.1 a second (`THINS`): one fire's middle, about 1, barely holds back a surge; two fires overlapping
   do. A camp hears of a surge that can reach within 4 steps of its light when it starts to gather: "Blackdamp is
   rising near Mossnook" (the camp's name).
-  **What it does:** where it lies, 0.75 × its density of the summed light is gone (`DAMP_SWALLOWS` in `light.js`,
+  **What it does:** where it lies, 0.75 × its density of the summed light is gone (`DAMP_SWALLOWS` in `light.ts`,
   subtracted in `updateTileLight` and `inPlaceLight` and for the picture in `drownFrameLight`), so a tile counts as lit
   for every rule (work, building, growing, range, tents' 0.45, the lurkers' ground, a party's lantern filling) only if
   enough is left. Subtracted rather than scaled, so more fires, closer together, hold it: under a full surge a lone
@@ -814,9 +823,9 @@ the light pass, the halos around flames and the tent candles dithered against th
   with three more fires 5 tiles off, the lit ground went from 276 to 218 tiles, the damp never reached the fires and
   the tent stayed lit. In the balance check every base holds 30 minutes as before; over 60 minutes, one camp of five
   (424242) was lost after 50 minutes, which keeps its camp to the end with the blackdamp switched off.
-  **The picture:** the rift is drawn in the static layer (`riftPixels` in `static.js`: a crack widest in the middle and
+  **The picture:** the rift is drawn in the static layer (`riftPixels` in `static.ts`: a crack widest in the middle and
   thinning to nothing at the ends, zigzagging a few pixels off the line, a dark raw edge, a deep rift and a seam down
-  its middle; on the floor only), and each frame (`drawFissure` in `render.js`), lighting nothing. Quiet, it is nearly
+  its middle; on the floor only), and each frame (`drawFissure` in `render.ts`), lighting nothing. Quiet, it is nearly
   still: the seam lies dark, small icy sparks jump off it and fall back (about 0.7 a tile, each every 1.6–4.2 s), a
   few motes of its cold glow drift up off it (0.5 a tile, `MOTES_QUIET`; up to 3 a tile at the height of a surge), and
   every six seconds or so a short flash runs along a stretch of it with a blue halo (`flashOf`: a chance of 0.11 in
@@ -835,7 +844,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   stress check's frames stayed at 15–16 ms. With reduced motion the fog stands still, doesn't ripple and the seam
   doesn't breathe, spark, flash, shed motes or smoke. Hovering a fissure says what it is doing (quiet, gathering, surging and how far, ebbing),
   hovering ground under the damp how thick it is, and a fire or brazier under it how much faster it burns.
-- **Sound** (`sound.js`): the cave is the one place on the site with sound, on by default (browsers start it
+- **Sound** (`sound.ts`): the cave is the one place on the site with sound, on by default (browsers start it
   only with the first click or key); M or Settings in the menu turns it off, remembered in
   `localStorage`, and it stops in a hidden tab. All made in code with the Web Audio API from two seconds of
   noise and a few oscillators, no files. Placed by where things are on screen: louder near the middle of the
@@ -849,7 +858,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   through the teeth. While it gnaws it strikes the building about once a second (in cave time, so nothing is heard
   while paused): a hollow knock with a crack and a thud on wood, a dull ringing clang on iron (brazier, forge), and
   now and then another snarl; eating potatoes isn't heard. A building brought down plays one of three crashes at
-  random (`destroy` in `lurkers.js` notes it in `world.fallen`, which the sound takes each frame, as the simulation
+  random (`destroy` in `lurkers.ts` notes it in `world.fallen`, which the sound takes each frame, as the simulation
   runs in Node without it): timber giving way (splintering cracks, faster and faster, a heavy fall and pieces
   bouncing), folding up (a long rip that catches as it falls in pitch, poles clattering, a soft thump), or caving
   in (a low rumble swelling, a crash, rubble rattling down for a second and a half, settling dust); iron rings in
@@ -868,7 +877,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   removing scrapes and thuds softly. It has its own random numbers, so the seeded snapshots stay the same.
   Sounds are checked by recording the page's output in Playwright (a tap on the destination) and looking at
   a spectrogram; how they sound in the end is a matter for ears.
-- **Saving** (`save.js`, not yet reachable in the game): `saveGame(extra)` turns the game into a plain object for
+- **Saving** (`save.ts`, not yet reachable in the game): `saveGame(extra)` turns the game into a plain object for
   JSON, `loadGame(saved)` puts it back and returns `extra` (for what belongs with a game but isn't the world's, like
   the camera). The cave follows from the seed (rock, heights, mushroom beds, soil, vents, ore and coal), so a save
   holds only what changes: the clock, the simulation's random state (`seededRandom` can give and take its state),
@@ -885,28 +894,28 @@ the light pass, the halos around flames and the tent candles dithered against th
   version, which this one can't read."). The lurkers work out their fields on a clock of cave time (every 2 s, half a
   second off the grass's whole seconds, so the two don't add up in one step) so a loaded game goes on step for step
   like the one saved.
-- **Cursor:** a little wooden stick over the cave, its whittled tip the hotspot; drawn in `hud.js` at two sizes
+- **Cursor:** a little wooden stick over the cave, its whittled tip the hotspot; drawn in `hud.ts` at two sizes
   (`image-set`, sharp on high-density screens) and handed to the stylesheet as `--stick-cursor`.
 - Camera: drag with the mouse, or arrow keys / WASD.
 - The seed is in the address (`/cave/?seed=424242`), so a cave can be reloaded or shared.
 
 ## Checking changes
 
-`tools/check.js` (Node and Playwright, run from `cave/`, `node tools/check.js <command>` or `npm run check -- <command>`;
+`tools/check.ts` (Node and Playwright, run from `cave/`, `node tools/check.ts <command>` or `npm run check -- <command>`;
 the checks that open the page start Vite's dev server on a free port and import the game's modules in the page from
 `/cave/src/`; those in Node import them from `src/`):
 
 - Every check that opens the page presses Enter to get past the start screen, then Space to get past the story;
   the snapshot check seeds its fake `Math.random` again at the Enter, so the game draws the same numbers whatever
   the start screen's cave used (Space, not a second Enter, as Enter reseeds it).
-- `node tools/check.js snapshots <dir>` plays a fixed scenario on seed 424242 (build fires and tents,
+- `node tools/check.ts snapshots <dir>` plays a fixed scenario on seed 424242 (build fires and tents,
   wait 40 s, remove a fire, pan) on Playwright's fake clock with a seeded `Math.random`, and saves the canvas
   at its own size (700 × 425 in the check's 1400 × 850 window) after each step. The game starts with an
   exploration party, so the scenario first presses Enter to found the camp (`1-founded`, with the box to name it), then
   Enter again to keep the name offered. The same code always gives the same pixels.
-- `node tools/check.js compare <dirA> <dirB>` counts differing pixels. A refactor that should change
+- `node tools/check.ts compare <dirA> <dirB>` counts differing pixels. A refactor that should change
   nothing must come out identical: take snapshots before and after.
-- `node tools/check.js balance [field] [minutes] [seed ...]` runs the simulation alone in Node (no browser, no
+- `node tools/check.ts balance [field] [minutes] [seed ...]` runs the simulation alone in Node (no browser, no
   frames: ten caves × 30 minutes in about 28 s on the cave of 168 × 168, mostly the lurkers' fields) from each cave's starting base, with nothing built, and reports
   the beds in reach and their yield, the fire's fuel, the stock, and where the stalks went (`world.tally`:
   harvested, burned, wasted by overfilling, stored, fetched, carried inside), and the food: potatoes dug and eaten,
@@ -933,20 +942,20 @@ the checks that open the page start Vite's dev server on a free port and import 
   three hungry minutes). With one field, tents whose fire lasts are fed (24–36 potatoes dug, 30 eaten); where the
   fire dies, the crop withers with it and the tent is abandoned after 23–27 minutes. The first check placed the
   field in the brightest spot and so sealed off a stockpile and a bed beside the fire: placement matters.
-- `node tools/check.js stress [size]` builds a cave of 168 × 168 (or `size`; it was three times the
+- `node tools/check.ts stress [size]` builds a cave of 168 × 168 (or `size`; it was three times the
   game's cave when it was written, and is the game's size now) with a grown colony
-  (`tools/colony.js`: 27 fires each with a starting base, a field per tent, about 80 people; fires are topped up
+  (`tools/colony.ts`: 27 fires each with a starting base, a field per tent, about 80 people; fires are topped up
   once low, so they keep shrinking below half as in play) and 40 stand-ins for hostiles, which don't exist yet:
   half search their own way to a random tile every 3 s (A*), half follow a shared flow field to the light. It
   reports simulation step times in Node over ten minutes, then in the browser the static layer's build and
   redraw times and how often redraws are asked for, and frame times. The cave's size is a constant
-  (`MAP`); the check rewrites that line in the world.js it serves (a Vite plugin) or copies, so the game has no test hook.
+  (`MAP`); the check rewrites that line in the world.ts it serves (a Vite plugin) or copies, so the game has no test hook.
   Before and after the fixes it led to (168 × 168): the step's median 0.42 → 0.18 ms and 99th percentile
   3.7 → 1.6 ms; hostile searches 3.2 → 0.15 ms median, 56 → 11 ms at worst; a static rebuild about once a
   second at 130–150 ms became a redraw of 0.8 ms, and the slowest frame went from 153 to 17 ms. With a fire
   on every fourth tile of that cave, a frame took 58 ms and now takes 27 ms (light only for what is on
   screen). On the cave of 56 × 56 nothing got slower.
-- `node tools/check.js roundtrip` saves five games after 4 minutes, plays each on for 4 more, then plays
+- `node tools/check.ts roundtrip` saves five games after 4 minutes, plays each on for 4 more, then plays
   another cave, loads the save and plays the same 4 minutes: both must end the same, down to every number (they
   do, a lost base included; leaving out the random state is caught). Each game also sends an exploration party into
   the dark, whose lantern goes out as the game is saved, so the lurkers hunt it across the save, and founds a second camp about
@@ -956,7 +965,7 @@ the checks that open the page start Vite's dev server on a free port and import 
   worked out from the loaded state at once (`refreshFields`): left to the next step, a caravan's lantern had moved on
   and one cave of five came out different. Also checks that broken, newer and
   wrong-size saves are refused and leave the world alone.
-- `node tools/check.js performance` measures render time with one fire and with a fire on every fourth
+- `node tools/check.ts performance` measures render time with one fire and with a fire on every fourth
   tile (placed directly, as the build tools only work in the light), and checks that there is exactly one
   animation loop after hiding and showing the tab.
 

@@ -9,24 +9,24 @@
 //
 // Only for the picture: no rule reads it. It is saved with the game, as it can't be worked out from the state.
 
-import { world, MAP, WALL } from './world.js';
-import { lightAt, litByThePlayer, LIGHT_TO_WORK_IN } from './light.js';
-import { walkingDistances } from './paths.js';
+import { world, MAP, WALL } from './world.ts';
+import { lightAt, litByThePlayer, LIGHT_TO_WORK_IN } from './light.ts';
+import { walkingDistances } from './paths.ts';
 
 export const SEES_INTO_DARK = 10, FADES_OVER = 3;
 
 // Tiles that have been lit at some time: the walk only has to start from tiles lit for the first time, as the
 // rest has been seen from already. The light changes nearly every step while fires burn low, and then nothing new
 // is lit, so updating is a scan of the tile light and nothing more.
-let everLit = new Uint8Array(MAP * MAP), forSeen = null, forLight = -1;
+let everLit = new Uint8Array(MAP * MAP), forSeen: Uint8Array | null = null, forLight = -1;
 
-const seeThrough = (i, j) => i >= 0 && j >= 0 && i < MAP && j < MAP && world.tiles[i][j] !== WALL;
+const seeThrough = (i: number, j: number): boolean => i >= 0 && j >= 0 && i < MAP && j < MAP && world.tiles[i][j] !== WALL;
 
-export function updateExplored() {
+export function updateExplored(): void {
   if (world.seen !== forSeen) { everLit = new Uint8Array(MAP * MAP); forSeen = world.seen; forLight = -1; }
   if (forLight === world.lightChanges) return;
   forLight = world.lightChanges;
-  const newlyLit = [], playersLight = world.vents?.size ? litByThePlayer() : () => true;
+  const newlyLit: number[] = [], playersLight = world.vents?.size ? litByThePlayer() : () => true;
   for (let i = 0; i < MAP; i++) for (let j = 0; j < MAP; j++) {
     const key = i * MAP + j;
     if (everLit[key] || world.tiles[i][j] === WALL || lightAt(i, j) < LIGHT_TO_WORK_IN) continue;

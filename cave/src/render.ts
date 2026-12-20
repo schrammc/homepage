@@ -2,13 +2,21 @@
 // map, then the glowing things (flames, embers, fungus, eyes), crops and people are added on top, then what the
 // cursor shows. Also the camera and the view's size.
 
-import { world, MAP, PILE_SIZE, campTentsOf, footprint, hash, keyOf, tileOf, fires } from './world.js';
-import { WORKING, FORGE_CREW, MINE_CREW, canWork } from './people.js';
-import { standing } from './lurkers.js';
-import { updateExplored } from './explored.js';
-import { lightAt, LIGHT_TO_WORK_IN, updateFrameLight, frameLight, frameDamp, fireStrength, SAMPLES, MARGIN, GRID } from './light.js';
-import { stirring } from './blackdamp.js';
-import { ventPixels, riftPixels, RIFT_SEAM, RIFT_DEEP, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, behindBuffer, behindDepth, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, FORGE_MOUTH, BRAZIER_BOWL, MINE_SHAFT, inShaftMouth, campTentModel, campTentDoor, wetness, SHORE } from './static.js';
+import { world, MAP, PILE_SIZE, campTentsOf, footprint, hash, keyOf, tileOf, fires } from './world.ts';
+import type { Campground, Field, FireSpot, Fissure, Footprint, Goods, Looks, MineYields, Patch, ShoreCap, ShoreTile, TileKey } from './world.ts';
+import type { Task } from './people.ts';
+import type { Lurker } from './lurkers.ts';
+import type { Party } from './parties.ts';
+import type { Caravan } from './caravans.ts';
+import type { Newcomer } from './newcomers.ts';
+import type { SampleRegion } from './light.ts';
+import type { Color, PlacedTent, Point, RiftPixel, TentModel } from './static.ts';
+import { WORKING, FORGE_CREW, MINE_CREW, canWork } from './people.ts';
+import { standing } from './lurkers.ts';
+import { updateExplored } from './explored.ts';
+import { lightAt, LIGHT_TO_WORK_IN, updateFrameLight, frameLight, frameDamp, fireStrength, SAMPLES, MARGIN, GRID } from './light.ts';
+import { stirring } from './blackdamp.ts';
+import { ventPixels, riftPixels, RIFT_SEAM, RIFT_DEEP, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, behindBuffer, behindDepth, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, FORGE_MOUTH, BRAZIER_BOWL, MINE_SHAFT, inShaftMouth, campTentModel, campTentDoor, wetness, SHORE } from './static.ts';
 
 // The picture's size in game pixels: as much as fills the window at PIXEL_SIZE (set in fitToWindow)
 export let VIEW_W = 480, VIEW_H = 270;
@@ -16,19 +24,19 @@ export let VIEW_W = 480, VIEW_H = 270;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(value => (value + 0.5) / 16);
 
-let canvas, context, frame, out;
+let canvas: HTMLCanvasElement, context: CanvasRenderingContext2D, frame: ImageData, out: Uint8ClampedArray;
 // Per frame, for every screen pixel: part of an entity that is SHOWN, HIDDEN behind something, or neither (0)
-let ghost;
+let ghost: Uint8Array;
 const SHOWN = 1, HIDDEN = 2, OUTLINED = 3;
 // Per frame, for every screen pixel: how much of it has been seen, in FOG_STEPS dithered steps from nothing
 // (the background) to all of it (see explored.js)
-let fog;
+let fog: Uint8Array;
 const FOG_STEPS = 4, unknownColor = rgb('#0c0b10');
 // How much has been seen at each sample of the light grid (between the four nearest tile centres), for the part on
 // screen: each pixel then reads it with the same weights as the light
 const frameSeen = new Float32Array(GRID * GRID);
 // Fills frameSeen for the region; returns whether anything in it is less than fully seen
-function updateFrameSeen({ u0, u1, v0, v1 }) {
+function updateFrameSeen({ u0, u1, v0, v1 }: SampleRegion): boolean {
   const seen = world.seen;
   let anyUnknown = false;
   for (let u = u0; u <= u1; u++) {
@@ -47,13 +55,13 @@ function updateFrameSeen({ u0, u1, v0, v1 }) {
   return anyUnknown;
 }
 
-export function attach(element) {
+export function attach(element: HTMLCanvasElement): void {
   canvas = element;
-  context = canvas.getContext('2d');
+  context = canvas.getContext('2d')!;
   resizeView(VIEW_W, VIEW_H);
 }
 
-function resizeView(width, height) {
+function resizeView(width: number, height: number) {
   VIEW_W = width; VIEW_H = height;
   canvas.width = VIEW_W;
   canvas.height = VIEW_H;
@@ -80,9 +88,9 @@ const cropRows = [
   ['.GG.', 'GgGG', 'gGgG', '.gg.'],
   ['.f.f', 'fGGf', 'GgGG', 'gGgG', '.gg.'],
 ];
-const cropColors = { G: rgb('#6a9a3e'), g: rgb('#3f6a2c'), f: rgb('#ece0f2') };
+const cropColors: Record<string, Color> = { G: rgb('#6a9a3e'), g: rgb('#3f6a2c'), f: rgb('#ece0f2') };
 
-function drawCrop(i, j, field, camX, camY) {
+function drawCrop(i: number, j: number, field: Field, camX: number, camY: number) {
   if (!field.planted) return;
   const rows = cropRows[field.growth === 1 ? 3 : Math.min(2, Math.floor(field.growth * 3))];
   for (const [a, b] of cropSpots) {
@@ -101,12 +109,12 @@ function drawCrop(i, j, field, camX, camY) {
 // Kept in whole pixels: camera and sprites snap together, so nothing jitters
 export const camera = { x: 0, y: 0, scale: 1 };
 
-export function clampCamera() {
+export function clampCamera(): void {
   camera.x = Math.round(Math.max(0, Math.min(SW - VIEW_W, camera.x)));
   camera.y = Math.round(Math.max(0, Math.min(SH - VIEW_H, camera.y)));
 }
 
-export function centerOn(i, j) {
+export function centerOn(i: number, j: number): void {
   const [x, y] = iso(i + 0.5, j + 0.5);
   camera.x = x - VIEW_W / 2;
   camera.y = y - VIEW_H / 2;
@@ -118,7 +126,7 @@ export function centerOn(i, j) {
 // The picture fills the window; a larger window shows more of the cave, up to the size of the static buffer,
 // beyond which the pixels grow instead.
 const PIXEL_SIZE = 2;
-export function fitToWindow() {
+export function fitToWindow(): void {
   const ratio = devicePixelRatio || 1;
   let devicePixels = Math.max(PIXEL_SIZE, Math.round(PIXEL_SIZE * ratio));
   while (innerWidth * ratio / devicePixels > SW || innerHeight * ratio / devicePixels > SH) devicePixels++;
@@ -135,13 +143,13 @@ export function fitToWindow() {
 }
 
 // The game pixel in the view under a point on the page
-export function viewAt(clientX, clientY) {
+export function viewAt(clientX: number, clientY: number): { x: number; y: number } {
   const box = canvas.getBoundingClientRect();
   return { x: Math.floor((clientX - box.left) / camera.scale), y: Math.floor((clientY - box.top) / camera.scale) };
 }
 
 // The tile under a point on the page
-export function tileAt(clientX, clientY) {
+export function tileAt(clientX: number, clientY: number): { i: number; j: number } {
   const box = canvas.getBoundingClientRect();
   const x = Math.floor((clientX - box.left) / camera.scale) + camera.x;
   const y = Math.floor((clientY - box.top) / camera.scale) + camera.y;
@@ -157,15 +165,15 @@ const mediumFlameRows = ['...y...', '..yyy..', '.yyYy..', '.yYWYy.', 'oyYWYyo', 
 const smallFlameRows = ['...y...', '..yYy..', '.oyYyo.', '..ooo..'];
 const coalRows = ['..c.r..', '.rcrcr.'];
 const brazierCoalRows = ['.rcCcCcr.', 'r.rcrcr.r'];
-const coalColors = { c: rgb('#a8361c'), r: rgb('#5a1f14'), C: rgb('#f2742a') };
-const flameColors = { o: rgb('#d9542b'), y: rgb('#f29a38'), Y: rgb('#ffd166'), W: rgb('#fff3c4') };
+const coalColors: Record<string, Color> = { c: rgb('#a8361c'), r: rgb('#5a1f14'), C: rgb('#f2742a') };
+const flameColors: Record<string, Color> = { o: rgb('#d9542b'), y: rgb('#f29a38'), Y: rgb('#ffd166'), W: rgb('#fff3c4') };
 const ember = rgb('#ffb85c'), emberBright = rgb('#ffe39a'), fireGlow = rgb('#ffb347');
 const fungusGlow = rgb('#5fe0cf'), fungusCap = rgb('#9ff5e8'), fungusStem = rgb('#3a8f86');
 // Mushrooms in the light (their stalks are in stalkColors)
 // Shore fungus: muted rust and coral, browner than the threat's red, drawn flat and lit like everything else (it
 // doesn't glow, so in the dark it is barely seen). Its horns as rows from the mouth down to the foot, which stands on
 // the spot (the column of the foot is `foot`): rim, the dark inside of the mouth, body, foot.
-const shoreColors = { r: rgb('#d08a6a'), i: rgb('#2a1412'), b: rgb('#a04c3a'), f: rgb('#6a2e26') };
+const shoreColors: Record<string, Color> = { r: rgb('#d08a6a'), i: rgb('#2a1412'), b: rgb('#a04c3a'), f: rgb('#6a2e26') };
 const SHORE_HORNS = {
   sprout: { foot: 0, rows: ['r', 'f'] },
   small: { foot: 0, rows: ['rr.', '.b', 'f.'] },
@@ -186,19 +194,20 @@ const SEE_THROUGH = 0.65, SEE_THROUGH_REACH = 7, SEE_THROUGH_FULL = 2;
 // around them (the reach is shorter than a block). One box around everything hidden took 3 ms a frame, as the
 // mushroom beds behind rock are spread over the whole view.
 const SEE_BLOCK = 8, SEE_FAR = SEE_THROUGH_REACH * 3 + 3;
-let seeSource, seeDistance, behindLit, behindSet, sourceBlocks, nearBlocks, blocksAcross, blocksDown;
+let seeSource: Uint8Array, seeDistance: Uint16Array, behindLit: Float32Array, behindSet: Uint8Array, sourceBlocks: Uint8Array, nearBlocks: Uint8Array;
+let blocksAcross: number, blocksDown: number;
 let anythingSeen = false;
-const behindTouched = [];
+const behindTouched: number[] = [];
 let throughRock = true;
 
-function markSeen(x, y) {
+function markSeen(x: number, y: number) {
   seeSource[y * VIEW_W + x] = 1;
   sourceBlocks[(y >> 3) * blocksAcross + (x >> 3)] = 1;
   anythingSeen = true;
 }
 
 // What the rock at screen pixel (x, y) covers, lit like the ground it lies on, into behindLit
-function lightBehind(x, y, at) {
+function lightBehind(x: number, y: number, at: number) {
   const across = (x + camera.x - OX) / HALF_W, down = (y + camera.y - OY) / HALF_H;
   const pu = ((across + down) / 2 + MARGIN) * SAMPLES, pv = ((down - across) / 2 + MARGIN) * SAMPLES;
   const u0 = Math.floor(pu), v0 = Math.floor(pv);
@@ -229,7 +238,7 @@ function seeThroughRock() {
   }
   // Calls visit(x, y) for every pixel of the near blocks, row by row, forward or backward. Pixels outside them stay
   // at SEE_FAR, so the distance passes can read across a block's edge.
-  const eachNear = (backward, visit) => {
+  const eachNear = (backward: boolean, visit: (x: number, y: number) => void) => {
     for (let k = 0; k < blocksDown; k++) {
       const by = backward ? blocksDown - 1 - k : k;
       const top = by * SEE_BLOCK, bottom = Math.min(VIEW_H, top + SEE_BLOCK);
@@ -292,7 +301,8 @@ function seeThroughRock() {
 }
 
 // Sprites drawn after the light pass get the same light as the terrain under them, in whole steps
-function shadedByLight(light) {
+type Shade = (color: Color) => number[];
+function shadedByLight(light: number): Shade {
   const level = Math.floor(Math.min(light, 1.1) * 6 + 0.5) / 6;
   return color => color.map((channel, k) => Math.min(255, channel * (ambient[k] + level * 1.35 * warm[k])));
 }
@@ -300,7 +310,7 @@ function shadedByLight(light) {
 // Without depth: always on top (the cursor outline). With depth: hidden behind anything standing further forward,
 // or, behind nothing but rock, drawn into the layer the rock thins out to (see Seeing through rock).
 // Returns whether the pixel was drawn, either way.
-function put(x, y, color, alpha = 1, depth) {
+function put(x: number, y: number, color: Color, alpha = 1, depth?: number): boolean {
   x = Math.round(x); y = Math.round(y);
   if (x < 0 || y < 0 || x >= VIEW_W || y >= VIEW_H) return false;
   if (depth !== undefined) {
@@ -324,7 +334,7 @@ function put(x, y, color, alpha = 1, depth) {
   return true;
 }
 
-function glow(x, y, color, radius, strength, depth) {
+function glow(x: number, y: number, color: Color, radius: number, strength: number, depth: number) {
   for (let yy = Math.floor(y - radius); yy <= y + radius; yy++) {
     for (let xx = Math.floor(x - radius); xx <= x + radius; xx++) {
       const distance = Math.hypot(xx - x, (yy - y) * 1.3) / radius;
@@ -341,7 +351,7 @@ function glow(x, y, color, radius, strength, depth) {
 // The outline goes on the pixels just outside the hidden part, never over a visible part of an entity.
 const ghostFill = rgb('#8c8898'), ghostLine = rgb('#f2f0f6');
 function drawGhosts() {
-  const outline = at => {
+  const outline = (at: number) => {
     if (ghost[at] !== 0) return;
     ghost[at] = OUTLINED;
     blend(at, ghostLine, 0.85);
@@ -368,7 +378,7 @@ function drawFog() {
     out[index + 2] = unknownColor[2] + (out[index + 2] - unknownColor[2]) * part;
   }
 }
-function blend(at, color, alpha) {
+function blend(at: number, color: Color, alpha: number) {
   const index = at * 4;
   out[index] += (color[0] - out[index]) * alpha;
   out[index + 1] += (color[1] - out[index + 1]) * alpha;
@@ -379,7 +389,7 @@ function blend(at, color, alpha) {
 // room below for tall walls, whose light is read at their own tile further down, and one sample more each way
 // for the interpolation
 const WALL_BELOW = 64;
-function visibleSamples() {
+function visibleSamples(): SampleRegion {
   let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
   for (const [x, y] of [[0, 0], [VIEW_W, 0], [0, VIEW_H + WALL_BELOW], [VIEW_W, VIEW_H + WALL_BELOW]]) {
     const across = (x + camera.x - OX) / HALF_W, down = (y + camera.y - OY) / HALF_H;
@@ -396,7 +406,14 @@ function visibleSamples() {
 // ({ i, j, length, depth, valid }), `range` a set of tile keys to draw a line around, `fuel` a fire's { i, j, fuel }.
 // `between` is how far the clock is between the last simulation step and the next, from 0 to 1.
 // `drawOver(pixels, width, height)`, if given, draws on top of the finished frame: the HUD.
-export function render(now, overlay, between, drawOver) {
+export interface FootprintMark extends Footprint { valid: boolean; shaded?: boolean }
+export interface FuelMark { i: number; j: number; fuel: number }
+export interface StockMark { i: number; j: number; share: number; kind: BarKind; above?: number }
+export interface PartyMark { party: Party; chosen: boolean }
+// `text` is the hint for the HUD, which the renderer doesn't draw
+export interface Overlay { footprint?: FootprintMark; range?: Set<TileKey>; party?: PartyMark; fuel?: FuelMark; stock?: StockMark; text?: string }
+export type DrawOver = (pixels: Uint8ClampedArray, width: number, height: number) => void;
+export function render(now: number, overlay: Overlay | null, between: number, drawOver?: DrawOver): void {
   const camX = camera.x, camY = camera.y;
   const region = visibleSamples();
   const dampBounds = updateFrameLight(now, reducedMotion, region);
@@ -488,7 +505,7 @@ export function render(now, overlay, between, drawOver) {
       const [i, j] = tileOf(key);
       return { depth: depthOf(i + 1, j + 1), draw: () => drawMineWork(key, now) };
     }),
-    ...[...world.objects].filter(([, object]) => object.type === 'tent').map(([key, tent]) => {
+    ...[...world.objects].filter((entry): entry is [TileKey, Campground] => entry[1].type === 'tent').map(([key, tent]) => {
       const [i, j] = tileOf(key), [length, depth] = footprint(tent);
       return { depth: depthOf(i + length - 1, j + depth - 1), draw: () => drawCandles(i, j, tent, now) };
     }),
@@ -543,13 +560,13 @@ export function render(now, overlay, between, drawOver) {
 // a leaf on either side once it has grown past it, and on a ripe stalk a bud of 2 x 2
 // Shore fungus by the ponds: horns come up one by one as a tile grows, the larger ones last, crowding toward the water.
 // The horns that stand on ground, not on the water a shore tile's corner can show; worked out once per cave
-const capsOnGround = new WeakMap();
-const groundCaps = tile => {
+const capsOnGround = new WeakMap<ShoreTile, ShoreCap[]>();
+const groundCaps = (tile: ShoreTile): ShoreCap[] => {
   if (!capsOnGround.has(tile)) capsOnGround.set(tile, tile.caps.filter(spot => wetness(tile.i + spot.i, tile.j + spot.j) < SHORE - 0.08));
-  return capsOnGround.get(tile);
+  return capsOnGround.get(tile)!;
 };
 
-function drawShoreFungus(camX, camY) {
+function drawShoreFungus(camX: number, camY: number) {
   for (const tile of world.shoreTiles) {
     const { i, j, key } = tile;
     const growth = world.shoreFungus[key];
@@ -576,12 +593,12 @@ function drawShoreFungus(camX, camY) {
   }
 }
 
-function drawStalk(patch, index, sx, sy, shade, depth) {
+function drawStalk(patch: Patch, index: number, sx: number, sy: number, shade: Shade, depth: number) {
   const tallest = 8 + Math.floor(hash(patch.i * 7 + index, patch.j, 301) * 6);
   const height = Math.round(patch.stalks * tallest);
   if (height === 0) return;
   const side = hash(patch.i, patch.j * 5 + index, 302) < 0.5 ? -1 : 1, x = sx + side;
-  const colorAt = h => shade(stalkColors[Math.min(2, Math.floor(h / tallest * 3))]);
+  const colorAt = (h: number) => shade(stalkColors[Math.min(2, Math.floor(h / tallest * 3))]);
   for (let h = 0; h < height; h++) {
     put(x, sy - h, colorAt(h), 1, depth);
     if (height > 3 && h < tallest / 3) put(x + side, sy - h, shade(stalkColors[0]), 1, depth);
@@ -599,14 +616,14 @@ function drawStalk(patch, index, sx, sy, shade, depth) {
 }
 
 // A line in world pixels, on top of everything: for the cursor, not part of the scene
-function line([x0, y0], [x1, y1], color, alpha) {
+function line([x0, y0]: Point, [x1, y1]: Point, color: Color, alpha: number) {
   const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
   for (let t = 0; t <= steps; t++) put(x0 + (x1 - x0) * t / steps - camera.x, y0 + (y1 - y0) * t / steps - camera.y, color, alpha);
 }
 
 // Fill the diamond between these corners (in the static buffer's coordinates) with a dithered tint: every other
 // pixel in a checkerboard fixed to the cave, not the screen, so it doesn't shimmer as the footprint moves
-function tintFootprint(corners, color) {
+function tintFootprint(corners: Point[], color: Color) {
   const ys = corners.map(([, y]) => y), top = Math.ceil(Math.min(...ys)), bottom = Math.floor(Math.max(...ys));
   for (let y = top; y <= bottom; y++) {
     let left = Infinity, right = -Infinity;
@@ -621,7 +638,7 @@ function tintFootprint(corners, color) {
 }
 
 // The outer edge of a set of tiles: every tile side whose neighbour isn't in the set
-function drawRange(tiles, color = validColor) {
+function drawRange(tiles: Set<TileKey>, color: Color = validColor) {
   for (const key of tiles) {
     const [i, j] = tileOf(key);
     if (!tiles.has(keyOf(i - 1, j))) line(iso(i, j), iso(i, j + 1), color, 0.6);
@@ -635,13 +652,13 @@ function drawRange(tiles, color = validColor) {
 // (the medium flame), red when little is left (the small flame)
 const barFrame = rgb('#14121a'), barEmpty = rgb('#3a3644'), barAmber = rgb('#f2a33a');
 const BAR_LENGTH = 14;
-function drawFuelBar({ i, j, fuel }) {
+function drawFuelBar({ i, j, fuel }: FuelMark) {
   const [x, y] = iso(i + 0.5, j + 0.5);
   drawBar(Math.round(x - camera.x), Math.round(y - camera.y) - 26, fuel, fuel > 0.5 ? validColor : fuel > 0.2 ? barAmber : invalidColor);
 }
 
 // A framed bar centred on (centre, top), filled to `share` from 0 to 1: anything above nothing shows at least one pixel
-function drawBar(centre, top, share, color) {
+function drawBar(centre: number, top: number, share: number, color: Color) {
   const left = centre - BAR_LENGTH / 2 - 1;
   const filled = share > 0 ? Math.max(1, Math.round(share * BAR_LENGTH)) : 0;
   for (let dx = 0; dx < BAR_LENGTH + 2; dx++) for (let dy = 0; dy < 4; dy++) {
@@ -652,8 +669,9 @@ function drawBar(centre, top, share, color) {
 
 // The same kind of bar above a 2 x 2 object: how full a stockpile is (stalk green
 // for stalks, potato brown for potatoes), or how far a field has grown
-const barColors = { stalks: stalkColors[2], potatoes: potatoLight, crop: rgb('#6a9a3e'), hunger: invalidColor, iron: rgb('#9a96a2'), swords: rgb('#c8d4e4'), tools: rgb('#d0904a'), coal: rgb('#5e6470'), progress: rgb('#f28a2e') };
-function drawStockBar({ i, j, share, kind, above = 18 }) {
+export type BarKind = Goods | 'crop' | 'hunger' | 'progress';
+const barColors: Record<BarKind, Color> = { stalks: stalkColors[2], potatoes: potatoLight, crop: rgb('#6a9a3e'), hunger: invalidColor, iron: rgb('#9a96a2'), swords: rgb('#c8d4e4'), tools: rgb('#d0904a'), coal: rgb('#5e6470'), progress: rgb('#f28a2e') };
+function drawStockBar({ i, j, share, kind, above = 18 }: StockMark) {
   const [x, y] = iso(i + PILE_SIZE / 2, j + PILE_SIZE / 2);
   drawBar(Math.round(x - camera.x), Math.round(y - camera.y) - above, share, barColors[kind]);
 }
@@ -664,7 +682,7 @@ const lanternFrame = rgb('#2a2630'), lanternLit = rgb('#ffd27a'), lanternCore = 
 // A fire's flame shrinks with its fuel, so the player can read how much is left at a glance.
 // Out of fuel, only coals remain: no light, but the fire can still be fed again.
 // A brazier's flames stand in its bowl, above the ground, and its coal glows hotter and longer than stalks: a wider glow.
-function drawFlames(fire, now) {
+function drawFlames(fire: FireSpot, now: number) {
   const [x, y] = iso(fire.i + 0.5, fire.j + 0.5);
   const brazier = fire.kind === 'brazier';
   const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y) - (brazier ? BRAZIER_BOWL : 0);
@@ -705,8 +723,9 @@ function drawFlames(fire, now) {
 // cave time, so it waits while the game is paused.
 const CANDLE_GOES_OUT_SECONDS = 60, CANDLE_LIGHTS_SECONDS = 3;
 const candleWarm = rgb('#ffa847'), candleCore = rgb('#ffe7a3'), candleEmber = rgb('#a8401c');
-const candles = new WeakMap();
-function candleLevels(i, j, tent) {
+interface CandleLevels { at: number; of: number[] }
+const candles = new WeakMap<Campground, CandleLevels>();
+function candleLevels(i: number, j: number, tent: Campground): number[] {
   const [length, depth] = footprint(tent), lightHere = lightAt(i + length / 2, j + depth / 2) >= LIGHT_TO_WORK_IN;
   let levels = candles.get(tent);
   if (!levels) { levels = { at: world.time, of: tent.beds.map(resident => (resident && !resident.arriving && lightHere ? 1 : 0)) }; candles.set(tent, levels); }
@@ -719,23 +738,23 @@ function candleLevels(i, j, tent) {
   return levels.of;
 }
 
-function drawCandles(i, j, tent, now) {
+function drawCandles(i: number, j: number, tent: Campground, now: number) {
   const [length, depth] = footprint(tent), layer = depthOf(i + length - 1, j + depth - 1), places = campTentsOf(tent);
   candleLevels(i, j, tent).forEach((level, bed) => {
     if (level > 0) drawCandle({ ...places[bed], ci: i + places[bed].i, cj: j + places[bed].j }, campTentModel(i, j, bed), level, layer, now, bed);
   });
 }
 
-function drawCandle(tent, model, level, layer, now, bed) {
+function drawCandle(tent: PlacedTent, model: TentModel, level: number, layer: number, now: number, bed: number) {
   // The door as drawCampground in static.js shapes it, for each kind of tent: a convex outline from the ground up
-  const corners = campTentDoor(tent, model).map(([x, y]) => [x - camera.x, y - camera.y]);
+  const corners = campTentDoor(tent, model).map(([x, y]): Point => [x - camera.x, y - camera.y]);
   const xs = corners.map(([x]) => x), ys = corners.map(([, y]) => y);
   const left = Math.floor(Math.min(...xs)), right = Math.ceil(Math.max(...xs)), top = Math.floor(Math.min(...ys)), bottom = Math.ceil(Math.max(...ys));
   if (right < 0 || left > VIEW_W || bottom < 0 || top > VIEW_H) return;
   // A small flicker, and the colour cooling to a red ember as it burns down
   const flicker = reducedMotion ? 1 : 0.85 + 0.15 * Math.sin(now * 0.011 + tent.ci * 3.1 + tent.cj + bed) * Math.sin(now * 0.0047 + tent.cj + bed * 2);
   const strength = Math.min(1, level * 1.6) * flicker, color = level < 0.35 ? candleEmber : candleWarm;
-  const side = ([ax, ay], [bx, by], x, y) => (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+  const side = ([ax, ay]: Point, [bx, by]: Point, x: number, y: number) => (bx - ax) * (y - ay) - (by - ay) * (x - ax);
   const turn = Math.sign(side(corners[0], corners[1], ...corners[2]));
   const edges = corners.map((corner, k) => [corner, corners[(k + 1) % corners.length]]);
   for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) {
@@ -759,7 +778,7 @@ function drawCandle(tent, model, level, layer, now, bed) {
 const lurkerRows = ['....b..b', 'b...bebe', '.bbbbbbb', '.bbbbbb.'];
 const lurkerLegs = [['.b.b.b.b'], ['b.b.b.b.']], lurkerStanding = ['.bb..bb.'];
 const lurkerBody = rgb('#141118');
-function drawLurker(lurker, i, j, now) {
+function drawLurker(lurker: Lurker, i: number, j: number, now: number) {
   const [x, y] = iso(i, j);
   const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y);
   if (sx < -8 || sy < -8 || sx > VIEW_W + 8 || sy > VIEW_H + 8) return;
@@ -769,7 +788,7 @@ function drawLurker(lurker, i, j, now) {
   const rows = [...lurkerRows, ...(still ? lurkerStanding : lurkerLegs[Math.floor(now / 160) % 2])];
   const dipping = lurker.state === 'feed' && !reducedMotion && Math.floor(now / 300) % 2 === 1;
   const blinking = !reducedMotion && (now + lurker.phase) % 5200 < 160;
-  const eyes = [];
+  const eyes: [number, number][] = [];
   rows.forEach((row, r) => {
     for (let c = 0; c < row.length; c++) {
       if (row[c] === '.') continue;
@@ -787,28 +806,30 @@ function drawLurker(lurker, i, j, now) {
 const personRows = ['.h.', 'hsh', 'ccc', 'ccc', '.c.'];
 const walkingLegs = [['p.p', 'b.b'], ['.p.', '.b.']];
 const trousers = rgb('#2e3644'), boots = rgb('#1f1f24');
-const bundle = [[2, -2, stalkColors[0]], [2, -3, stalkColors[1]], [2, -4, stalkColors[1]], [2, -5, stalkColors[2]], [2, -6, ripeBud],
+const bundle: [number, number, Color][] = [[2, -2, stalkColors[0]], [2, -3, stalkColors[1]], [2, -4, stalkColors[1]], [2, -5, stalkColors[2]], [2, -6, ripeBud],
   [3, -4, stalkColors[1]], [3, -5, stalkColors[1]], [3, -6, stalkColors[2]], [3, -7, ripeBud]];
 // A sack of potatoes over the shoulder
 const sackLight = rgb('#b08a5a'), sackDark = rgb('#7a5a38');
-const sack = [[2, -2, sackDark], [3, -2, sackDark], [2, -3, sackLight], [3, -3, sackDark], [2, -4, sackLight], [3, -4, sackLight], [2, -5, sackDark]];
-const colorCache = new Map();
-const colorOf = value => { if (!colorCache.has(value)) colorCache.set(value, rgb(value)); return colorCache.get(value); };
+const sack: [number, number, Color][] = [[2, -2, sackDark], [3, -2, sackDark], [2, -3, sackLight], [3, -3, sackDark], [2, -4, sackLight], [3, -4, sackLight], [2, -5, sackDark]];
+const colorCache = new Map<string, Color>();
+const colorOf = (value: string) => { if (!colorCache.has(value)) colorCache.set(value, rgb(value)); return colorCache.get(value)!; };
 
-function drawPerson(person, i, j, now) {
+// Whoever is drawn as a person: a resident, or a newcomer's or party's people dressed up as one
+interface Figure extends Looks { path: readonly unknown[]; task: Task | null; carrying: number | boolean; load?: Goods | null }
+function drawPerson(person: Figure, i: number, j: number, now: number) {
   const [x, y] = iso(i, j);
   const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y);
   if (sx < -4 || sy < 0 || sx > VIEW_W + 4 || sy > VIEW_H + 10) return;
   const shadeByLight = shadedByLight(lightAt(i - 0.5, j - 0.5));
-  const palette = { h: shadeByLight(colorOf(person.hair)), s: shadeByLight(colorOf(person.skin)), c: shadeByLight(colorOf(person.shirt)), p: shadeByLight(trousers), b: shadeByLight(boots) };
+  const palette: Record<string, Color> = { h: shadeByLight(colorOf(person.hair)), s: shadeByLight(colorOf(person.skin)), c: shadeByLight(colorOf(person.shirt)), p: shadeByLight(trousers), b: shadeByLight(boots) };
   const depth = depthOf(Math.floor(i), Math.floor(j)) + 1;
   const step = person.path.length && !reducedMotion ? Math.floor(now / 180) % 2 : 0;
   const rows = [...personRows, ...walkingLegs[step]];
   // Bending down and up while harvesting or feeding a fire, so the work can be seen
-  const working = WORKING.has(person.task) && !reducedMotion ? Math.floor(now / 250) % 2 : 0;
+  const working = person.task !== null && WORKING.has(person.task) && !reducedMotion ? Math.floor(now / 250) % 2 : 0;
   // Behind a wall or a tent, a person still shows as a ghost (see drawGhosts): the work at the walls,
   // where the mushroom beds are, has to stay readable
-  const draw = (px, py, color) => {
+  const draw = (px: number, py: number, color: Color) => {
     if (px < 0 || py < 0 || px >= VIEW_W || py >= VIEW_H) return;
     ghost[py * VIEW_W + px] = put(px, py, color, 1, depth) ? SHOWN : HIDDEN;
   };
@@ -823,7 +844,7 @@ function drawPerson(person, i, j, now) {
 }
 
 // Someone walking in from the dark or out into it, a small lantern held out at their side
-function drawNewcomer(walker, i, j, now) {
+function drawNewcomer(walker: Newcomer, i: number, j: number, now: number) {
   drawPerson({ ...walker, task: null, carrying: 0 }, i, j, now);
   const [x, y] = iso(i, j);
   const lx = Math.round(x - camera.x) + 2, ly = Math.round(y - camera.y) - 5;
@@ -842,22 +863,22 @@ const donkeyRows = ['........e.', '..ppp..ee.', '.pPPPp.hhh', 'tbbbbbbhhm', '.bb
 const donkeyLegs = [['.l.l..l.l.', '.l.l..l.l.'], ['..l.l..l.l', '.l...l.l..']];
 // A light gray donkey with a dark outline: the lantern turns the floor and anything mid-toned the same warm brown,
 // so only a light body edged in dark reads against it
-const donkeyColors = { b: rgb('#9a938c'), h: rgb('#9a938c'), m: rgb('#d8d2ca'), e: rgb('#2c2826'), t: rgb('#2c2826'), l: rgb('#2c2826'), p: rgb('#4a2e16'), P: rgb('#d8aa66') };
+const donkeyColors: Record<string, Color> = { b: rgb('#9a938c'), h: rgb('#9a938c'), m: rgb('#d8d2ca'), e: rgb('#2c2826'), t: rgb('#2c2826'), l: rgb('#2c2826'), p: rgb('#4a2e16'), P: rgb('#d8aa66') };
 const donkeyOutline = rgb('#1c1a1a');
 const poleColor = rgb('#6b4428');
 
 // Where a point `dx`, `dy` pixels off on screen lies in the cave, for placing the party's people around its donkey
-const offsetOnScreen = (dx, dy) => [(dx / HALF_W + dy / HALF_H) / 2, (dy / HALF_H - dx / HALF_W) / 2];
+const offsetOnScreen = (dx: number, dy: number): [number, number] => [(dx / HALF_W + dy / HALF_H) / 2, (dy / HALF_H - dx / HALF_W) / 2];
 
 // The party at (i, j): one person behind the donkey on its far side, the donkey, one behind it, and one in front
 // carrying the lantern on a pole, which glows while it burns. A caravan has two people: no one on the far side.
-function drawParty(party, i, j, now) {
+function drawParty(party: Party | Caravan, i: number, j: number, now: number) {
   const [x, y] = iso(i, j);
   const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y), facing = party.facing;
   if (sx < -20 || sy < -20 || sx > VIEW_W + 20 || sy > VIEW_H + 20) return;
   const walking = party.path.length > 0 && !reducedMotion;
-  const person = index => ({ ...party.people[index], path: party.path, task: null, carrying: false });
-  const at = (dx, dy) => { const [di, dj] = offsetOnScreen(dx * facing, dy); return [i + di, j + dj]; };
+  const person = (index: number): Figure => ({ ...party.people[index], path: party.path, task: null, carrying: false });
+  const at = (dx: number, dy: number): [number, number] => { const [di, dj] = offsetOnScreen(dx * facing, dy); return [i + di, j + dj]; };
   const threeOfThem = party.people.length > 2;
   if (threeOfThem) drawPerson(person(1), ...at(-1, -3), now);
   // The donkey, its pixels marked for the ghosts like a person's
@@ -865,8 +886,8 @@ function drawParty(party, i, j, now) {
   const depth = depthOf(Math.floor(i), Math.floor(j)) + 1;
   const rows = [...donkeyRows, ...donkeyLegs[walking ? Math.floor(now / 200) % 2 : 0]];
   for (let dx = -4; dx <= 3; dx++) put(sx + dx, sy, [0, 0, 0], 0.35, depth);
-  const filled = (r, c) => rows[r]?.[c] !== undefined && rows[r][c] !== '.';
-  const draw = (px, py, color) => {
+  const filled = (r: number, c: number) => rows[r]?.[c] !== undefined && rows[r][c] !== '.';
+  const draw = (px: number, py: number, color: Color) => {
     if (px < 0 || py < 0 || px >= VIEW_W || py >= VIEW_H) return;
     ghost[py * VIEW_W + px] = put(px, py, color, 1, depth) ? SHOWN : HIDDEN;
   };
@@ -902,13 +923,13 @@ function drawParty(party, i, j, now) {
 
 // Over a hovered or chosen party: a bar for the lantern's light, coloured like a fire's fuel; for the chosen one also
 // its tile and where it is going, outlined
-function drawPartyMarks({ party, chosen }, between) {
+function drawPartyMarks({ party, chosen }: PartyMark, between: number) {
   const i = party.fromI + (party.i - party.fromI) * between, j = party.fromJ + (party.j - party.fromJ) * between;
   const [x, y] = iso(i, j);
   const light = party.light;
   drawBar(Math.round(x - camera.x), Math.round(y - camera.y) - 30, light, light > 0.5 ? validColor : light > 0.2 ? barAmber : invalidColor);
   if (!chosen) return;
-  const outline = (ti, tj, alpha) => {
+  const outline = (ti: number, tj: number, alpha: number) => {
     const corners = [iso(ti, tj), iso(ti + 1, tj), iso(ti + 1, tj + 1), iso(ti, tj + 1)];
     for (let k = 0; k < 4; k++) line(corners[k], corners[(k + 1) % 4], validColor, alpha);
   };
@@ -924,8 +945,9 @@ function drawPartyMarks({ party, chosen }, between) {
 const magmaColors = [rgb('#8a1e08'), rgb('#d2471a'), rgb('#ff8a2a'), rgb('#ffd27a')], magmaGlow = rgb('#ff5a1e'), smoke = rgb('#6a625e');
 // A forge: its mouth glows with the vent's heat, smoke rises from its chimney, and while its crew smiths sparks fly
 // from the anvil
-function drawForgeGlow(key, now) {
+function drawForgeGlow(key: TileKey, now: number) {
   const [i, j] = tileOf(key), forge = world.objects.get(key);
+  if (forge?.type !== 'forge') return;  // never: it is drawn only for a forge's tile
   const [x, y] = iso(i + 0.15 + FORGE_MOUTH.a - 0.15, j + 0.15 + 1.2, 0);
   const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y);
   if (sx < -40 || sy < -60 || sx > VIEW_W + 40 || sy > VIEW_H + 20) return;
@@ -958,15 +980,16 @@ function drawForgeGlow(key, now) {
 // bucket hangs still under the drum and the lantern is dark, so a mine short of hands shows it at a glance.
 const MINE_CYCLE = 4000, ROPE_SHORT = 3, ROPE_LONG = 24;
 const ropeColor = rgb('#c8b088'), crankHandle = rgb('#4a2e1c'), bucketWood = rgb('#3a261a'), bucketBand = rgb('#9a96a2'), crankIron = rgb('#5e5a64'), dust = rgb('#8a8070');
-const oreInBucket = { iron: rgb('#a8643e'), coal: rgb('#26222a') };
-function ropeAt(phase) {
+const oreInBucket: Record<MineYields, Color> = { iron: rgb('#a8643e'), coal: rgb('#26222a') };
+function ropeAt(phase: number) {
   if (phase < 0.4) return ROPE_SHORT + (ROPE_LONG - ROPE_SHORT) * (phase / 0.4);
   if (phase < 0.55) return ROPE_LONG;
   if (phase < 0.95) return ROPE_LONG - (ROPE_LONG - ROPE_SHORT) * ((phase - 0.55) / 0.4);
   return ROPE_SHORT;
 }
-function drawMineWork(key, now) {
+function drawMineWork(key: TileKey, now: number) {
   const [i, j] = tileOf(key), mine = world.objects.get(key);
+  if (mine?.type !== 'mine') return;  // never: it is drawn only for a mine's tile
   const { a, b, n, rim, top } = MINE_SHAFT;
   const [dx, dy] = iso(i + a + n / 2, j + b + n / 2, top);
   const drumX = Math.round(dx - camera.x), drumY = Math.round(dy - camera.y);
@@ -978,7 +1001,7 @@ function drawMineWork(key, now) {
   const depth = depthOf(i + 1, j + 1) + 1, lit = shadedByLight(lightAt(i + 1, j + 1));
   // The mouth's height on screen: the rope is seen above it, and below it only within the mouth, fading into the dark
   const rimY = drumY + (top - rim);
-  const draw = (x, y, color) => {
+  const draw = (x: number, y: number, color: Color) => {
     const below = y - rimY;
     if (below <= 0) { put(x, y, lit(color), 1, depth); return; }
     if (inShaftMouth(i, j, x + camera.x, y + camera.y) < 0 || below > 9) return;
@@ -1012,7 +1035,7 @@ function drawMineWork(key, now) {
   }
 }
 
-function drawVent(i, j, now) {
+function drawVent(i: number, j: number, now: number) {
   const [x, y] = iso(i + 0.5, j + 0.5);
   const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y);
   if (sx < -30 || sy < -40 || sx > VIEW_W + 30 || sy > VIEW_H + 20) return;
@@ -1051,14 +1074,15 @@ function drawVent(i, j, now) {
 const seamColors = ['#0b2436', '#12577a', '#1f97c8', '#74d8f6', '#e6f9ff'].map(rgb);
 const riftGlow = rgb('#2a8fd0'), riftDeepGlow = rgb('#0e3656'), riftSmoke = rgb('#050407');
 // Each fissure's breath goes on from where it was, so it doesn't jump when the pace changes
-const breaths = new Map();
+const breaths = new Map<number, { phase: number; at: number }>();
 // Flashes: a chance in each slot of time, per fissure, lasting FLASH_LASTS, along a stretch of the seam
 const FLASH_SLOT = 700, FLASH_CHANCE = 0.11, FLASH_LASTS = 380, FLASH_REACH = 12;
 // Sparks: each of a fissure's sparks jumps once in its own period, for SPARK_LASTS
 const SPARKS_PER_TILE = 0.7, SPARK_LASTS = 320;
 // Glowing motes per tile of a fissure, quiet and at the height of a surge
 const MOTES_QUIET = 0.5, MOTES_STIRRED = 2.5;
-function flashOf(fissure, now, seams) {
+interface Flash { strength: number; middle: number; reach: number }
+function flashOf(fissure: Fissure, now: number, seams: RiftPixel[]): Flash | null {
   const slot = Math.floor(now / FLASH_SLOT);
   for (let back = 0; back * FLASH_SLOT < FLASH_LASTS; back++) {
     const when = slot - back;
@@ -1070,7 +1094,7 @@ function flashOf(fissure, now, seams) {
   }
   return null;
 }
-function drawFissure(fissure, now) {
+function drawFissure(fissure: Fissure, now: number) {
   const pixels = riftPixels(fissure);
   if (!pixels.length) return;
   const { x: firstX, y: firstY } = pixels[0];
@@ -1084,7 +1108,7 @@ function drawFissure(fissure, now) {
   const seams = pixels.filter(pixel => pixel.kind === RIFT_SEAM);
   if (!seams.length) return;
   const flash = reducedMotion ? null : flashOf(fissure, now, seams);
-  const flashAt = pixel => (flash ? flash.strength * Math.max(0, 1 - Math.abs(pixel.along - flash.middle) / flash.reach) : 0);
+  const flashAt = (pixel: RiftPixel) => (flash ? flash.strength * Math.max(0, 1 - Math.abs(pixel.along - flash.middle) / flash.reach) : 0);
   if (stirred > 0 || flash) pixels.forEach(pixel => {
     const sx = pixel.x - camera.x, sy = pixel.y - camera.y;
     if (sx < -2 || sy < -2 || sx > VIEW_W + 2 || sy > VIEW_H + 2) return;
@@ -1153,7 +1177,7 @@ const fogDark = rgb('#08090f'), fogLight = rgb('#262c3c'), fogRipple = rgb('#3cb
 const RIPPLE_LIFE = 2600, RIPPLE_SPEED = 2.6, RIPPLE_WIDTH = 0.26, RIPPLE_EVERY = 1800, RIPPLE_STIRRED = 0.3;
 
 // Smooth noise from 0 to 1 over a lattice of whole numbers
-function valueNoise(x, y, salt) {
+function valueNoise(x: number, y: number, salt: number) {
   const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
   const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
   const top = hash(x0, y0, salt) + (hash(x0 + 1, y0, salt) - hash(x0, y0, salt)) * sx;
@@ -1164,12 +1188,13 @@ function valueNoise(x, y, salt) {
 // The waves out of each fissure near the view this frame: its tiles' centres and the ages of its waves (0 to 1), or
 // none. A wave leaves with each flash (flashOf's slots, before its own reduced-motion check), and while the fissure
 // is stirred enough, one every RIPPLE_EVERY.
-function rippleSources(now, view) {
-  const sources = [];
+interface RippleSource { centres: [number, number][]; ages: number[] }
+function rippleSources(now: number, view: { i0: number; i1: number; j0: number; j1: number }): RippleSource[] {
+  const sources: RippleSource[] = [];
   for (const fissure of world.fissures) {
-    const centres = fissure.tiles.map(key => { const [i, j] = tileOf(key); return [i + 0.5, j + 0.5]; });
+    const centres = fissure.tiles.map((key): [number, number] => { const [i, j] = tileOf(key); return [i + 0.5, j + 0.5]; });
     if (!centres.some(([i, j]) => i > view.i0 && i < view.i1 && j > view.j0 && j < view.j1)) continue;
-    const ages = [];
+    const ages: number[] = [];
     const flashSlot = Math.floor(now / FLASH_SLOT);
     for (let back = 0; back * FLASH_SLOT < RIPPLE_LIFE + FLASH_SLOT; back++) {
       const when = flashSlot - back;
@@ -1191,7 +1216,7 @@ function rippleSources(now, view) {
 // How strongly the waves light world point (i, j): a ring at a distance from the rift's edge that grows with the
 // wave's age, fading as it goes
 const RIPPLE_REACH = 0.1 + RIPPLE_SPEED * RIPPLE_LIFE / 1000 + RIPPLE_WIDTH;
-function rippleAt(i, j, sources) {
+function rippleAt(i: number, j: number, sources: RippleSource[]) {
   let strongest = 0;
   for (const { centres, ages } of sources) {
     let nearest = Infinity;
@@ -1206,7 +1231,7 @@ function rippleAt(i, j, sources) {
   return strongest;
 }
 
-function drawBlackdamp(now, { u0, u1, v0, v1 }, camX, camY) {
+function drawBlackdamp(now: number, { u0, u1, v0, v1 }: SampleRegion, camX: number, camY: number) {
   const time = reducedMotion ? 0 : now;
   const sources = reducedMotion ? [] : rippleSources(now, {
     i0: u0 / SAMPLES - MARGIN - RIPPLE_REACH - 1, i1: u1 / SAMPLES - MARGIN + RIPPLE_REACH + 1,
@@ -1256,7 +1281,7 @@ function drawBlackdamp(now, { u0, u1, v0, v1 }, camX, camY) {
       if (fogAmount[at] + fogAmount[at + 1] + fogAmount[at + GRID] + fogAmount[at + GRID + 1] === 0) continue;
       const fu = pu - su, fv = pv - sv;
       const w00 = (1 - fv) * (1 - fu), w01 = fv * (1 - fu), w10 = (1 - fv) * fu, w11 = fv * fu;
-      const weigh = field => field[at] * w00 + field[at + 1] * w01 + field[at + GRID] * w10 + field[at + GRID + 1] * w11;
+      const weigh = (field: Float32Array) => field[at] * w00 + field[at + 1] * w01 + field[at + GRID] * w10 + field[at + GRID + 1] * w11;
       const dither = bayer[((y + camY) & 3) * 4 + ((x + camX) & 3)];
       const amount = Math.floor(weigh(fogAmount) * 6 + dither) / 6;
       const index = (y * VIEW_W + x) * 4;

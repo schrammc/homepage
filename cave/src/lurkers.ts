@@ -14,10 +14,27 @@
 // whose lantern went out, and out from the camps' light, where newcomers are safe. They are worked out again every
 // couple of seconds, as the light moves.
 
-import { world, MAP, FLOOR, GOODS, keyOf, tileOf, footprint, walkable, rebuildOccupancy, redrawObject } from './world.js';
-import { lightAt, placeLitAt, LIGHT_TO_WORK_IN } from './light.js';
-import { walkingDistances, downhill } from './paths.js';
-import { rehome, newcomerTaken } from './newcomers.js';
+import { world, MAP, FLOOR, GOODS, keyOf, tileOf, footprint, walkable, rebuildOccupancy, redrawObject } from './world.ts';
+import { lightAt, placeLitAt, LIGHT_TO_WORK_IN } from './light.ts';
+import { walkingDistances, downhill } from './paths.ts';
+import { rehome, newcomerTaken } from './newcomers.ts';
+import type { TileKey, BuildingType } from './world.ts';
+import type { CostField, TileStep } from './paths.ts';
+import type { Party } from './parties.ts';
+import type { Caravan } from './caravans.ts';
+import type { Newcomer } from './newcomers.ts';
+
+export type LurkerState = 'approach' | 'feed' | 'flee' | 'hunt' | 'lurk' | 'raid' | 'rest' | 'roam' | 'stalk' | 'strike' | 'withdraw';
+export interface Lurker {
+  i: number; j: number; fromI: number; fromJ: number;
+  // The tile it is stepping to, or null
+  next: [number, number] | null;
+  facing: number; state: LurkerState; until: number; withdrawing: number;
+  prey: TileKey | null; nextBite: number; roaming: number; heading: [number, number]; phase: number;
+  calmUntil?: number;
+}
+// Someone the lurkers stalk and strike on the way through the dark: a caravan, or a newcomer walking in or out
+export type Traveller = Caravan | Newcomer;
 
 const OPEN_TILES_PER_LURKER = 300, FEWEST = 3;
 const STARTS_AT_LEAST = 10;            // steps into the dark from the edge of the light, at the start
@@ -38,20 +55,23 @@ const STALK_SPEED = 0.0009, STRIKE_SPEED = 0.0016;
 export const STRIKE_HARM = 0.34, STRIKE_TAKES = 0.3;
 const STRIKES_WITHIN = 0.8, STRIKE_GIVES_UP = 8000, STRUCK_GAP = 20000, CALM_SECONDS = [60, 120];
 // In the dark, or in no more light than a lantern's: where a caravan can be struck, and where a striking lurker may run
-const unsheltered = (i, j) => walkable(i, j) && !placeLitAt(i, j);
-const travelling = caravan => caravan.state !== 'home' && unsheltered(Math.floor(caravan.i), Math.floor(caravan.j));
+const unsheltered = (i: number, j: number): boolean => walkable(i, j) && !placeLitAt(i, j);
+const travelling = (caravan: Caravan): boolean => caravan.state !== 'home' && unsheltered(Math.floor(caravan.i), Math.floor(caravan.j));
 // Newcomers walking in from the dark or out into it (newcomers.js) are struck the same way, but it takes a pack of
 // four, and one strike takes them. (With two, lurkers waiting at a camp's edge took about one newcomer in three.)
 const NEWCOMER_PACK = 4;
-const isNewcomer = traveller => world.newcomers.includes(traveller);
+const isNewcomer = (traveller: Traveller): traveller is Newcomer => {
+  const newcomers: readonly Traveller[] = world.newcomers;
+  return newcomers.includes(traveller);
+};
 // Close to a camp they are left alone: lurkers rest about this far out from the light after lurking at its edge, and
 // within it they took most newcomers they took
 const NEWCOMERS_SAFE_WITHIN = 10;
-const exposed = walker => {
+const exposed = (walker: Newcomer): boolean => {
   const i = Math.floor(walker.i), j = Math.floor(walker.j);
-  return unsheltered(i, j) && !(nearCamp?.[keyOf(i, j)] <= NEWCOMERS_SAFE_WITHIN);
+  return unsheltered(i, j) && !(nearCamp !== null && nearCamp[keyOf(i, j)] <= NEWCOMERS_SAFE_WITHIN);
 };
-const travellers = () => [...world.caravans.filter(travelling), ...world.newcomers.filter(exposed)];
+const travellers = (): Traveller[] => [...world.caravans.filter(travelling), ...world.newcomers.filter(exposed)];
 const LURK_SECONDS = [10, 25], REST_SECONDS = [15, 45];
 // Roaming: a few steps in about the same direction, then a pause
 const ROAM_STEPS = [3, 8], ROAM_REST_SECONDS = [6, 20];
@@ -62,7 +82,7 @@ const SCENTS_PREY_WITHIN = 25;
 const CATCHES_WITHIN = 0.8;
 const EATS_EVERY = 4000;               // milliseconds per potato, per lurker
 // Seconds one lurker takes to bring a building down; two take half as long
-const TOUGHNESS = { tent: 180, fire: 120, pile: 90, field: 60, post: 120, mine: 150, forge: 180, brazier: 150 };
+const TOUGHNESS: Record<BuildingType, number> = { tent: 180, fire: 120, pile: 90, field: 60, post: 120, mine: 150, forge: 180, brazier: 150 };
 const FIELDS_EVERY = 2000;             // milliseconds of game time between new flow fields
 
 // How far from the light a lurker senses it, in steps (the lurkers' way to it is worked out that far): one further
@@ -72,31 +92,33 @@ const SEES_LIGHT_WITHIN = 15;
 // Ground a lurker may stand on: open floor in the dark, marked once each time the fields are worked out, as
 // the fields ask about every tile several times
 let darkTiles = new Uint8Array(MAP * MAP);
-const dark = (i, j) => i >= 0 && j >= 0 && i < MAP && j < MAP && darkTiles[i * MAP + j] === 1;
+const dark = (i: number, j: number): boolean => i >= 0 && j >= 0 && i < MAP && j < MAP && darkTiles[i * MAP + j] === 1;
 
 // A building is in the dark when none of its tiles is lit enough for people to work there
-function inDark(i, j, length, depth) {
+function inDark(i: number, j: number, length: number, depth: number): boolean {
   for (let a = 0; a < length; a++) for (let b = 0; b < depth; b++) if (lightAt(i + a, j + b) >= LIGHT_TO_WORK_IN) return false;
   return true;
 }
 
 // ---------- The flow fields ----------
 
-let toEdge = null, nearCamp = null, toPrey = null, toDark = null, toParty = null, toCaravan = null, preyBeside = new Map(), fieldsAt = -Infinity, fieldsForObjects = -1;
+let toEdge: CostField | null = null, nearCamp: CostField | null = null, toPrey: CostField | null = null, toDark: CostField | null = null,
+  toParty: CostField | null = null, toCaravan: CostField | null = null, preyBeside = new Map<TileKey, TileKey[]>(), fieldsAt = -Infinity,
+  fieldsForObjects = -1;
 
 // From lit ground back to the dark, across anything walkable. Only needed while a lurker is caught in the light,
 // so it is worked out then, once per set of fields. A caught lurker may stand on an object built over it, so the
 // field starts from the dark and spreads over open floor; the lurker's own tile needn't be passable.
 const FLEES_AT_MOST = 30;
-function fleeField() {
+function fleeField(): CostField {
   if (toDark) return toDark;
-  const starts = [];
+  const starts: TileKey[] = [];
   for (let key = 0; key < MAP * MAP; key++) if (darkTiles[key] === 1) starts.push(key);
   toDark = walkingDistances(starts, FLEES_AT_MOST).cost;
   return toDark;
 }
 
-function updateFields() {
+function updateFields(): void {
   fieldsAt = world.time; fieldsForObjects = world.objectChanges; toDark = null;
   // Lit floor, and the dark ground lurkers may walk on
   const litFloor = new Uint8Array(MAP * MAP);
@@ -108,7 +130,7 @@ function updateFields() {
     if (!isLit && walkable(i, j)) darkTiles[i * MAP + j] = 1;
   }
   // The edge: dark tiles next to lit floor
-  const edge = [];
+  const edge: TileKey[] = [];
   for (let i = 1; i < MAP - 1; i++) for (let j = 1; j < MAP - 1; j++) {
     const key = i * MAP + j;
     if (darkTiles[key] !== 1) continue;
@@ -126,13 +148,13 @@ function updateFields() {
       if (!dark(i + a, j + b)) continue;
       const tile = keyOf(i + a, j + b);
       if (!preyBeside.has(tile)) preyBeside.set(tile, []);
-      preyBeside.get(tile).push(key);
+      preyBeside.get(tile)!.push(key);
     }
   }
   toPrey = preyBeside.size ? walkingDistances([...preyBeside.keys()], SCENTS_PREY_WITHIN, dark).cost : null;
   // Steps from a camp's or vent's light, not a lantern's, near which newcomers are safe; only while there are any
   if (world.newcomers.length) {
-    const placeLit = [];
+    const placeLit: TileKey[] = [];
     for (let key = 0; key < MAP * MAP; key++) if (placeLitAt(Math.floor(key / MAP), key % MAP)) placeLit.push(key);
     nearCamp = walkingDistances(placeLit, NEWCOMERS_SAFE_WITHIN).cost;
   } else nearCamp = null;
@@ -143,7 +165,7 @@ function updateFields() {
   const lost = lostParties();
   toParty = lost.length ? walkingDistances(lost.map(party => keyOf(Math.floor(party.i), Math.floor(party.j))), Infinity, dark).cost : null;
   if (toParty && world.lurkers) {
-    const costAt = lurker => toParty[keyOf(Math.floor(lurker.i), Math.floor(lurker.j))];
+    const field = toParty, costAt = (lurker: Lurker) => field[keyOf(Math.floor(lurker.i), Math.floor(lurker.j))];
     const hunting = world.lurkers.filter(lurker => lurker.state === 'hunt').length;
     const nearest = world.lurkers.filter(lurker => lurker.state !== 'hunt' && lurker.state !== 'flee' && Number.isFinite(costAt(lurker)))
       .sort((a, b) => costAt(a) - costAt(b)).slice(0, Math.max(0, HUNTERS - hunting));
@@ -151,16 +173,16 @@ function updateFields() {
   }
 }
 
-const lostParties = () => world.parties.filter(party => party.light === 0 && dark(Math.floor(party.i), Math.floor(party.j)));
+const lostParties = (): Party[] => world.parties.filter(party => party.light === 0 && dark(Math.floor(party.i), Math.floor(party.j)));
 
 // The neighbouring dark tile furthest from the light, for withdrawing, or null
-function awayFromLight(i, j) {
-  const here = toEdge[keyOf(i, j)];
-  let best = null, bestCost = Number.isFinite(here) ? here : -1;
+function awayFromLight(i: number, j: number): TileStep | null {
+  const here = toEdge![keyOf(i, j)];
+  let best: TileStep | null = null, bestCost = Number.isFinite(here) ? here : -1;
   for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
     if ((!a && !b) || !dark(i + a, j + b)) continue;
     if (a && b && (!dark(i + a, j) || !dark(i, j + b))) continue;
-    const cost = toEdge[keyOf(i + a, j + b)];
+    const cost = toEdge![keyOf(i + a, j + b)];
     if (Number.isFinite(cost) && cost > bestCost) { best = [i + a, j + b]; bestCost = cost; }
   }
   return best;
@@ -168,19 +190,19 @@ function awayFromLight(i, j) {
 
 // ---------- The lurkers ----------
 
-const between = ([low, high]) => (low + world.random() * (high - low)) * 1000;
+const between = ([low, high]: number[]): number => (low + world.random() * (high - low)) * 1000;
 
 // Anywhere in the dark, at least STARTS_AT_LEAST steps from the light where possible: spread over the whole cave
-function placeLurkers() {
+function placeLurkers(): void {
   updateFields();
   let open = 0;
-  const deep = [], anyDark = [];
+  const deep: TileStep[] = [], anyDark: TileStep[] = [];
   for (let i = 0; i < MAP; i++) for (let j = 0; j < MAP; j++) {
     if (!walkable(i, j)) continue;
     open++;
     if (!dark(i, j)) continue;
     anyDark.push([i, j]);
-    if (!(toEdge[keyOf(i, j)] < STARTS_AT_LEAST)) deep.push([i, j]);
+    if (!(toEdge![keyOf(i, j)] < STARTS_AT_LEAST)) deep.push([i, j]);
   }
   const spots = deep.length ? deep : anyDark;
   world.lurkers = [];
@@ -196,8 +218,8 @@ function placeLurkers() {
 }
 
 // Bring a building down: gone, and everything that stood on it or depended on it with it
-function destroy(key) {
-  const object = world.objects.get(key), [i, j] = tileOf(key), [length, depth] = footprint(object);
+function destroy(key: TileKey): void {
+  const object = world.objects.get(key)!, [i, j] = tileOf(key), [length, depth] = footprint(object);
   // A campground's people asleep inside are lost with it; anyone still out finds another bed or leaves
   if (object.type === 'tent') rehome(key, true);
   world.objects.delete(key);
@@ -209,8 +231,10 @@ function destroy(key) {
 
 // Eat a potato or take a bite out of the building beside the lurker. Returns false once there is nothing left
 // to do here: the building is gone or lit again.
-function feed(lurker, delta) {
-  const key = lurker.prey, object = world.objects.get(key);
+function feed(lurker: Lurker, delta: number): boolean {
+  const key = lurker.prey;
+  if (key === null) return false;
+  const object = world.objects.get(key);
   if (!object) return false;
   const [i, j] = tileOf(key), [length, depth] = footprint(object);
   if (!inDark(i, j, length, depth)) return false;
@@ -229,12 +253,12 @@ function feed(lurker, delta) {
 }
 
 // The building in the dark beside this tile that is still standing, or null
-function preyAt(tile) {
+function preyAt(tile: TileKey): TileKey | null {
   return (preyBeside.get(tile) ?? []).find(key => world.objects.has(key)) ?? null;
 }
 
-function moveToward(lurker, distance) {
-  const ti = lurker.next[0] + 0.5, tj = lurker.next[1] + 0.5;
+function moveToward(lurker: Lurker, distance: number): void {
+  const ti = lurker.next![0] + 0.5, tj = lurker.next![1] + 0.5;
   const di = ti - lurker.i, dj = tj - lurker.j, left = Math.hypot(di, dj);
   // Facing where it goes on screen, which runs along i - j
   if (Math.abs(di - dj) > 0.01) lurker.facing = di - dj > 0 ? 1 : -1;
@@ -243,8 +267,8 @@ function moveToward(lurker, distance) {
 }
 
 // The next tile of a roam: a dark neighbour, most likely the one straight ahead, never back the way it came
-function roamStep(lurker, i, j) {
-  const [hi, hj] = lurker.heading, options = [];
+function roamStep(lurker: Lurker, i: number, j: number): TileStep | null {
+  const [hi, hj] = lurker.heading, options: [number, number, number][] = [];
   let total = 0;
   for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
     if ((!a && !b) || !dark(i + a, j + b)) continue;
@@ -263,7 +287,7 @@ function roamStep(lurker, i, j) {
   return null;
 }
 
-function updateLurker(lurker, delta) {
+function updateLurker(lurker: Lurker, delta: number): void {
   const ti = Math.floor(lurker.i), tj = Math.floor(lurker.j), tile = keyOf(ti, tj);
   // Caught by the light: run for the dark at once, whatever it was doing. (Withdrawing only steps from dark tile to
   // dark tile, which deep in a new fire's light there are none of: it used to stand there for good.)
@@ -277,7 +301,8 @@ function updateLurker(lurker, delta) {
     && world.time >= (lurker.calmUntil ?? 0)) { lurker.state = 'stalk'; lurker.next = null; }
 
   if (lurker.next) {
-    const speed = { approach: APPROACH_SPEED, raid: RAID_SPEED, roam: ROAM_SPEED, flee: FLEE_SPEED, hunt: HUNT_SPEED, stalk: STALK_SPEED, strike: STRIKE_SPEED }[lurker.state] ?? WITHDRAW_SPEED;
+    const speeds: Partial<Record<LurkerState, number>> = { approach: APPROACH_SPEED, raid: RAID_SPEED, roam: ROAM_SPEED, flee: FLEE_SPEED, hunt: HUNT_SPEED, stalk: STALK_SPEED, strike: STRIKE_SPEED };
+    const speed = speeds[lurker.state] ?? WITHDRAW_SPEED;
     moveToward(lurker, speed * delta);
     return;
   }
@@ -288,7 +313,7 @@ function updateLurker(lurker, delta) {
     // every step, until the light goes or the fields change
     lurker.next = downhill(fleeField(), ti, tj);
   } else if (lurker.state === 'approach') {
-    lurker.next = downhill(toEdge, ti, tj, dark);
+    lurker.next = downhill(toEdge!, ti, tj, dark);
     if (!lurker.next) { lurker.state = 'lurk'; lurker.until = world.time + between(LURK_SECONDS); }
   } else if (lurker.state === 'raid') {
     if (!toPrey || !Number.isFinite(toPrey[tile])) { lurker.state = 'rest'; lurker.until = world.time; return; }
@@ -300,7 +325,7 @@ function updateLurker(lurker, delta) {
     }
   } else if (lurker.state === 'hunt') {
     // The lost party nearest to it: caught once it is that close, and gone
-    let party = null, distance = Infinity;
+    let party: Party | null = null, distance = Infinity;
     for (const lost of lostParties()) {
       const away = Math.hypot(lost.i - lurker.i, lost.j - lurker.j);
       if (away < distance) { party = lost; distance = away; }
@@ -325,7 +350,7 @@ function updateLurker(lurker, delta) {
     if (distance < STRIKES_WITHIN) { strike(caravan); return; }
     // The last stretch straight at it, the rest by the field (which may not exist yet: a newcomer or caravan can come
     // out into the dark between two workings-out of the fields)
-    const straight = [Math.floor(caravan.i), Math.floor(caravan.j)];
+    const straight: TileStep = [Math.floor(caravan.i), Math.floor(caravan.j)];
     lurker.next = distance < 2 || !toCaravan ? straight : downhill(toCaravan, ti, tj, unsheltered) ?? straight;
   } else if (lurker.state === 'feed') {
     if (!feed(lurker, delta)) { lurker.prey = null; lurker.state = 'rest'; lurker.until = world.time + 1000; }
@@ -338,15 +363,15 @@ function updateLurker(lurker, delta) {
   } else if (world.time >= lurker.until) {
     // Done lurking: back into the dark. Done resting: up to the light again if it senses it, else roam on.
     if (lurker.state === 'lurk') { lurker.state = 'withdraw'; lurker.withdrawing = WITHDRAW_STEPS; }
-    else if (Number.isFinite(toEdge[tile])) lurker.state = 'approach';
+    else if (Number.isFinite(toEdge![tile])) lurker.state = 'approach';
     else { lurker.state = 'roam'; lurker.roaming = Math.round(between(ROAM_STEPS) / 1000); }
   }
 }
 
 // ---------- Caravans ----------
 
-function nearestCaravan(lurker) {
-  let nearest = null, distance = Infinity;
+function nearestCaravan(lurker: Lurker): Traveller | null {
+  let nearest: Traveller | null = null, distance = Infinity;
   for (const caravan of travellers()) {
     const away = Math.hypot(caravan.i - lurker.i, caravan.j - lurker.j);
     if (away < distance) { nearest = caravan; distance = away; }
@@ -354,16 +379,16 @@ function nearestCaravan(lurker) {
   return nearest;
 }
 
-const runOff = lurker => {
+const runOff = (lurker: Lurker): void => {
   lurker.state = 'flee'; lurker.next = null;
   lurker.calmUntil = world.time + between(CALM_SECONDS);
 };
 
 // Enough of them close to a caravan in the dark, and it isn't too soon after the last strike: they rush in together
-function gatherPacks() {
+function gatherPacks(): void {
   for (const caravan of travellers()) {
     if (world.time < (caravan.safeUntil ?? 0)) continue;
-    const close = world.lurkers.filter(lurker => lurker.state === 'stalk' && Math.hypot(caravan.i - lurker.i, caravan.j - lurker.j) <= PACK_CLOSE);
+    const close = world.lurkers!.filter(lurker => lurker.state === 'stalk' && Math.hypot(caravan.i - lurker.i, caravan.j - lurker.j) <= PACK_CLOSE);
     if (close.length < (isNewcomer(caravan) ? NEWCOMER_PACK : PACK)) continue;
     for (const lurker of close) { lurker.state = 'strike'; lurker.next = null; lurker.until = world.time + STRIKE_GIVES_UP; }
     // Held off while this strike is under way; set again once it lands
@@ -372,9 +397,9 @@ function gatherPacks() {
 }
 
 // A strike lands: the caravan is hurt and loses part of what it set out with; the whole pack runs off
-function strike(caravan) {
+function strike(caravan: Traveller): void {
   if (isNewcomer(caravan)) {
-    for (const lurker of world.lurkers) if (lurker.state === 'strike' && Math.hypot(caravan.i - lurker.i, caravan.j - lurker.j) < PACK_CLOSE * 2) runOff(lurker);
+    for (const lurker of world.lurkers!) if (lurker.state === 'strike' && Math.hypot(caravan.i - lurker.i, caravan.j - lurker.j) < PACK_CLOSE * 2) runOff(lurker);
     world.fallen.push({ type: 'newcomer', i: caravan.i, j: caravan.j, settlement: caravan.settlement, leaving: caravan.leaving });
     newcomerTaken(caravan);
     return;
@@ -387,7 +412,7 @@ function strike(caravan) {
     caravan.cargo[kind] -= lost; taken += lost;
   }
   world.tally.caravanStrikes++; world.tally.lurkersTook += taken;
-  for (const lurker of world.lurkers) if (lurker.state === 'strike' && Math.hypot(caravan.i - lurker.i, caravan.j - lurker.j) < PACK_CLOSE * 2) runOff(lurker);
+  for (const lurker of world.lurkers!) if (lurker.state === 'strike' && Math.hypot(caravan.i - lurker.i, caravan.j - lurker.j) < PACK_CLOSE * 2) runOff(lurker);
   world.fallen.push({ type: caravan.health > 0 ? 'struck' : 'caravan', i: caravan.i, j: caravan.j, post: caravan.post, taken });
   if (caravan.health > 0) return;
   world.caravans.splice(world.caravans.indexOf(caravan), 1);
@@ -399,18 +424,18 @@ function strike(caravan) {
 // saved game that is loaded again works them out at the same moments as the game it was saved from. Half a second
 // past the even seconds, where the grass grows: the two dearest things in a step don't fall on the same one.
 export const FIELDS_PHASE = 1500;
-const fieldsDue = time => Math.floor((time + FIELDS_EVERY - FIELDS_PHASE) / FIELDS_EVERY);
+const fieldsDue = (time: number): number => Math.floor((time + FIELDS_EVERY - FIELDS_PHASE) / FIELDS_EVERY);
 
 // After loading a game: the fields from the loaded state at once, as of the moment it was saved. Left to the next
 // step, they would be worked out from the light one step later, and a caravan's lantern may have moved on by then.
-export function refreshFields() {
+export function refreshFields(): void {
   if (world.lurkers) updateFields();
 }
 
-export function updateLurkers(delta) {
+export function updateLurkers(delta: number): void {
   if (!world.lurkers) placeLurkers();
   if (fieldsDue(world.time) !== fieldsDue(fieldsAt) || fieldsForObjects !== world.objectChanges) updateFields();
-  for (const lurker of world.lurkers) {
+  for (const lurker of world.lurkers!) {
     lurker.fromI = lurker.i; lurker.fromJ = lurker.j;
     updateLurker(lurker, delta);
   }
@@ -418,4 +443,4 @@ export function updateLurkers(delta) {
 }
 
 // The states in which a lurker stands still, for the renderer: still legs, and a bob of the head while feeding
-export const standing = lurker => !lurker.next;
+export const standing = (lurker: Lurker): boolean => !lurker.next;

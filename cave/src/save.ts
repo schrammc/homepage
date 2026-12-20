@@ -16,29 +16,71 @@
 // yet, so a change to the state raises SAVE_VERSION without steps to bring older saves up to date (until December
 // 2026 there were such steps, from version 1 on).
 
-import { world, MAP, seededRandom, generate, rebuildOccupancy, rebuildRifts } from './world.js';
-import { refreshFields } from './lurkers.js';
+import { world, MAP, seededRandom, generate, rebuildOccupancy, rebuildRifts } from './world.ts';
+import { refreshFields } from './lurkers.ts';
+import type { TileKey, Building, Tally, Fissure, SeededRandom } from './world.ts';
+import type { Person } from './people.ts';
+import type { Party } from './parties.ts';
+import type { Caravan } from './caravans.ts';
+import type { Newcomer } from './newcomers.ts';
+import type { Lurker } from './lurkers.ts';
 
 export const SAVE_FORMAT = 'dark-cave';
 export const SAVE_VERSION = 16;
 
+// What isn't the world's but is saved with it, such as where the camera looks
+export type SaveExtra = Record<string, unknown>;
+// A person as saved: their mushroom bed as its place in the list of patches
+export type SavedPerson = Omit<Person, 'patch'> & { patch: number | null };
+// A saved game, as saveGame gives it and JSON.stringify writes it, in this order
+export interface SavedGame {
+  format: typeof SAVE_FORMAT;
+  version: number;
+  savedAt: string;
+  map: number;
+  seed: number;
+  time: number;
+  random: number;
+  tally: Tally;
+  fungus: [number, number][];
+  grass: string;
+  grassStage: string;
+  shoreFungus: number[];
+  seen: string;
+  objects: [TileKey, Building][];
+  people: SavedPerson[];
+  parties: Party[];
+  caravans: Caravan[];
+  newcomers: Newcomer[];
+  newcomerDue: Record<number, number>;
+  names: Record<number, string>;
+  lurkers: Lurker[] | null;
+  fissures: Fissure[];
+  nextRift: number;
+  nextFissure: number;
+  damp: string;
+  extra: SaveExtra;
+}
+// What loadGame reads before it trusts the rest. The version is compared as it comes, not checked to be a number.
+interface SaveHeader { format: unknown; version: number }
+
 // Typed arrays go in as base64 of their bytes: exact, and far shorter than a list of numbers
-const toBase64 = array => {
+const toBase64 = (array: Float32Array | Uint8Array): string => {
   const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
   let text = '';
   for (let k = 0; k < bytes.length; k += 0x8000) text += String.fromCharCode(...bytes.subarray(k, k + 0x8000));
   return btoa(text);
 };
-const fromBase64 = (text, Type) => {
+const fromBase64 = <T>(text: string, Type: new (buffer: ArrayBuffer) => T): T => {
   const bytes = Uint8Array.from(atob(text), letter => letter.charCodeAt(0));
   return new Type(bytes.buffer);
 };
 
-const copy = value => JSON.parse(JSON.stringify(value));
+const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
 // The game as a plain object, ready for JSON.stringify. `extra` is for what isn't the world's but belongs with
 // it, such as where the camera looks; loadGame hands it back.
-export function saveGame(extra = {}) {
+export function saveGame(extra: SaveExtra = {}): SavedGame {
   const patchIndex = new Map(world.fungus.map((patch, index) => [patch, index]));
   return {
     format: SAVE_FORMAT,
@@ -47,7 +89,8 @@ export function saveGame(extra = {}) {
     map: MAP,
     seed: world.seed,
     time: world.time,
-    random: world.random.state(),
+    // Seeded since the cave was generated (a game can only be saved after that)
+    random: (world.random as SeededRandom).state(),
     tally: { ...world.tally },
     // Only what changes; where each patch is and how it looks follow from the seed
     fungus: world.fungus.map(patch => [patch.green, patch.stalks]),
@@ -59,7 +102,7 @@ export function saveGame(extra = {}) {
     // In the order they were added: the simulation goes through them in that order
     objects: [...world.objects].map(([key, object]) => [key, copy(object)]),
     // A person's mushroom bed is a reference to the patch; stored as its place in the list
-    people: world.people.map(person => ({ ...copy({ ...person, patch: null }), patch: person.patch ? patchIndex.get(person.patch) : null })),
+    people: world.people.map(person => ({ ...copy({ ...person, patch: null }), patch: person.patch ? patchIndex.get(person.patch)! : null })),
     parties: copy(world.parties),
     caravans: copy(world.caravans),
     newcomers: copy(world.newcomers),
@@ -77,11 +120,12 @@ export function saveGame(extra = {}) {
 
 // Puts a saved game back, from what saveGame gave (after JSON.parse). Throws, leaving the world as it was, if
 // the save isn't one, is of another version than this game, or was made for a cave of another size. Returns its `extra`.
-export function loadGame(saved) {
-  if (!saved || saved.format !== SAVE_FORMAT) throw new Error('This is not a saved game.');
-  if (saved.version > SAVE_VERSION) throw new Error('This game was saved by a newer version.');
-  if (saved.version < SAVE_VERSION) throw new Error('This game was saved by an older version, which this one can\'t read.');
-  const data = saved;
+export function loadGame(saved: unknown): SaveExtra {
+  const header = saved as SaveHeader | null | undefined;
+  if (!header || header.format !== SAVE_FORMAT) throw new Error('This is not a saved game.');
+  if (header.version > SAVE_VERSION) throw new Error('This game was saved by a newer version.');
+  if (header.version < SAVE_VERSION) throw new Error('This game was saved by an older version, which this one can\'t read.');
+  const data = saved as SavedGame;
   if (data.map !== MAP) throw new Error(`This game was saved on a cave of ${data.map} tiles, not ${MAP}.`);
   // Read everything before touching the world, so a broken save fails without leaving half a game
   const grass = fromBase64(data.grass, Float32Array), grassStage = fromBase64(data.grassStage, Uint8Array);
@@ -95,8 +139,9 @@ export function loadGame(saved) {
   if (data.fungus.length !== world.fungus.length) throw new Error('The saved mushroom beds do not fit the cave.');
   if (data.shoreFungus.length !== world.shoreTiles.length) throw new Error('The saved shore fungus does not fit the cave.');
   world.time = data.time;
-  world.random = seededRandom(0);
-  world.random.restore(data.random);
+  const random = seededRandom(0);
+  world.random = random;
+  random.restore(data.random);
   world.tally = { ...world.tally, ...data.tally };
   data.fungus.forEach(([green, stalks], index) => Object.assign(world.fungus[index], { green, stalks }));
   world.grass = grass;

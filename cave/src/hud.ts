@@ -5,12 +5,21 @@
 // The HUD is drawn straight into the frame, after the cave, in HUD pixels of UI × UI game pixels: the cave's
 // pixels are small enough to show much of it, and text and icons at that size would be too fine to read.
 
+// Pixel art as rows of letters, one per pixel ('.' for none), and the colour of each letter
+interface PixelArt<Color> {
+  rows: readonly string[];
+  colors: Readonly<Record<string, Color>>;
+}
+
+// A colour as red, green and blue, 0 to 255
+type Rgb = readonly [number, number, number];
+
 // Draws `rows` (one letter per pixel, '.' for none) in `colors`, each pixel `scale` × `scale` screen pixels
-function sprite(rows, colors, scale) {
+function sprite(rows: readonly string[], colors: Readonly<Record<string, string>>, scale: number): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = rows[0].length * scale;
   canvas.height = rows.length * scale;
-  const context = canvas.getContext('2d');
+  const context = canvas.getContext('2d')!;
   rows.forEach((row, y) => [...row].forEach((letter, x) => {
     if (letter === '.') return;
     context.fillStyle = colors[letter];
@@ -38,8 +47,8 @@ const stickColors = { o: '#1a120c', p: '#e2c08a', h: '#b07a45', w: '#7a4e2a', k:
 
 // The stick as the cursor over the cave, sharp on screens with two device pixels per CSS pixel as well.
 // It goes into a custom property, so the stylesheet decides where it shows (not while dragging, for one).
-export function useStickCursor() {
-  const url = scale => `url(${sprite(stickRows, stickColors, scale).toDataURL()})`;
+export function useStickCursor(): void {
+  const url = (scale: number): string => `url(${sprite(stickRows, stickColors, scale).toDataURL()})`;
   const cursor = `image-set(${url(2)} 1x, ${url(4)} 2x) 1 1, default`;
   document.documentElement.style.setProperty('--stick-cursor', cursor);
 }
@@ -238,11 +247,12 @@ const icons = {
     ],
     colors: { r: '#7a2a20', R: '#d8432f' },
   },
-};
+} satisfies Record<string, PixelArt<string>>;
+export type IconName = keyof typeof icons;
 
 // ---------- Pixel font: capitals, digits and the punctuation the hints use, 5 HUD pixels tall ----------
 
-const GLYPHS = {
+const GLYPHS: Record<string, readonly string[]> = {
   A: ['.#.', '#.#', '###', '#.#', '#.#'], B: ['##.', '#.#', '##.', '#.#', '##.'], C: ['.##', '#..', '#..', '#..', '.##'],
   D: ['##.', '#.#', '#.#', '#.#', '##.'], E: ['###', '#..', '##.', '#..', '###'], F: ['###', '#..', '##.', '#..', '#..'],
   G: ['.##', '#..', '#.#', '#.#', '.##'], H: ['#.#', '#.#', '###', '#.#', '#.#'], I: ['###', '.#.', '.#.', '.#.', '###'],
@@ -262,27 +272,27 @@ const GLYPHS = {
   '%': ['#.#', '..#', '.#.', '#..', '#.#'], '(': ['.#', '#.', '#.', '#.', '.#'], ')': ['#.', '.#', '.#', '.#', '#.'], ' ': ['..', '..', '..', '..', '..'],
 };
 GLYPHS['–'] = GLYPHS['-'];
-const glyphOf = letter => GLYPHS[letter.toUpperCase()] ?? GLYPHS['?'];
+const glyphOf = (letter: string): readonly string[] => GLYPHS[letter.toUpperCase()] ?? GLYPHS['?'];
 
 // Width of a line of text in HUD pixels, one pixel between letters
-const textWidth = text => [...text].reduce((width, letter) => width + glyphOf(letter)[0].length + 1, 0) - 1;
+const textWidth = (text: string): number => [...text].reduce((width, letter) => width + glyphOf(letter)[0].length + 1, 0) - 1;
 
 // ---------- Drawing into the frame ----------
 
-const rgb = value => [parseInt(value.slice(1, 3), 16), parseInt(value.slice(3, 5), 16), parseInt(value.slice(5, 7), 16)];
+const rgb = (value: string): Rgb => [parseInt(value.slice(1, 3), 16), parseInt(value.slice(3, 5), 16), parseInt(value.slice(5, 7), 16)];
 const UI = 2;  // game pixels per HUD pixel
 const colors = {
   panel: rgb('#14131a'), edge: rgb('#34323d'), button: rgb('#1b1a22'), buttonEdge: rgb('#2a2832'), hovered: rgb('#4c4957'),
   chosen: rgb('#5cc8cc'), text: rgb('#c9c6cf'), dim: rgb('#7b7886'), stalks: rgb('#5aaa5e'), potatoes: rgb('#c4ad88'), short: rgb('#d8432f'),
   shadow: rgb('#0c0b10'),
 };
-const iconColors = Object.fromEntries(Object.entries(icons).map(([name, icon]) =>
+const iconColors: Record<string, Readonly<Record<string, Rgb>>> = Object.fromEntries(Object.entries(icons).map(([name, icon]) =>
   [name, Object.fromEntries(Object.entries(icon.colors).map(([letter, value]) => [letter, rgb(value)]))]));
 
 // The frame being drawn into: its pixels and size in game pixels
-let out, width, height;
+let out: Uint8ClampedArray, width: number, height: number;
 
-function block(x, y, w, h, color, alpha = 1) {
+function block(x: number, y: number, w: number, h: number, color: Rgb, alpha = 1): void {
   const left = Math.max(0, x), right = Math.min(width, x + w), top = Math.max(0, y), bottom = Math.min(height, y + h);
   for (let py = top; py < bottom; py++) for (let px = left; px < right; px++) {
     const index = (py * width + px) * 4;
@@ -293,13 +303,13 @@ function block(x, y, w, h, color, alpha = 1) {
 }
 
 // A one-HUD-pixel frame around a box, all in game pixels
-function frameAround(x, y, w, h, color) {
+function frameAround(x: number, y: number, w: number, h: number, color: Rgb): void {
   block(x, y, w, UI, color); block(x, y + h - UI, w, UI, color);
   block(x, y, UI, h, color); block(x + w - UI, y, UI, h, color);
 }
 
 // Text at (x, y) in game pixels, each font pixel `size` HUD pixels, with a dark shadow so it reads on the cave
-function text(line, x, y, color, size = 1, shadow = false, alpha = 1) {
+function text(line: string, x: number, y: number, color: Rgb, size = 1, shadow = false, alpha = 1): void {
   const unit = UI * size;
   for (const letter of line) {
     const glyph = glyphOf(letter);
@@ -312,7 +322,7 @@ function text(line, x, y, color, size = 1, shadow = false, alpha = 1) {
   }
 }
 
-function icon(name, x, y) {
+function icon(name: IconName, x: number, y: number): void {
   const { rows } = icons[name], palette = iconColors[name];
   rows.forEach((row, gy) => [...row].forEach((letter, gx) => {
     if (letter !== '.') block(x + gx * UI, y + gy * UI, UI, UI, palette[letter]);
@@ -320,8 +330,8 @@ function icon(name, x, y) {
 }
 
 // Splits a sentence into lines no wider than `limit` HUD pixels
-function wrap(sentence, limit) {
-  const lines = [];
+function wrap(sentence: string, limit: number): string[] {
+  const lines: string[] = [];
   let line = '';
   for (const word of sentence.split(' ')) {
     const longer = line ? `${line} ${word}` : word;
@@ -333,7 +343,57 @@ function wrap(sentence, limit) {
 
 // ---------- Layout, shared by drawing and clicking ----------
 
-export const TOOLS = [
+export type ToolName = 'fire' | 'tent' | 'pile' | 'field' | 'remove' | 'party' | 'post' | 'mine' | 'forge' | 'brazier' | 'inspect';
+
+// A tool in a group's stack, shown by its icon
+export interface GroupTool {
+  tool: Extract<ToolName, IconName>;
+  label: string;
+}
+
+// An entry of TOOLS: a tool, or a group (`group`, with its `icon` and `tools`)
+export type ToolEntry =
+  | { tool: ToolName; label: string; key: string; group?: undefined; icon?: undefined; tools?: undefined }
+  | { group: string; label: string; key: string; icon: IconName; tools: readonly GroupTool[]; tool?: undefined };
+
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+// Whatever hudAt or objectMenuAt can give: a button (a tool, a group, a tool in a group's stack, the speed, a
+// menu's button), or the background of a panel (`panel`), which has no box
+interface SpotFields {
+  tool?: ToolName;
+  action?: string;
+  label?: string;
+  key?: string;
+  icon?: IconName;
+  stacked?: boolean;
+  index?: number;
+  menu?: boolean;
+  panel?: boolean;
+  short?: boolean;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+}
+// A group's button has its `group` and `tools`; nothing else has either
+export type HudSpot = (SpotFields & { group?: undefined; tools?: undefined }) | (SpotFields & { group: string; tools: readonly GroupTool[] });
+export type HudButton = HudSpot & Box;
+// A button on the panel, which shows its key
+type PanelButton = HudButton & { key: string };
+
+// What the HUD needs to know of the open group (groups.js)
+export interface OpenGroupView {
+  group: string;
+  highlight: number;
+}
+
+export const TOOLS: readonly ToolEntry[] = [
   { tool: 'fire', label: 'Fire', key: '1' }, { tool: 'tent', label: 'Tent', key: '2' },
   { tool: 'pile', label: 'Pile', key: '3' }, { tool: 'field', label: 'Field', key: '4' },
   { tool: 'remove', label: 'Remove', key: '5' }, { tool: 'party', label: 'Party', key: '6' },
@@ -352,28 +412,33 @@ const stockIcons = {
   stalks: { rows: ['...bb..', '...bb..', '...s...', '.lls...', '..ls.l.', '...sll.', '...s...'], colors: { b: rgb('#f2ecc8'), s: rgb('#3f8a4c'), l: rgb('#5aaa5e') } },
   people: { rows: ['..hh...', '.hssh..', '..ss...', '.cccc..', 'c.cc.c.', '..pp...', '.p..p..'], colors: { h: rgb('#6b4a2a'), s: rgb('#e8b48e'), c: rgb('#5CC8CC'), p: rgb('#3a3a46') } },
   potatoes: { rows: ['.......', '..LLl..', '.LLlll.', 'LlllldD', '.lldddD', '..dDD..', '.......'], colors: { L: rgb('#d8c4a0'), l: rgb('#a89c88'), d: rgb('#7a6e5c'), D: rgb('#4e4538') } },
-};
-function stockIcon(name, x, y) {
-  const { rows, colors: palette } = stockIcons[name];
+} satisfies Record<string, PixelArt<Rgb>>;
+function stockIcon(name: keyof typeof stockIcons, x: number, y: number): void {
+  const { rows, colors: palette }: PixelArt<Rgb> = stockIcons[name];
   rows.forEach((row, gy) => [...row].forEach((letter, gx) => { if (letter !== '.') block(x + gx * UI, y + gy * UI, UI, UI, palette[letter]); }));
 }
 
 // Every place on the HUD that answers a click, plus the panel itself, in game pixels. With a group open (`open`,
 // groups.js), its tools stand in a stack above its button, the first nearest to it, on a panel of their own.
-function layout(viewWidth, viewHeight, open = null) {
+interface HudLayout {
+  panel: Box;
+  buttons: PanelButton[];
+  stack: { panel: Box; items: HudButton[] } | null;
+}
+function layout(viewWidth: number, viewHeight: number, open: OpenGroupView | null = null): HudLayout {
   const panelW = PAD * 2 + STOCK_W + GAP + TOOLS.length * (BUTTON.w + GAP) + LAST_W;
   const panel = { x: Math.round((viewWidth - panelW) / 2), y: viewHeight - BUTTON.h - PAD * 2 - 6 * UI, w: panelW, h: BUTTON.h + PAD * 2 };
   let x = panel.x + PAD + STOCK_W + GAP;
-  const buttons = TOOLS.map(entry => {
-    const button = { ...entry, x, y: panel.y + PAD, w: BUTTON.w, h: BUTTON.h };
+  const buttons: PanelButton[] = TOOLS.map(entry => {
+    const button: PanelButton = { ...entry, x, y: panel.y + PAD, w: BUTTON.w, h: BUTTON.h };
     x += BUTTON.w + GAP;
     return button;
   });
   buttons.push({ tool: 'inspect', label: 'Inspect', key: 'Q', x, y: panel.y + PAD, w: LAST_W, h: HALF_H });
   buttons.push({ action: 'speed', key: 'F', x, y: panel.y + PAD + HALF_H + GAP, w: LAST_W, h: HALF_H });
-  let stack = null;
+  let stack: HudLayout['stack'] = null;
   const owner = open && buttons.find(button => button.group === open.group);
-  if (owner) {
+  if (owner?.tools) {
     const items = owner.tools.map((entry, index) => ({ ...entry, stacked: true, index, x: owner.x, y: panel.y - (index + 1) * (BUTTON.h + GAP) - PAD, w: BUTTON.w, h: BUTTON.h }));
     const top = items[items.length - 1].y - PAD;
     stack = { panel: { x: owner.x - PAD, y: top, w: BUTTON.w + 2 * PAD, h: panel.y - top + UI }, items };
@@ -381,12 +446,12 @@ function layout(viewWidth, viewHeight, open = null) {
   return { panel, buttons, stack };
 }
 
-const inside = (box, x, y) => x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h;
+const inside = (box: Box, x: number, y: number): boolean => x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h;
 
 // What is at (x, y) in the frame: { tool }, { action: 'speed' }, { panel: true } for the panel's background, or
 // null for the cave
 // `open` is the open group, if any (groups.js); a tool in its stack comes back with `stacked` and its `index`
-export function hudAt(x, y, viewWidth, viewHeight, open = null) {
+export function hudAt(x: number, y: number, viewWidth: number, viewHeight: number, open: OpenGroupView | null = null): HudSpot | null {
   const { panel, buttons, stack } = layout(viewWidth, viewHeight, open);
   if (stack) {
     for (const item of stack.items) if (inside(item, x, y)) return item;
@@ -399,15 +464,32 @@ export function hudAt(x, y, viewWidth, viewHeight, open = null) {
 // Draws the HUD into the frame. `state`: { tool, people (the shown settlement's beds, see bedsOf), stock, food (the shown settlement's), settlement (its number, or
 // null), costs, foodCosts (in potatoes), hint, fast (twice the speed), hovered (what hudAt gave, or null), open (the
 // open group, or null) and waited (how far its wait has gone, 0 to 1) }
-export function drawHud(frame, viewWidth, viewHeight, state) {
+export interface HudState {
+  tool: string;
+  people: { settled: number; beds: number } | null;
+  stock: number;
+  food: number;
+  settlement: number | null;
+  name: string | null;
+  costs: Readonly<Partial<Record<string, number>>>;
+  foodCosts?: Readonly<Partial<Record<string, number>>>;
+  tools?: number;
+  toolCosts?: Readonly<Partial<Record<string, number>>>;
+  hint: string;
+  fast: boolean;
+  hovered: HudSpot | null;
+  open: OpenGroupView | null;
+  waited?: number;
+}
+export function drawHud(frame: Uint8ClampedArray, viewWidth: number, viewHeight: number, state: HudState): void {
   out = frame; width = viewWidth; height = viewHeight;
   const { panel, buttons, stack } = layout(width, height, state.open);
-  const isHovered = box => state.hovered && state.hovered.x === box.x && state.hovered.y === box.y;
+  const isHovered = (box: Box): boolean | null => state.hovered && state.hovered.x === box.x && state.hovered.y === box.y;
 
   // Which settlement the stock below is for, top left: settlements keep their stocks apart. Beside its name, its
   // people: those living there and its beds (no room for a third row in the stock at 1400 pixels)
   if (state.settlement !== null && state.settlement !== undefined) {
-    const label = state.name, people = state.people ? `${state.people.settled}/${state.people.beds}` : null;
+    const label = state.name!, people = state.people ? `${state.people.settled}/${state.people.beds}` : null;
     const w = (textWidth(label) + 10 + (people ? 12 + textWidth(people) : 0)) * UI, h = 13 * UI;
     block(6 * UI, 6 * UI, w, h, colors.panel, 0.85);
     frameAround(6 * UI, 6 * UI, w, h, colors.edge);
@@ -415,7 +497,7 @@ export function drawHud(frame, viewWidth, viewHeight, state) {
     if (people) {
       const peopleX = (11 + textWidth(label) + 5) * UI;
       stockIcon('people', peopleX, 9 * UI);
-      text(people, peopleX + 8 * UI, 10 * UI, state.people.settled ? colors.text : colors.short);
+      text(people, peopleX + 8 * UI, 10 * UI, state.people?.settled ? colors.text : colors.short);
     }
   }
 
@@ -463,7 +545,7 @@ export function drawHud(frame, viewWidth, viewHeight, state) {
     block(stack.panel.x, stack.panel.y, stack.panel.w, stack.panel.h, colors.panel, 0.92);
     frameAround(stack.panel.x, stack.panel.y, stack.panel.w, stack.panel.h, colors.edge);
     for (const item of stack.items) {
-      const highlighted = item.index === state.open.highlight;
+      const highlighted = item.index === state.open?.highlight;
       block(item.x, item.y, item.w, item.h, colors.button);
       frameAround(item.x, item.y, item.w, item.h, highlighted ? colors.chosen : isHovered(item) ? colors.hovered : colors.buttonEdge);
       toolCost(item, state);
@@ -475,7 +557,8 @@ export function drawHud(frame, viewWidth, viewHeight, state) {
 }
 
 // A tool's cost at the top right of its button: green, or red when the stockpiles are short
-function toolCost(button, state) {
+function toolCost(button: HudButton, state: HudState): void {
+  if (button.tool === undefined) return;
   const cost = state.costs[button.tool];
   if (cost === undefined) return;
   const costText = String(cost);
@@ -485,9 +568,9 @@ function toolCost(button, state) {
 }
 
 // A tool's icon and its label under it
-function toolFace(button, labelColor) {
-  icon(button.icon ?? button.tool, button.x + (button.w - 12 * UI) / 2, button.y + 4 * UI);
-  text(button.label, button.x + Math.round((button.w - textWidth(button.label) * UI) / 2 / UI) * UI, button.y + 19 * UI, labelColor);
+function toolFace(button: HudButton, labelColor: Rgb): void {
+  icon((button.icon ?? button.tool) as IconName, button.x + (button.w - 12 * UI) / 2, button.y + 4 * UI);
+  text(button.label!, button.x + Math.round((button.w - textWidth(button.label!) * UI) / 2 / UI) * UI, button.y + 19 * UI, labelColor);
 }
 
 // ---------- The menu of a trading post or a stockpile ----------
@@ -500,17 +583,31 @@ function toolFace(button, labelColor) {
 
 const MENU = { x: 6, y: 24, pad: 5, column: 150, gap: 8, row: 11, button: 9, labelW: 52, statusLines: 3 };
 // A block has a fixed height for its rows, so a status that grows a line never moves the buttons under the pointer
-const blockHeight = rows => 8 + 7 * MENU.statusLines + 2 + rows * MENU.row + 4;
+const blockHeight = (rows: number): number => 8 + 7 * MENU.statusLines + 2 + rows * MENU.row + 4;
 
 // Two blocks side by side where the view is wide enough, else one above the other
-function menuLayout(model, viewWidth) {
+export interface MenuModel {
+  name: string;
+  subtitle: string;
+  rename: boolean;
+  blocks: { title: string; status: string; rows: { action: string; label: string; value: string }[] }[];
+  add: { label: string; short: boolean } | null;
+}
+interface MenuText {
+  line: string;
+  x: number;
+  y: number;
+  color: Rgb;
+  size?: number;
+}
+function menuLayout(model: MenuModel, viewWidth: number): { panel: Box; items: HudButton[]; texts: MenuText[] } {
   const u = UI, x = MENU.x * u, left = x + MENU.pad * u;
   const slots = model.blocks.length + (model.add ? 1 : 0);
   const twoWide = 2 * MENU.column + MENU.gap + 2 * MENU.pad + 2 * MENU.x;
   const columns = slots > 1 && viewWidth / u >= twoWide ? 2 : 1;
   const innerW = (columns * MENU.column + (columns - 1) * MENU.gap) * u, columnW = MENU.column * u;
   const rowsAtMost = Math.max(1, ...model.blocks.map(block => block.rows.length)), height = blockHeight(rowsAtMost) * u;
-  const items = [], texts = [];
+  const items: HudButton[] = [], texts: MenuText[] = [];
   const top = MENU.y * u + MENU.pad * u;
   texts.push({ line: model.name, x: left, y: top, color: colors.text, size: 2 });
   const closeW = (textWidth('X') + 6) * u, renameW = (textWidth('Rename') + 6) * u;
@@ -518,7 +615,7 @@ function menuLayout(model, viewWidth) {
   if (model.rename) items.push({ menu: true, action: 'rename', label: 'Rename', x: left + innerW - closeW - 2 * u - renameW, y: top, w: renameW, h: MENU.button * u });
   texts.push({ line: model.subtitle, x: left, y: top + 13 * u, color: colors.dim });
   const blocksTop = top + 23 * u;
-  const slot = index => ({ x: left + (index % columns) * (columnW + MENU.gap * u), y: blocksTop + Math.floor(index / columns) * height });
+  const slot = (index: number): { x: number; y: number } => ({ x: left + (index % columns) * (columnW + MENU.gap * u), y: blocksTop + Math.floor(index / columns) * height });
   model.blocks.forEach((block, index) => {
     const { x: bx, y: by } = slot(index);
     let y = by;
@@ -543,13 +640,13 @@ function menuLayout(model, viewWidth) {
 }
 
 // What the menu has at (x, y): one of its buttons, { menu: true, panel: true } for the rest of it, or null
-export function objectMenuAt(x, y, model, viewWidth) {
+export function objectMenuAt(x: number, y: number, model: MenuModel, viewWidth: number): HudSpot | null {
   const { panel, items } = menuLayout(model, viewWidth);
   for (const item of items) if (inside(item, x, y)) return item;
   return inside(panel, x, y) ? { menu: true, panel: true } : null;
 }
 
-export function drawObjectMenu(frame, viewWidth, viewHeight, model, hovered) {
+export function drawObjectMenu(frame: Uint8ClampedArray, viewWidth: number, viewHeight: number, model: MenuModel, hovered: HudSpot | null): void {
   out = frame; width = viewWidth; height = viewHeight;
   const { panel, items, texts } = menuLayout(model, viewWidth);
   block(panel.x, panel.y, panel.w, panel.h, colors.panel, 0.92);
@@ -559,7 +656,7 @@ export function drawObjectMenu(frame, viewWidth, viewHeight, model, hovered) {
     const isHovered = hovered?.menu && hovered.x === item.x && hovered.y === item.y;
     block(item.x, item.y, item.w, item.h, colors.button);
     frameAround(item.x, item.y, item.w, item.h, isHovered ? colors.hovered : colors.buttonEdge);
-    text(item.label, item.x + Math.round((item.w - textWidth(item.label) * UI) / 2 / UI) * UI, item.y + 2 * UI, item.short ? colors.short : isHovered ? colors.chosen : colors.text);
+    text(item.label!, item.x + Math.round((item.w - textWidth(item.label!) * UI) / 2 / UI) * UI, item.y + 2 * UI, item.short ? colors.short : isHovered ? colors.chosen : colors.text);
   }
 }
 
@@ -567,7 +664,13 @@ export function drawObjectMenu(frame, viewWidth, viewHeight, model, hovered) {
 //
 // A box in the middle of the view with the name being typed. `entry`: { text, selected (the whole name is marked:
 // the first letter typed replaces it), now (for the blinking cursor) }.
-export function drawNameBox(frame, viewWidth, viewHeight, entry) {
+export interface NameEntry {
+  text: string;
+  selected: boolean;
+  isNew: boolean;
+  now: number;
+}
+export function drawNameBox(frame: Uint8ClampedArray, viewWidth: number, viewHeight: number, entry: NameEntry): void {
   out = frame; width = viewWidth; height = viewHeight;
   const u = UI, w = 190 * u, h = 40 * u, x = Math.round((width - w) / 2 / u) * u, y = Math.round((height - h) / 3 / u) * u;
   block(x, y, w, h, colors.panel, 0.94);
@@ -589,7 +692,12 @@ export function drawNameBox(frame, viewWidth, viewHeight, entry) {
 // font at twice its size where the view is wide enough; and a line under it saying how to go on. `state`: { text,
 // shown (how many of its letters show), prompt }.
 const introColors = { text: rgb('#d8ccb0'), prompt: rgb('#7b7886'), dark: rgb('#08070b') };
-export function drawIntro(frame, viewWidth, viewHeight, { text: story, faded, prompt }) {
+export interface IntroState {
+  text: string;
+  faded: number;
+  prompt: string;
+}
+export function drawIntro(frame: Uint8ClampedArray, viewWidth: number, viewHeight: number, { text: story, faded, prompt }: IntroState): void {
   out = frame; width = viewWidth; height = viewHeight;
   // From black to the cave dimmed, as the text comes up
   block(0, 0, width, height, introColors.dark, 1 - 0.28 * faded);

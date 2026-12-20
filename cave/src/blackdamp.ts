@@ -12,10 +12,11 @@
 //
 // Nothing here touches pixels: the fog and the fissures are drawn in static.js and render.js.
 
-import { world, MAP, WALL, keyOf, tileOf, walkable, growFissure, riftAllowed, rebuildRifts, rebuildOccupancy } from './world.js';
-import { walkingDistances } from './paths.js';
-import { holdingLight, placeLitAt } from './light.js';
-import { livingSettlements, settlementLit } from './range.js';
+import { world, MAP, WALL, keyOf, tileOf, walkable, growFissure, riftAllowed, rebuildRifts, rebuildOccupancy } from './world.ts';
+import type { Fissure, TileKey } from './world.ts';
+import { walkingDistances } from './paths.ts';
+import { holdingLight, placeLitAt } from './light.ts';
+import { livingSettlements, settlementLit } from './range.ts';
 
 // Once a second, three tenths of a second after the grass's whole seconds and off the lurkers' half seconds, so no
 // two of them add up in one step
@@ -42,15 +43,18 @@ const OPENS_EVERY = [10, 15], OPENS_FROM = [10, 22], OPENS_APART = 12, MOST_FISS
 // A camp hears of a surge when it can reach this many steps past the camp's light
 const WARNS_WITHIN = 4;
 
-const lerp = (from, to, share) => from + (to - from) * share;
-const grown = time => Math.min(1, time / GROWS_FOR);
-export const surgeReach = start => lerp(REACH_AT_FIRST, REACH_AT_LAST, grown(start));
-const smooth = share => share * share * (3 - 2 * share);
+const lerp = (from: number, to: number, share: number): number => from + (to - from) * share;
+const grown = (time: number): number => Math.min(1, time / GROWS_FOR);
+export const surgeReach = (start: number): number => lerp(REACH_AT_FIRST, REACH_AT_LAST, grown(start));
+const smooth = (share: number): number => share * share * (3 - 2 * share);
 
 // What a fissure is doing at `time`: { phase, strength, gathering, reach }. `phase` is 'quiet', 'gathering',
 // 'swelling', 'holding' or 'ebbing'; `strength` 0 to 1 how far its surge is out; `gathering` 0 to 1 how far it has
 // gathered (and 1 while it surges), for how bright the rift glows; `reach` in steps for the whole surge.
-export function surgeOf(fissure, time = world.time) {
+export type SurgePhase = 'quiet' | 'gathering' | 'swelling' | 'holding' | 'ebbing';
+export interface Surge { phase: SurgePhase; strength: number; gathering: number; reach: number; until?: number }
+
+export function surgeOf(fissure: Fissure, time: number = world.time): Surge {
   const since = time - fissure.surge.start, reach = surgeReach(fissure.surge.start);
   if (since < 0) return { phase: 'quiet', strength: 0, gathering: 0, reach, until: -since };
   if (since < GATHERS) return { phase: 'gathering', strength: 0, gathering: since / GATHERS, reach };
@@ -63,11 +67,12 @@ export function surgeOf(fissure, time = world.time) {
 // ---------- Where each fissure's damp can go ----------
 
 // Through anything but rock: over water, under tents and between people
-const open = (i, j) => i >= 0 && j >= 0 && i < MAP && j < MAP && world.tiles[i][j] !== WALL;
+const open = (i: number, j: number): boolean => i >= 0 && j >= 0 && i < MAP && j < MAP && world.tiles[i][j] !== WALL;
 // Walking distances from a fissure's tiles to every tile its damp can ever reach, as two parallel lists. Rock never
 // changes, so this is worked out once per fissure.
-const spreads = new Map();
-function spreadOf(fissure) {
+interface Spread { keys: Int32Array; distances: Float32Array }
+const spreads = new Map<string, Spread>();
+function spreadOf(fissure: Fissure): Spread {
   const cacheKey = `${world.seed} ${fissure.id} ${fissure.tiles[0]}`;
   let spread = spreads.get(cacheKey);
   if (spread) return spread;
@@ -78,11 +83,11 @@ function spreadOf(fissure) {
 }
 
 // Every tile any fissure's damp can reach, once each: the only tiles the update looks at
-let touched = null, touchedFor = '';
-function touchedTiles() {
+let touched: Int32Array | null = null, touchedFor = '';
+function touchedTiles(): Int32Array {
   const signature = `${world.seed} ${world.fissures.length} ${world.fissures.map(fissure => fissure.id).join(',')}`;
-  if (signature === touchedFor) return touched;
-  const all = new Set();
+  if (signature === touchedFor) return touched!;
+  const all = new Set<TileKey>();
   for (const fissure of world.fissures) for (const key of spreadOf(fissure).keys) all.add(key);
   touched = Int32Array.from(all).sort();
   touchedFor = signature;
@@ -93,7 +98,7 @@ function touchedTiles() {
 
 const breathed = new Float32Array(MAP * MAP);
 
-export function updateBlackdamp() {
+export function updateBlackdamp(): void {
   if (!world.fissures || Math.round(world.time / 100) % EVERY !== OFFSET) return;
   scheduleSurges();
   if (world.time >= world.nextRift) openFissure();
@@ -102,7 +107,7 @@ export function updateBlackdamp() {
 
 // A surge that has ebbed is followed by a quiet spell, shorter the later in the game; one that starts to gather near a
 // camp is told
-function scheduleSurges() {
+function scheduleSurges(): void {
   for (const fissure of world.fissures) {
     const since = world.time - fissure.surge.start;
     if (since >= SURGE_LASTS) {
@@ -115,10 +120,10 @@ function scheduleSurges() {
   }
 }
 
-const middleOf = fissure => { const [i, j] = tileOf(fissure.tiles[0]); return { i: i + 0.5, j: j + 0.5 }; };
+const middleOf = (fissure: Fissure): { i: number; j: number } => { const [i, j] = tileOf(fissure.tiles[0]); return { i: i + 0.5, j: j + 0.5 }; };
 
 // The settlement with lit ground within `steps` of the fissure, or null
-function campWithin(fissure, steps) {
+function campWithin(fissure: Fissure, steps: number): number | null {
   const { keys, distances } = spreadOf(fissure);
   for (const settlement of livingSettlements()) {
     const lit = settlementLit(settlement);
@@ -128,7 +133,7 @@ function campWithin(fissure, steps) {
 }
 
 // What every fissure breathes out now, then the damp on each tile follows it, and the light thins it
-function spreadDamp(seconds) {
+function spreadDamp(seconds: number): void {
   const tiles = touchedTiles(), damp = world.damp;
   for (const key of tiles) breathed[key] = 0;
   for (const fissure of world.fissures) {
@@ -159,11 +164,11 @@ function spreadDamp(seconds) {
 
 // In the dark, 10 to 22 steps of walking from some camp's light, so the pressure comes to the player; tried at random
 // among such tiles until one has room. Told in the hint either way the next comes 10 to 15 minutes later.
-function openFissure() {
+function openFissure(): void {
   const [low, high] = OPENS_EVERY;
   world.nextRift += (low + world.random() * (high - low)) * 60000;
   if (world.fissures.length >= MOST_FISSURES) return;
-  const lit = [];
+  const lit: TileKey[] = [];
   for (let key = 0; key < MAP * MAP; key++) if (placeLitAt(Math.floor(key / MAP), key % MAP)) lit.push(key);
   if (!lit.length) return;
   const { cost, reached } = walkingDistances(lit, OPENS_FROM[1], walkable);
@@ -194,17 +199,17 @@ function openFissure() {
 // ---------- For the rest of the game ----------
 
 // How thick the damp is on a tile
-export const dampAt = (i, j) => (i < 0 || j < 0 || i >= MAP || j >= MAP ? 0 : world.damp[keyOf(Math.floor(i), Math.floor(j))]);
+export const dampAt = (i: number, j: number): number => (i < 0 || j < 0 || i >= MAP || j >= MAP ? 0 : world.damp[keyOf(Math.floor(i), Math.floor(j))]);
 
 // How much faster a fire or brazier burns under the damp on its tile: twice as fast at 0.33, four times in the thickest
 export const SMOTHERS = 3;
-export const smothering = (i, j) => 1 + SMOTHERS * dampAt(i, j);
+export const smothering = (i: number, j: number): number => 1 + SMOTHERS * dampAt(i, j);
 
 // The fissure whose tile this is, or null
-export const fissureAt = key => world.fissures?.find(fissure => fissure.tiles.includes(key)) ?? null;
+export const fissureAt = (key: TileKey): Fissure | null => world.fissures?.find(fissure => fissure.tiles.includes(key)) ?? null;
 
 // How stirred up a fissure is, 0 quiet to 1 surging, for the picture and the sound
-export function stirring(fissure, time = world.time) {
+export function stirring(fissure: Fissure, time: number = world.time): number {
   const { phase, gathering, strength } = surgeOf(fissure, time);
   if (phase === 'quiet') return 0;
   return Math.max(gathering, strength);

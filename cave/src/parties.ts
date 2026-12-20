@@ -12,9 +12,19 @@
 // dark. Once it is out the party stops where it is, and in the dark the lurkers come for it (lurkers.js): a party
 // that hasn't found its place or a light by then is lost. One whose lantern went out in the light lights it again.
 
-import { world, walkable, newLooks } from './world.js';
-import { partyStrength, inPlaceLight } from './light.js';
-import { findPath, waypoints } from './paths.js';
+import { world, walkable, newLooks } from './world.ts';
+import { partyStrength, inPlaceLight } from './light.ts';
+import { findPath, waypoints } from './paths.ts';
+import type { Looks } from './world.ts';
+import type { Waypoint } from './paths.ts';
+
+// An exploration party: a donkey, three people and a lantern (`light`, 0 to 1)
+export interface Party {
+  i: number; j: number; fromI: number; fromJ: number; path: Waypoint[];
+  light: number; facing: number; phase: number; people: Looks[];
+  // The settlement it founded, once it has (simulation.js, foundCamp)
+  settlement?: number;
+}
 
 export const PARTY_LIGHT_SECONDS = 240;  // as long as a fire burns
 export const PARTY_REFILLS = 2;          // how many times faster than it burns the lantern fills in the light
@@ -26,13 +36,13 @@ export const PARTY_SUPPLIES = { stalks: 14, potatoes: 10 };
 // A party standing in the middle of tile (i, j), its lantern full. Its three people are residents of the camp that
 // equipped it (`people`, their looks), who become the residents of the camp it founds; the game's first party is three
 // people from nowhere, whose looks come from Math.random, so the simulation's own random numbers stay the same.
-export function newParty(i, j, people = Array.from({ length: 3 }, () => newLooks(Math.random))) {
+export function newParty(i: number, j: number, people: Looks[] = Array.from({ length: 3 }, () => newLooks(Math.random))): Party {
   return { i: i + 0.5, j: j + 0.5, fromI: i + 0.5, fromJ: j + 0.5, path: [], light: 1, facing: 1, phase: Math.random() * 100, people };
 }
 
 // Send a party to tile (i, j), through the dark or the light, around rock, water and whatever is built. Returns
 // false where it can't go: its lantern is out, or there is no way.
-export function sendParty(party, i, j) {
+export function sendParty(party: Party, i: number, j: number): boolean {
   if (party.light <= 0 || !walkable(i, j)) return false;
   const fromI = Math.floor(party.i), fromJ = Math.floor(party.j);
   const tiles = findPath(fromI, fromJ, (a, b) => a === i && b === j, i, j);
@@ -46,7 +56,7 @@ export function sendParty(party, i, j) {
 // The lantern burns down in the dark and fills up in a fire's or vent's light, and the party walks on along its path
 // while it has light. The light follows the party tile by tile: the rules' light (lightAt) is worked out again each
 // time it enters another tile.
-export function updateParties(delta) {
+export function updateParties(delta: number): void {
   for (const party of world.parties) {
     party.fromI = party.i; party.fromJ = party.j;
     const before = partyStrength(party), burns = delta / 1000 / PARTY_LIGHT_SECONDS;
@@ -71,8 +81,8 @@ export function updateParties(delta) {
 }
 
 // The party on tile (i, j) or right beside it, the nearest, or null: the sprite is small, so a click near it counts
-export function partyAt(i, j) {
-  let best = null, bestDistance = 1.3;
+export function partyAt(i: number, j: number): Party | null {
+  let best: Party | null = null, bestDistance = 1.3;
   for (const party of world.parties) {
     const distance = Math.hypot(party.i - (i + 0.5), party.j - (j + 0.5));
     if (distance < bestDistance) { best = party; bestDistance = distance; }

@@ -2,6 +2,12 @@
 // No drawing and no input here. Everything that changes during a game lives in `world`,
 // so the other modules share one state rather than a dozen loose variables.
 
+import type { Person } from './people.ts';
+import type { Lurker } from './lurkers.ts';
+import type { Party } from './parties.ts';
+import type { Caravan } from './caravans.ts';
+import type { Newcomer } from './newcomers.ts';
+
 export const MAP = 168;
 export const WALL = 1, FLOOR = 0, WATER = 2;
 export const TENT_LENGTH = 3, TENT_DEPTH = 2;  // tiles along i and along j
@@ -16,7 +22,9 @@ export const PILE_SIZE = 2, PILE_HOLDS = 15;
 // building with a choice keeps the build tools from growing by one for every new kind of goods.
 // Iron and coal come from mines, swords and tools from forges (December 2026). Coal burns in braziers, which cost
 // tools to build; swords have no use yet.
-export const GOODS = ['stalks', 'potatoes', 'coal', 'iron', 'swords', 'tools'];
+export const GOODS = ['stalks', 'potatoes', 'coal', 'iron', 'swords', 'tools'] as const;
+export type Goods = typeof GOODS[number];
+export type GoodsCounts = Record<Goods, number>;
 // Fields cover 2 x 2 tiles as well
 export const FIELD_SIZE = 2;
 // A trading post covers 2 x 2 tiles, one to a settlement, with its caravan (caravans.js)
@@ -27,15 +35,24 @@ export const MINE_SIZE = 2, FORGE_SIZE = 2;
 export const MINE_HOLDS = 10;          // iron or coal waiting at a mine to be carried to a stockpile, at most
 export const FORGE_HOLDS_IRON = 6;     // iron a forge keeps at hand
 export const FORGE_HOLDS = 6;          // swords and tools waiting at a forge, together, at most
-export const FORGE_MAKES = ['tools', 'swords'];
+export const FORGE_MAKES = ['tools', 'swords'] as const;
+export type ForgeMakes = typeof FORGE_MAKES[number];
+export type MineYields = 'iron' | 'coal';
 export const IRON_PER_PIECE = 2;       // iron for one sword or one set of tools
 
 // What can grow on a field: seconds from planting to ripe in the light, and what one harvest gives.
 // Only potatoes for now; a field is planted with its `crop`, so other crops can follow.
 export const CROPS = { potato: { growSeconds: 120, harvest: 4 } };
+export type Crop = keyof typeof CROPS;
 
 // Its state can be read and set again, so a saved game goes on drawing the same numbers
-export function seededRandom(seed) {
+export interface SeededRandom {
+  (): number;
+  state: () => number;
+  restore: (saved: number) => void;
+}
+export type Random = () => number;
+export function seededRandom(seed: number): SeededRandom {
   let state = seed >>> 0;
   const next = () => {
     state = (state + 0x6D2B79F5) >>> 0;
@@ -44,66 +61,154 @@ export function seededRandom(seed) {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  next.state = () => state;
-  next.restore = saved => { state = saved >>> 0; };
-  return next;
+  return Object.assign(next, { state: () => state, restore: (saved: number) => { state = saved >>> 0; } });
 }
 
-export function hash(a, b, salt = 0) {
+export function hash(a: number, b: number, salt = 0): number {
   let h = Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) + Math.imul(salt | 0, 362437);
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-export const world = {
+// ---------- Types ----------
+
+// A tile's key, i * MAP + j: how tiles are named in sets, maps and flat arrays
+export type TileKey = number;
+export type Tile = typeof WALL | typeof FLOOR | typeof WATER;
+// A rectangle of tiles, from its corner (i, j), `length` along i and `depth` along j
+export interface Footprint { i: number; j: number; length: number; depth: number }
+
+// What someone looks like; nothing else about them is kept
+export interface Looks { hair: string; skin: string; shirt: string }
+// Who holds a bed: their looks, and whether they are still on the way in from the dark
+export interface Resident extends Looks { arriving?: boolean }
+
+// What every building has: the settlement it belongs to (none for the first fire of a new cave, until a camp is
+// founded around it) and how far the lurkers have gnawed it down, 0 to 1
+interface BuildingBase { settlement?: number; gnawed?: number }
+export interface Fire extends BuildingBase { type: 'fire'; phase: number; fuel: number }
+export interface Brazier extends BuildingBase { type: 'brazier'; phase: number; fuel: number }
+export interface Pile extends BuildingBase, GoodsCounts { type: 'pile'; holds: Goods }
+export interface Field extends BuildingBase { type: 'field'; crop: Crop; planted: boolean; growth: number; stage: number }
+export interface Post extends BuildingBase { type: 'post' }
+export interface Mine extends BuildingBase { type: 'mine'; yields: MineYields; iron: number; coal: number; progress: number }
+export interface Forge extends BuildingBase { type: 'forge'; makes: ForgeMakes; iron: number; swords: number; tools: number; progress: number }
+export interface Campground extends BuildingBase {
+  type: 'tent'; variant: number; turned: boolean; nextSpawn: number; nextMeal: number; hungrySince: number | null;
+  beds: (Resident | null)[];
+}
+export type Building = Fire | Brazier | Pile | Field | Post | Mine | Forge | Campground;
+export type BuildingType = Building['type'];
+
+// A mushroom bed: where its dots stand within the tile, how green it is and how far its stalks have grown (0 to 1)
+export interface Patch { i: number; j: number; dots: [number, number][]; green: number; stalks: number }
+// A shore tile the red horns grow on, and where each horn stands within it
+export interface ShoreCap { i: number; j: number; size: number; flip: boolean; from: number }
+export interface ShoreTile { i: number; j: number; key: TileKey; caps: ShoreCap[] }
+export interface Fissure { id: number; lines: [number, number][][]; tiles: TileKey[]; surge: { start: number } }
+
+export type Tally = Record<'harvested' | 'burned' | 'wasted' | 'stored' | 'fetched' | 'carriedInside' | 'dug' | 'eaten'
+  | 'came' | 'left' | 'newcomersTaken' | 'peopleLost' | 'lurkersAte' | 'destroyed' | 'partiesLost' | 'traded' | 'mined'
+  | 'smithed' | 'coalMined' | 'coalBurned' | 'caravanStrikes' | 'caravansLost' | 'lurkersTook', number>;
+const newTally = (): Tally => ({ harvested: 0, burned: 0, wasted: 0, stored: 0, fetched: 0, carriedInside: 0, dug: 0, eaten: 0, came: 0, left: 0, newcomersTaken: 0, peopleLost: 0, lurkersAte: 0, destroyed: 0, partiesLost: 0, traded: 0, mined: 0, smithed: 0, coalMined: 0, coalBurned: 0, caravanStrikes: 0, caravansLost: 0, lurkersTook: 0 });
+
+// Something that happened since the sound and the hints last looked: a building brought down, a surge, a rift, a
+// caravan struck or resting, someone coming, leaving or taken
+export interface Fallen {
+  type: BuildingType | 'surge' | 'rift' | 'rest' | 'newcomer' | 'struck' | 'caravan' | 'left' | 'came';
+  i: number; j: number;
+  settlement?: number; post?: TileKey; why?: string; taken?: number; leaving?: boolean;
+}
+
+export interface World {
+  seed: number;
+  tiles: Tile[][];
+  heights: number[][];
+  spires: Set<TileKey>;
+  fungus: Patch[];
+  mushroomTiles: Set<TileKey>;
+  shoreTiles: ShoreTile[];
+  shoreFungus: Float32Array;
+  lurkers: Lurker[] | null;
+  objects: Map<TileKey, Building>;
+  occupied: Map<TileKey, TileKey>;
+  blocked: Uint8Array;
+  grass: Float32Array;
+  grassStage: Uint8Array;
+  soil: Uint8Array;
+  vents: Set<TileKey>;
+  ore: Set<TileKey>;
+  coal: Set<TileKey>;
+  fissures: Fissure[];
+  rifts: Set<TileKey>;
+  damp: Float32Array;
+  nextRift: number;
+  nextFissure: number;
+  seen: Uint8Array;
+  objectChanges: number;
+  lightChanges: number;
+  redraw: Footprint[];
+  fallen: Fallen[];
+  people: Person[];
+  parties: Party[];
+  caravans: Caravan[];
+  newcomers: Newcomer[];
+  newcomerDue: Record<number, number>;
+  names: Record<number, string>;
+  time: number;
+  tally: Tally;
+  random: Random;
+}
+
+export const world: World = {
   seed: 0,
-  tiles: null,      // tiles[i][j]: WALL, FLOOR or WATER
-  heights: null,    // heights[i][j]: how tall a wall stands, in pixels
-  spires: null,     // keys of tiles with a stalagmite
+  tiles: [],      // tiles[i][j]: WALL, FLOOR or WATER
+  heights: [],    // heights[i][j]: how tall a wall stands, in pixels
+  spires: new Set(),     // keys of tiles with a stalagmite
   // Mushroom patches: { i, j, dots, green, stalks }. They glow in the dark; in the light they turn
   // green (0 to 1) and grow stalks (0 to 1, 1 is ripe), which will one day feed the fires.
-  fungus: null,
-  mushroomTiles: null,  // keys of the tiles with a patch: no grass grows there
+  fungus: [],
+  mushroomTiles: new Set(),  // keys of the tiles with a patch: no grass grows there
   // Shore fungus: small red horns on floor beside the ponds. `shoreTiles` lists the tiles it can grow on, with where
   // its caps stand (from the seed); `shoreFungus` holds how far it has grown on each tile, 0 to 1 (it changes)
-  shoreTiles: null,
-  shoreFungus: null,
+  shoreTiles: [],
+  shoreFungus: new Float32Array(0),
   // The creatures of the dark (lurkers.js), placed when the simulation first runs, as they start in the dark
   lurkers: null,
   // Objects are stored by their anchor tile (the one farthest back); occupied maps every tile they cover to that anchor
-  objects: null,
-  occupied: null,
+  objects: new Map(),
+  occupied: new Map(),
   // 1 for every tile nobody can step on (rock, water, a stalagmite, an object other than a field), 0 for open floor
   // and fields: rebuilt with
   // the occupancy, as the paths ask about tiles hundreds of thousands of times
-  blocked: null,
+  blocked: new Uint8Array(0),
   // Grass on every floor tile: an amount from 0 to 1 that grows in the light and dies in the dark,
   // and the visible stage (0 to 4) it was last drawn at
-  grass: null,
-  grassStage: null,
+  grass: new Float32Array(0),
+  grassStage: new Uint8Array(0),
   // 1 for every floor tile of soil, where fields grow (from the seed, like the rock)
-  soil: null,
+  soil: new Uint8Array(0),
   // Keys of the floor tiles with a magma vent: a crack of molten rock that glows for ever, lighting the ground
   // around it like a fire that needs no fuel. Nobody walks or builds on one. From the seed.
-  vents: null,
+  vents: new Set(),
   // Keys of the wall tiles with a vein of iron ore in them: tall rock beside the floor, in a few clusters. From
   // the seed. A mine beside one digs iron.
-  ore: null,
+  ore: new Set(),
   // Keys of the wall tiles with a seam of coal, the same way. A mine beside one digs coal.
-  coal: null,
+  coal: new Set(),
   // Rifts in the floor that breathe blackdamp (blackdamp.js): { id, lines, tiles, surge }, `lines` polylines through
   // the tile centres for the picture, `tiles` the keys of the floor tiles they cross, `surge.start` when its next
   // surge begins to gather. The first few follow from the seed; more open as the game goes on, so they are saved.
-  fissures: null,
+  fissures: [],
   // The keys of every fissure's tiles: nobody walks or builds there (worked out from `fissures`)
-  rifts: null,
+  rifts: new Set(),
   // How thick the blackdamp lies on each tile, 0 to 1: it drowns the light (light.js) and smothers fires
-  damp: null,
+  damp: new Float32Array(0),
   // When the next fissure opens, in cave time; and the number the next one gets
   nextRift: 0,
   nextFissure: 0,
   // How much of each tile the player has seen, 0 to 255 (explored.js)
-  seen: null,
+  seen: new Uint8Array(0),
   // Counters that derived things check to know when to update: objectChanges counts changes to which objects
   // stand where (ranges, paths), lightChanges anything that moves the light (a fire built, removed, burning
   // down or fed). Kept apart because the light changes nearly every step while fires burn low, and a tent's
@@ -133,41 +238,43 @@ export const world = {
   // stored in and fetched from stockpiles, carried inside a tent by someone going home; and the food:
   // potatoes dug and eaten; people who came in from the dark, who left, who were taken on the way, who were lost with a
   // tent; potatoes the lurkers ate, buildings they brought down and parties they took
-  tally: null,
+  tally: newTally(),
   // The simulation's own random numbers, seeded with the cave, so the same cave and the
   // same actions at the same ticks play out the same way
   random: Math.random,
 };
 
-export const keyOf = (i, j) => i * MAP + j;
+export const keyOf = (i: number, j: number): TileKey => i * MAP + j;
 
 // A fire with a full load of fuel, from 0 (out) to 1 (full)
-export const newFire = () => ({ type: 'fire', phase: Math.random() * 100, fuel: 1 });
+export const newFire = (): Fire => ({ type: 'fire', phase: Math.random() * 100, fuel: 1 });
 // An empty stockpile for `holds` (stalks or potatoes). It keeps a count of each kind: normally only the one it
 // holds, but after the player switches it to another kind, what it held before stays until workers have cleared it.
-export const newPile = (holds = 'stalks') => ({ type: 'pile', holds, ...Object.fromEntries(GOODS.map(kind => [kind, 0])) });
+// A count of nothing for every kind of goods
+export const noGoods = (): GoodsCounts => ({ stalks: 0, potatoes: 0, coal: 0, iron: 0, swords: 0, tools: 0 });
+export const newPile = (holds: Goods = 'stalks'): Pile => ({ type: 'pile', holds, ...noGoods() });
 // Whether a stockpile takes goods of a kind: it holds that kind, and nothing of another kind is left in it
-export const accepts = (object, kind) => object.type === 'pile' && object.holds === kind && GOODS.every(other => other === kind || !object[other]);
+export const accepts = (object: Building, kind: Goods): object is Pile => object.type === 'pile' && object.holds === kind && GOODS.every(other => other === kind || !object[other]);
 // The room in a stockpile for goods of a kind: none unless it takes them
-export const roomIn = (object, kind) => (accepts(object, kind) ? PILE_HOLDS - object[kind] : 0);
+export const roomIn = (object: Building, kind: Goods): number => (accepts(object, kind) ? PILE_HOLDS - object[kind] : 0);
 // Goods of another kind than the pile holds, waiting to be cleared out, or null
-export const toClear = object => (object.type === 'pile' ? GOODS.find(kind => kind !== object.holds && object[kind] > 0) ?? null : null);
+export const toClear = (object: Building): Goods | null => (object.type === 'pile' ? GOODS.find(kind => kind !== object.holds && object[kind] > 0) ?? null : null);
 // A field, bare until a worker plants it: `growth` runs from 0 (just planted) to 1 (ripe)
-export const newField = () => ({ type: 'field', crop: 'potato', planted: false, growth: 0, stage: 0 });
+export const newField = (): Field => ({ type: 'field', crop: 'potato', planted: false, growth: 0, stage: 0 });
 // A trading post: a stall under an awning, home to one caravan (caravans.js)
-export const newPost = () => ({ type: 'post' });
+export const newPost = (): Post => ({ type: 'post' });
 // A mine and a forge, empty. `progress` runs from 0 to 1 toward the next piece while the crew is complete. A mine
 // `yields` what it stands beside, iron or coal, and keeps a count of it like a stockpile.
-export const newMine = (yields = 'iron') => ({ type: 'mine', yields, iron: 0, coal: 0, progress: 0 });
+export const newMine = (yields: MineYields = 'iron'): Mine => ({ type: 'mine', yields, iron: 0, coal: 0, progress: 0 });
 // An iron brazier, full: it comes with its first load of coal, as a fire comes with its first stalks
-export const newBrazier = () => ({ type: 'brazier', phase: Math.random() * 100, fuel: 1 });
-export const newForge = (makes = 'tools') => ({ type: 'forge', makes, iron: 0, swords: 0, tools: 0, progress: 0 });
+export const newBrazier = (): Brazier => ({ type: 'brazier', phase: Math.random() * 100, fuel: 1 });
+export const newForge = (makes: ForgeMakes = 'tools'): Forge => ({ type: 'forge', makes, iron: 0, swords: 0, tools: 0, progress: 0 });
 // A campground: three small tents, a bed each. `beds` holds who lives in each (their looks), or null for a free one;
 // `arriving` marks a newcomer still on the way in from the dark (newcomers.js). Its residents eat from the stockpiles
 // near it; `hungrySince` is when it last found none (null while fed).
 export const BEDS_PER_TENT = 3;
 // A campground stands 3 x 2 tiles, or turned, 2 x 3 (`turned`: the player chooses while placing it)
-export const newTent = (variant, nextSpawn, residents = [], turned = false) => ({
+export const newTent = (variant: number, nextSpawn: number, residents: Resident[] = [], turned = false): Campground => ({
   type: 'tent', variant, turned, nextSpawn, nextMeal: world.time + 60000, hungrySince: null,
   beds: Array.from({ length: BEDS_PER_TENT }, (_, bed) => (residents[bed] ? { ...residents[bed] } : null)),
 });
@@ -181,18 +288,18 @@ export const CAMP_TENTS = [
 ];
 // A turned campground is the same one mirrored across the diagonal, so its doors still face open ground
 const TURNED_CAMP_TENTS = CAMP_TENTS.map(tent => ({ i: tent.j, j: tent.i, length: tent.depth, depth: tent.length, alongJ: !tent.alongJ }));
-export const campTentsOf = campground => (campground.turned ? TURNED_CAMP_TENTS : CAMP_TENTS);
+export const campTentsOf = (campground: Campground) => (campground.turned ? TURNED_CAMP_TENTS : CAMP_TENTS);
 // What someone looks like; nothing else about them is kept. From the simulation's random numbers for newcomers (so
 // a loaded game goes on the same), from Math.random for the party a player equips.
 const hairColors = ['#3b2a22', '#6b4a2a', '#2a2a2e', '#8a6a3a'];
 const skinColors = ['#e8b48e', '#c48e6a', '#8a5e44'];
 const shirtColors = ['#3b4c5c', '#6a3b36', '#4c5c3b', '#5a4a6a', '#7a6a3a', '#2e5a5c', '#7a4a5e', '#8a5a2e'];
-export const newLooks = (random = world.random) => {
-  const pick = list => list[Math.floor(random() * list.length)];
+export const newLooks = (random: Random = world.random): Looks => {
+  const pick = (list: string[]) => list[Math.floor(random() * list.length)];
   return { hair: pick(hairColors), skin: pick(skinColors), shirt: pick(shirtColors) };
 };
 // A settlement's beds: how many there are, how many are taken by people who live there, and by people on the way in
-export function bedsOf(settlement) {
+export function bedsOf(settlement: number) {
   let beds = 0, settled = 0, arriving = 0;
   for (const object of world.objects.values()) {
     if (object.type !== 'tent' || object.settlement !== settlement) continue;
@@ -200,7 +307,7 @@ export function bedsOf(settlement) {
   }
   return { beds, settled, arriving };
 }
-export const tileOf = key => [Math.floor(key / MAP), key % MAP];
+export const tileOf = (key: TileKey): [number, number] => [Math.floor(key / MAP), key % MAP];
 
 // What building costs, in stalks taken from the stockpiles. Removing gives nothing back.
 export const COSTS = { fire: 2, tent: 4, pile: 0, field: 2, party: 20, post: 6, mine: 8, forge: 12, brazier: 4 };
@@ -216,7 +323,7 @@ export const TOOL_COSTS = { brazier: 2 };
 // own stockpiles. A new settlement is founded, never grown into: building takes the settlement whose range covers
 // the spot (see settlementCovering in range.js).
 // A settlement's name; one founded without a party (the checks' starting bases) goes by its number
-export const campName = settlement => world.names[settlement] ?? `Camp ${settlement}`;
+export const campName = (settlement: number): string => world.names[settlement] ?? `Camp ${settlement}`;
 
 // A name for a new camp, offered when a party founds it: two parts, a thing of the cave and a word for a small place
 // (a nook, a dell, a croft), never one that sounds like a town. Not one already taken. Math.random, not the
@@ -229,7 +336,7 @@ const NAME_ENDS = ['nook', 'dell', 'cot', 'hollow', 'hearth', 'stead', 'end', 'b
 export const NAME_LONGEST = 14;
 export function suggestName() {
   const taken = new Set(Object.values(world.names).map(name => name.toLowerCase()));
-  const pickOne = list => list[Math.floor(Math.random() * list.length)];
+  const pickOne = (list: string[]) => list[Math.floor(Math.random() * list.length)];
   for (let tries = 0; tries < 100; tries++) {
     const name = pickOne(NAME_STARTS) + pickOne(NAME_ENDS);
     if (name.length <= NAME_LONGEST && !taken.has(name.toLowerCase())) return name;
@@ -244,21 +351,21 @@ export const newSettlementId = () => {
 };
 
 // The stalks in a settlement's stockpiles: what it has to build with
-export const stock = settlement => {
+export const stock = (settlement: number): number => {
   let stalks = 0;
   for (const object of world.objects.values()) if (object.type === 'pile' && object.settlement === settlement) stalks += object.stalks;
   return stalks;
 };
 
 // The potatoes in a settlement's stockpiles
-export const food = settlement => {
+export const food = (settlement: number): number => {
   let potatoes = 0;
   for (const object of world.objects.values()) if (object.type === 'pile' && object.settlement === settlement) potatoes += object.potatoes;
   return potatoes;
 };
 
 // The goods of any kind in a settlement's stockpiles (tools, for a brazier)
-export const goodsIn = (settlement, kind) => {
+export const goodsIn = (settlement: number, kind: Goods): number => {
   let count = 0;
   for (const object of world.objects.values()) if (object.type === 'pile' && object.settlement === settlement) count += object[kind];
   return count;
@@ -267,8 +374,8 @@ export const goodsIn = (settlement, kind) => {
 // Take stalks for building at (i, j) from a settlement's stockpiles, the nearest first (and those that are being cleared of them before
 // all others); or potatoes (an exploration party takes provisions)
 // Piles that no longer hold the kind (switched to another) give first: they are to be cleared anyway
-export function pay(amount, i, j, settlement, kind = 'stalks') {
-  const stores = [...world.objects].filter(([, object]) => object.type === 'pile' && object.settlement === settlement && object[kind] > 0)
+export function pay(amount: number, i: number, j: number, settlement: number, kind: Goods = 'stalks') {
+  const stores = [...world.objects].filter((entry): entry is [TileKey, Pile] => entry[1].type === 'pile' && entry[1].settlement === settlement && entry[1][kind] > 0)
     .map(([key, store]) => { const [si, sj] = tileOf(key); return { key, store, distance: Math.hypot(si - i, sj - j) + (store.holds === kind ? 0 : -1000) }; })
     .sort((a, b) => a.distance - b.distance);
   for (const { key, store } of stores) {
@@ -279,12 +386,14 @@ export function pay(amount, i, j, settlement, kind = 'stalks') {
   }
 }
 
-const SIZES = { tent: [TENT_LENGTH, TENT_DEPTH], pile: [PILE_SIZE, PILE_SIZE], field: [FIELD_SIZE, FIELD_SIZE], post: [POST_SIZE, POST_SIZE], mine: [MINE_SIZE, MINE_SIZE], forge: [FORGE_SIZE, FORGE_SIZE] };
-export const footprint = object => (object.type === 'tent' && object.turned ? [TENT_DEPTH, TENT_LENGTH] : SIZES[object.type] ?? [1, 1]);
+const SIZES: Partial<Record<BuildingType, [number, number]>> = { tent: [TENT_LENGTH, TENT_DEPTH], pile: [PILE_SIZE, PILE_SIZE], field: [FIELD_SIZE, FIELD_SIZE], post: [POST_SIZE, POST_SIZE], mine: [MINE_SIZE, MINE_SIZE], forge: [FORGE_SIZE, FORGE_SIZE] };
+export const footprint = (object: { type: BuildingType; turned?: boolean }): [number, number] => (object.type === 'tent' && object.turned ? [TENT_DEPTH, TENT_LENGTH] : SIZES[object.type] ?? [1, 1]);
 
 // Ask the renderer to redraw the tiles under an object, after something about its look changed
-export function redrawObject(key) {
-  const [i, j] = tileOf(key), [length, depth] = footprint(world.objects.get(key));
+export function redrawObject(key: TileKey) {
+  const object = world.objects.get(key);
+  if (!object) return;
+  const [i, j] = tileOf(key), [length, depth] = footprint(object);
   world.redraw.push({ i, j, length, depth });
 }
 
@@ -305,15 +414,16 @@ export function rebuildOccupancy() {
   world.blocked = new Uint8Array(MAP * MAP);
   for (let i = 0; i < MAP; i++) for (let j = 0; j < MAP; j++) {
     const key = keyOf(i, j), anchor = world.occupied.get(key);
-    const builtOn = anchor !== undefined && world.objects.get(anchor).type !== 'field';
+    const builtOn = anchor !== undefined && world.objects.get(anchor)?.type !== 'field';
     if (world.tiles[i][j] !== FLOOR || world.spires.has(key) || world.vents.has(key) || world.rifts.has(key) || builtOn) world.blocked[key] = 1;
   }
 }
 
 // Every fire pit and brazier: what gives a settlement its light and has to be fed. `kind` tells them apart (a fire
 // takes stalks, a brazier coal, and a brazier lights further)
-export function fires() {
-  const list = [];
+export interface FireSpot { key: TileKey; i: number; j: number; kind: 'fire' | 'brazier'; phase: number; fuel: number; settlement: number | undefined }
+export function fires(): FireSpot[] {
+  const list: FireSpot[] = [];
   for (const [key, object] of world.objects) {
     if (object.type === 'fire' || object.type === 'brazier') {
       const [i, j] = tileOf(key);
@@ -323,10 +433,10 @@ export function fires() {
   return list;
 }
 
-export const walkable = (i, j) => i >= 0 && j >= 0 && i < MAP && j < MAP && world.blocked[i * MAP + j] === 0;
+export const walkable = (i: number, j: number): boolean => i >= 0 && j >= 0 && i < MAP && j < MAP && world.blocked[i * MAP + j] === 0;
 
 // Open floor under every tile of a footprint. A forge may stand over a vent; nothing else may.
-export function roomFor(target, overVent = false) {
+export function roomFor(target: Footprint, overVent = false): boolean {
   for (let a = 0; a < target.length; a++) for (let b = 0; b < target.depth; b++) {
     const i = target.i + a, j = target.j + b;
     if (i < 0 || j < 0 || i >= MAP || j >= MAP) return false;
@@ -337,7 +447,7 @@ export function roomFor(target, overVent = false) {
 }
 
 // The vent under a footprint, or null
-export function ventUnder(target) {
+export function ventUnder(target: Footprint): TileKey | null {
   for (let a = 0; a < target.length; a++) for (let b = 0; b < target.depth; b++) {
     const key = keyOf(target.i + a, target.j + b);
     if (world.vents?.has(key)) return key;
@@ -347,8 +457,8 @@ export function ventUnder(target) {
 
 // What a footprint stands right beside, for a mine: 'iron' for a wall tile with ore next to one of its sides, 'coal'
 // for one with coal, or null. Iron first where both are (seams keep away from veins, so that is rare).
-export function besideVein(target) {
-  let found = null;
+export function besideVein(target: Footprint): MineYields | null {
+  let found: MineYields | null = null;
   for (let a = -1; a <= target.length; a++) for (let b = -1; b <= target.depth; b++) {
     const outside = a < 0 || b < 0 || a >= target.length || b >= target.depth, corner = (a < 0 || a >= target.length) && (b < 0 || b >= target.depth);
     if (!outside || corner) continue;
@@ -360,19 +470,19 @@ export function besideVein(target) {
 }
 
 // A new cave from a seed. Returns the tile of the first fire, for the camera to start on.
-export function generate(seed) {
+export function generate(seed: number): [number, number] {
   world.seed = seed;
   world.time = 0;
   world.names = {};
-  world.tally = { harvested: 0, burned: 0, wasted: 0, stored: 0, fetched: 0, carriedInside: 0, dug: 0, eaten: 0, came: 0, left: 0, newcomersTaken: 0, peopleLost: 0, lurkersAte: 0, destroyed: 0, partiesLost: 0, traded: 0, mined: 0, smithed: 0, coalMined: 0, coalBurned: 0, caravanStrikes: 0, caravansLost: 0, lurkersTook: 0 };
+  world.tally = newTally();
   world.random = seededRandom(seed ^ 0x5EED);
   const random = seededRandom(seed);
   for (let attempt = 0; attempt < 20; attempt++) {
     // Cellular automaton: random rock, smoothed into caverns
-    let grid = Array.from({ length: MAP }, (_, i) => Array.from({ length: MAP }, (_, j) =>
-      i < 2 || j < 2 || i >= MAP - 2 || j >= MAP - 2 || random() < 0.46 ? WALL : FLOOR));
+    let grid: Tile[][] = Array.from({ length: MAP }, (_, i) => Array.from({ length: MAP }, (_, j) =>
+      i < 2 || j < 2 || i >= MAP - 2 || j >= MAP - 2 || random() < 0.46 ? WALL : FLOOR) as Tile[]);
     for (let step = 0; step < 5; step++) {
-      grid = grid.map((row, i) => row.map((_, j) => {
+      grid = grid.map((row, i) => row.map((_, j): Tile => {
         if (i < 2 || j < 2 || i >= MAP - 2 || j >= MAP - 2) return WALL;
         let walls = 0;
         for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) walls += grid[i + a][j + b] === WALL ? 1 : 0;
@@ -384,9 +494,9 @@ export function generate(seed) {
     let best = -1, bestSize = 0, regions = 0;
     for (let i = 0; i < MAP; i++) for (let j = 0; j < MAP; j++) {
       if (grid[i][j] !== FLOOR || region[keyOf(i, j)] >= 0) continue;
-      const stack = [[i, j]]; region[keyOf(i, j)] = regions; let size = 0;
+      const stack: [number, number][] = [[i, j]]; region[keyOf(i, j)] = regions; let size = 0;
       while (stack.length) {
-        const [ci, cj] = stack.pop(); size++;
+        const [ci, cj] = stack.pop()!; size++;
         for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
           const ni = ci + a, nj = cj + b;
           if (grid[ni][nj] === FLOOR && region[keyOf(ni, nj)] < 0) { region[keyOf(ni, nj)] = regions; stack.push([ni, nj]); }
@@ -426,14 +536,14 @@ export function generate(seed) {
   }));
 
   // Stalagmites and glowing fungus near the cave walls
-  const spires = world.spires = new Set(), fungus = world.fungus = [];
+  const spires = world.spires = new Set<TileKey>(), fungus: Patch[] = world.fungus = [];
   world.grass = new Float32Array(MAP * MAP); world.grassStage = new Uint8Array(MAP * MAP);
   world.seen = new Uint8Array(MAP * MAP);
   for (let i = 1; i < MAP - 1; i++) for (let j = 1; j < MAP - 1; j++) {
     if (tiles[i][j] !== FLOOR) continue;
     const byWall = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => tiles[i + a][j + b] === WALL);
     if (byWall && hash(i, j, seed + 3) < 0.12) spires.add(keyOf(i, j));
-    else if (byWall && hash(i, j, seed + 4) < 0.1) fungus.push({ i, j, dots: Array.from({ length: 3 + Math.floor(hash(i, j, seed + 5) * 3) }, (_, k) => [hash(i, k, seed + 6), hash(j, k, seed + 7)]), green: 0, stalks: 0 });
+    else if (byWall && hash(i, j, seed + 4) < 0.1) fungus.push({ i, j, dots: Array.from({ length: 3 + Math.floor(hash(i, j, seed + 5) * 3) }, (_, k): [number, number] => [hash(i, k, seed + 6), hash(j, k, seed + 7)]), green: 0, stalks: 0 });
   }
   world.mushroomTiles = new Set(fungus.map(patch => keyOf(patch.i, patch.j)));
   generateSoil(random, seed);
@@ -457,7 +567,7 @@ export function generate(seed) {
       if (i >= 0 && j >= 0 && i < MAP && j < MAP && Math.hypot(a, b) <= BEDS_NEAR_START) bedsNear[keyOf(i, j)]++;
     }
   }
-  let start = null, bestScore = Infinity;
+  let start: [number, number] = [MAP >> 1, MAP >> 1], bestScore = Infinity;
   for (let i = 3; i < MAP - 3; i++) for (let j = 3; j < MAP - 3; j++) {
     if (tiles[i][j] !== FLOOR || spires.has(keyOf(i, j))) continue;
     let open = 0;
@@ -484,7 +594,7 @@ export function generate(seed) {
 // It grows on floor beside water, on about two shore tiles in three, from hashes only, so nothing else in the cave
 // moved. Its horns stand toward the water. A new cave starts with it grown, as nothing has lit the shores yet.
 const SHORE_FUNGUS_ON = 0.65;
-function generateShoreFungus(seed) {
+function generateShoreFungus(seed: number) {
   const { tiles } = world;
   world.shoreTiles = [];
   world.shoreFungus = new Float32Array(MAP * MAP);
@@ -529,13 +639,13 @@ const SOIL_RADII = [[3.0, 3.9], [2.6, 3.4]];   // the oval's two radii, each bet
 const SOIL_APART = 32;                         // tiles between the plots' centres, relaxed where it can't be had
 const SOIL_FILLS = 0.8;                        // the share of an oval that must be open ground
 
-const soilAllowed = (i, j) => i > 1 && j > 1 && i < MAP - 2 && j < MAP - 2 && world.tiles[i][j] === FLOOR
+const soilAllowed = (i: number, j: number): boolean => i > 1 && j > 1 && i < MAP - 2 && j < MAP - 2 && world.tiles[i][j] === FLOOR
   && !world.spires.has(keyOf(i, j)) && !world.mushroomTiles.has(keyOf(i, j))
   && [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]].every(([a, b]) => world.tiles[i + a][j + b] !== WATER);
 
 // The tiles of an oval around (ci, cj) with radii ri and rj, its edge roughened by noise fixed to the cave
-function ovalTiles(ci, cj, ri, rj, seed) {
-  const tiles = [], reach = Math.ceil(Math.max(ri, rj)) + 1;
+function ovalTiles(ci: number, cj: number, ri: number, rj: number, seed: number): [number, number][] {
+  const tiles: [number, number][] = [], reach = Math.ceil(Math.max(ri, rj)) + 1;
   for (let a = -reach; a <= reach; a++) for (let b = -reach; b <= reach; b++) {
     const i = ci + a, j = cj + b;
     if (i < 0 || j < 0 || i >= MAP || j >= MAP) continue;
@@ -543,13 +653,13 @@ function ovalTiles(ci, cj, ri, rj, seed) {
   }
   return tiles;
 }
-const openShare = tiles => tiles.filter(([i, j]) => soilAllowed(i, j) && !world.soil[keyOf(i, j)]).length / tiles.length;
-const laySoil = tiles => { for (const [i, j] of tiles) if (soilAllowed(i, j)) world.soil[keyOf(i, j)] = 1; };
+const openShare = (tiles: [number, number][]) => tiles.filter(([i, j]) => soilAllowed(i, j) && !world.soil[keyOf(i, j)]).length / tiles.length;
+const laySoil = (tiles: [number, number][]) => { for (const [i, j] of tiles) if (soilAllowed(i, j)) world.soil[keyOf(i, j)] = 1; };
 
-function generateSoil(random, seed) {
+function generateSoil(random: Random, seed: number) {
   world.soil = new Uint8Array(MAP * MAP);
   const patches = Math.round((SOIL_PATCHES[0] + random() * (SOIL_PATCHES[1] - SOIL_PATCHES[0])) * MAP * MAP / (168 * 168));
-  const centres = [];
+  const centres: [number, number][] = [];
   for (let patch = 0; patch < patches; patch++) {
     for (let tries = 0; tries < 600; tries++) {
       const ci = 6 + Math.floor(random() * (MAP - 12)), cj = 6 + Math.floor(random() * (MAP - 12));
@@ -568,7 +678,7 @@ function generateSoil(random, seed) {
 }
 
 // Whether a field of 2 x 2 fits entirely on soil with its corner at (i, j)
-export const fieldOnSoil = (i, j) => {
+export const fieldOnSoil = (i: number, j: number): boolean => {
   for (let a = 0; a < FIELD_SIZE; a++) for (let b = 0; b < FIELD_SIZE; b++) if (!world.soil[keyOf(i + a, j + b)]) return false;
   return true;
 };
@@ -583,7 +693,7 @@ function dropSoilCrumbs() {
     const piece = [k], stack = [k];
     seen[k] = 1;
     while (stack.length) {
-      const here = stack.pop(), i = Math.floor(here / MAP), j = here % MAP;
+      const here = stack.pop()!, i = Math.floor(here / MAP), j = here % MAP;
       for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const next = keyOf(i + a, j + b);
         if (world.soil[next] && !seen[next]) { seen[next] = 1; piece.push(next); stack.push(next); }
@@ -600,10 +710,10 @@ function dropSoilCrumbs() {
 // strong place for a settlement, but grows nothing by itself. Later the only place for a smithy. Never on soil, a
 // mushroom bed or a stalagmite; at least VENT_AWAY_FROM_START from the first fire and VENTS_APART from each other.
 const VENTS = [1, 3], VENT_AWAY_FROM_START = 20, VENTS_APART = 30;
-function generateVents(random, start) {
+function generateVents(random: Random, start: [number, number]) {
   world.vents = new Set();
   const count = Math.max(1, Math.round((VENTS[0] + Math.floor(random() * (VENTS[1] - VENTS[0] + 1))) * MAP * MAP / (168 * 168)));
-  const placed = [];
+  const placed: [number, number][] = [];
   for (let vent = 0; vent < count; vent++) {
     for (let tries = 0; tries < 500; tries++) {
       const i = 4 + Math.floor(random() * (MAP - 8)), j = 4 + Math.floor(random() * (MAP - 8));
@@ -631,10 +741,10 @@ const ORE_CLUSTERS = [4, 7], ORE_TILES = [3, 6], ORE_AWAY_FROM_VENTS = 40, ORE_A
 const NEIGHBOURS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 // A wall that shows a face to the floor: tall, with floor in front of it or to its right, where its faces are drawn
-const showsAFace = (i, j) => world.tiles[i][j] === WALL && world.heights[i][j] >= ORE_HEIGHT
+const showsAFace = (i: number, j: number): boolean => world.tiles[i][j] === WALL && world.heights[i][j] >= ORE_HEIGHT
   && (world.tiles[i + 1]?.[j] === FLOOR || world.tiles[i][j + 1] === FLOOR);
 
-function generateOre(random, start) {
+function generateOre(random: Random, start: [number, number]) {
   world.ore = new Set();
   const scale = MAP * MAP / (168 * 168);
   const clusters = Math.max(1, Math.round((ORE_CLUSTERS[0] + Math.floor(random() * (ORE_CLUSTERS[1] - ORE_CLUSTERS[0] + 1))) * scale));
@@ -669,17 +779,17 @@ function generateOre(random, start) {
 // same random numbers as the ore, after it, so nothing else in a cave changed when coal came.
 const COAL_CLUSTERS = [5, 8], COAL_TILES = [3, 6], COAL_AWAY_FROM_START = 12, COAL_AWAY_FROM_ORE = 3;
 
-function generateCoal(random, start) {
+function generateCoal(random: Random, start: [number, number]) {
   world.coal = new Set();
   const scale = MAP * MAP / (168 * 168);
   const clusters = Math.max(1, Math.round((COAL_CLUSTERS[0] + Math.floor(random() * (COAL_CLUSTERS[1] - COAL_CLUSTERS[0] + 1))) * scale));
-  const nearOre = (i, j) => {
+  const nearOre = (i: number, j: number) => {
     for (let a = -COAL_AWAY_FROM_ORE; a <= COAL_AWAY_FROM_ORE; a++) for (let b = -COAL_AWAY_FROM_ORE; b <= COAL_AWAY_FROM_ORE; b++) {
       if (world.ore.has(keyOf(i + a, j + b))) return true;
     }
     return false;
   };
-  const free = (i, j) => showsAFace(i, j) && !world.coal.has(keyOf(i, j)) && !nearOre(i, j);
+  const free = (i: number, j: number) => showsAFace(i, j) && !world.coal.has(keyOf(i, j)) && !nearOre(i, j);
   for (let cluster = 0; cluster < clusters; cluster++) {
     for (let tries = 0; tries < 2000; tries++) {
       const i = 2 + Math.floor(random() * (MAP - 4)), j = 2 + Math.floor(random() * (MAP - 4));
@@ -708,20 +818,20 @@ const FISSURES = [3, 5], FISSURE_AWAY_FROM_START = 30, FISSURES_APART = 24, FISS
 const FIRST_SURGE_MINUTES = [3, 9], FIRST_RIFT_MINUTES = [10, 15];
 const STEPS_8 = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
 
-export const riftAllowed = (i, j) => i > 2 && j > 2 && i < MAP - 3 && j < MAP - 3 && world.tiles[i][j] === FLOOR
+export const riftAllowed = (i: number, j: number): boolean => i > 2 && j > 2 && i < MAP - 3 && j < MAP - 3 && world.tiles[i][j] === FLOOR
   && !world.soil[keyOf(i, j)] && !world.spires.has(keyOf(i, j)) && !world.mushroomTiles.has(keyOf(i, j))
   && !world.vents.has(keyOf(i, j)) && !world.rifts.has(keyOf(i, j)) && !world.occupied?.has(keyOf(i, j));
 
 // A fissure from (i, j): a jagged line that keeps roughly to one direction, four to nine tiles, and a branch or two
 // off it. Each point a little off its tile's centre, so the line doesn't look laid on the grid. Null where there isn't
 // room for at least four tiles.
-export function growFissure(random, i, j, firstSurge) {
+export function growFissure(random: Random, i: number, j: number, firstSurge: number): Fissure | null {
   if (!riftAllowed(i, j)) return null;
   const taken = new Set([keyOf(i, j)]);
-  const allowed = (a, b) => riftAllowed(a, b) && !taken.has(keyOf(a, b));
-  const point = (a, b) => [a + 0.5 + (random() - 0.5) * 0.5, b + 0.5 + (random() - 0.5) * 0.5];
-  const walk = (fromI, fromJ, heading, length) => {
-    const line = [];
+  const allowed = (a: number, b: number) => riftAllowed(a, b) && !taken.has(keyOf(a, b));
+  const point = (a: number, b: number): [number, number] => [a + 0.5 + (random() - 0.5) * 0.5, b + 0.5 + (random() - 0.5) * 0.5];
+  const walk = (fromI: number, fromJ: number, heading: number, length: number) => {
+    const line: [number, number][] = [];
     let a = fromI, b = fromJ;
     for (let k = 0; k < length; k++) {
       // Mostly straight on, sometimes a step aside, never back
@@ -753,10 +863,10 @@ export function growFissure(random, i, j, firstSurge) {
     const arm = walk(bi, bj, side, 2 + Math.floor(random() * 2));
     if (arm.length) lines.push([lines[0][at], ...arm.map(([a, b]) => point(a, b))]);
   }
-  const round = value => Math.round(value * 100) / 100;
+  const round = (value: number) => Math.round(value * 100) / 100;
   return {
     id: world.nextFissure++,
-    lines: lines.map(line => line.map(([a, b]) => [round(a), round(b)])),
+    lines: lines.map(line => line.map(([a, b]): [number, number] => [round(a), round(b)])),
     tiles: [...taken],
     surge: { start: firstSurge },
   };
@@ -767,13 +877,13 @@ export function rebuildRifts() {
   world.rifts = new Set(world.fissures.flatMap(fissure => fissure.tiles));
 }
 
-function generateFissures(random, start) {
+function generateFissures(random: Random, start: [number, number]) {
   world.fissures = [];
   world.rifts = new Set();
   world.occupied = new Map();  // nothing is built yet, whatever the last game had
   world.damp = new Float32Array(MAP * MAP);
   world.nextFissure = 1;
-  const minutes = ([low, high]) => (low + random() * (high - low)) * 60000;
+  const minutes = ([low, high]: number[]) => (low + random() * (high - low)) * 60000;
   world.nextRift = minutes(FIRST_RIFT_MINUTES);
   const count = Math.max(1, Math.round((FISSURES[0] + Math.floor(random() * (FISSURES[1] - FISSURES[0] + 1))) * MAP * MAP / (168 * 168)));
   const vents = [...world.vents].map(tileOf);

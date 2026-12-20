@@ -3,8 +3,9 @@
 // something is within a settlement's reach asks here: work, stockpiles, fields, eating, building, and the outline
 // shown while building, which is exactly the rule.
 
-import { world, MAP, WALL, keyOf, tileOf, walkable } from './world.js';
-import { placeLitAt, placeLitVersion, FIRE_BEYOND_LIGHT } from './light.js';
+import { world, MAP, WALL, keyOf, tileOf, walkable } from './world.ts';
+import type { Footprint, TileKey } from './world.ts';
+import { placeLitAt, placeLitVersion, FIRE_BEYOND_LIGHT } from './light.ts';
 
 // The range is a flood over the light: from the settlement's fires (which may be out: a fire is fed from beside it,
 // in another fire's light) to every walkable tile lit LIGHT_TO_WORK_IN that can be reached from them without
@@ -23,14 +24,15 @@ const stamp = new Int32Array(MAP * MAP), queue = new Int32Array(MAP * MAP);
 let flood = 0;
 const STEP_I = [-1, 1, 0, 0, -1, -1, 1, 1], STEP_J = [0, 0, -1, 1, -1, 1, -1, 1];
 
-const workable = (i, j) => walkable(i, j) && placeLitAt(i, j);
+const workable = (i: number, j: number): boolean => walkable(i, j) && placeLitAt(i, j);
 
 // The lit ground reached from the start tiles (which may be blocked, like a fire pit), and with it the tiles beside
 // it: { lit (the lit ground, for placing a fire), tiles (with what stands beside) }
-function floodLight(starts) {
+interface LitGround { lit: Set<TileKey>; tiles: Set<TileKey> }
+function floodLight(starts: TileKey[]): LitGround {
   flood++;
   let head = 0, tail = 0;
-  const lit = new Set(), tiles = new Set();
+  const lit = new Set<TileKey>(), tiles = new Set<TileKey>();
   for (const key of starts) { if (stamp[key] !== flood) { stamp[key] = flood; queue[tail++] = key; } }
   while (head < tail) {
     const key = queue[head++], i = Math.floor(key / MAP), j = key % MAP;
@@ -58,17 +60,19 @@ function floodLight(starts) {
 // anywhere. The light changes every step while a fire below half its fuel shrinks; the edge of the ground lit enough
 // to work in, less often. A flood costs a few hundredths of a millisecond, so all of them are simply done again.
 // Looking only at changes near each camp saved nothing: a camp's own shrinking fire moves its edge nearly every step.
-const rangeCache = new Map();
+export interface Range extends LitGround { tents: TileKey[] }
+// Keyed by settlement; undefined for objects that belong to none (the first fire of a new cave)
+const rangeCache = new Map<number | undefined, Range>();
 let rangesFor = '';
 
-export const settlementOf = key => world.objects.get(key)?.settlement;
+export const settlementOf = (key: TileKey): number | undefined => world.objects.get(key)?.settlement;
 
-function rangeOfSettlement(settlement) {
+function rangeOfSettlement(settlement: number | undefined): Range {
   const now = `${placeLitVersion()} ${world.objectChanges}`;
   if (rangesFor !== now) { rangeCache.clear(); rangesFor = now; }
   let range = rangeCache.get(settlement);
   if (range) return range;
-  const fires = [], tents = [];
+  const fires: TileKey[] = [], tents: TileKey[] = [];
   for (const [key, object] of world.objects) {
     if (object.settlement !== settlement) continue;
     if (object.type === 'fire' || object.type === 'brazier') fires.push(key);
@@ -79,17 +83,18 @@ function rangeOfSettlement(settlement) {
   return range;
 }
 
-const rangeOf = tentKey => rangeOfSettlement(settlementOf(tentKey));
+const rangeOf = (tentKey: TileKey): Range => rangeOfSettlement(settlementOf(tentKey));
 
 // The settlements that have a range: those with a campground (nobody else would work there)
-export function livingSettlements() {
-  const found = new Set();
-  for (const object of world.objects.values()) if (object.type === 'tent') found.add(object.settlement);
+export function livingSettlements(): number[] {
+  const found = new Set<number>();
+  // A campground always belongs to a settlement: it is built within one's range or founded with one
+  for (const object of world.objects.values()) if (object.type === 'tent') found.add(object.settlement!);
   return [...found];
 }
 
 // Whether any of the tiles lies within `within` of the set's tiles
-function near(tiles, i, j, within) {
+function near(tiles: Set<TileKey>, i: number, j: number, within: number): boolean {
   const reach = Math.ceil(within);
   for (let a = -reach; a <= reach; a++) for (let b = -reach; b <= reach; b++) {
     if (a * a + b * b <= within * within && tiles.has(keyOf(i + a, j + b))) return true;
@@ -100,8 +105,8 @@ function near(tiles, i, j, within) {
 // The settlement that a build on this footprint would belong to and be paid by, or null where none reaches: the one
 // whose range covers any tile of it, and where two reach, the one with a tent nearest the middle. A fire or brazier may
 // stand up to FIRE_BEYOND_LIGHT out from a settlement's lit ground, to push the light into the dark.
-export function settlementCovering(target, type) {
-  let best = null, bestDistance = Infinity;
+export function settlementCovering(target: Footprint, type?: string): number | null {
+  let best: number | null = null, bestDistance = Infinity;
   const middleI = target.i + (target.length - 1) / 2, middleJ = target.j + (target.depth - 1) / 2;
   for (const settlement of livingSettlements()) {
     const { lit, tiles, tents } = rangeOfSettlement(settlement);
@@ -121,7 +126,7 @@ export function settlementCovering(target, type) {
 // up). A brazier lights two tiles further, so it keeps two tiles further off (`within`). Returns that other settlement,
 // or null. For building a fire or brazier and for founding a camp.
 export const APART = 9;
-export function tooCloseToAnother(i, j, settlement, within = APART) {
+export function tooCloseToAnother(i: number, j: number, settlement: number | null | undefined, within = APART): number | null {
   for (const other of livingSettlements()) {
     if (other !== settlement && near(rangeOfSettlement(other).lit, i, j, within)) return other;
   }
@@ -129,20 +134,20 @@ export function tooCloseToAnother(i, j, settlement, within = APART) {
 }
 
 // The tiles of a settlement's range, for outlining where it can build
-export const settlementRangeTiles = settlement => rangeOfSettlement(settlement).tiles;
+export const settlementRangeTiles = (settlement: number | undefined): Set<TileKey> => rangeOfSettlement(settlement).tiles;
 // Just its lit ground, without what stands beside it: where a caravan can stop to heal
-export const settlementLit = settlement => rangeOfSettlement(settlement).lit;
+export const settlementLit = (settlement: number | undefined): Set<TileKey> => rangeOfSettlement(settlement).lit;
 
 // The tiles of a tent's range (its settlement's), for the inspect tool to outline: exactly the rule
-export const rangeTiles = tentKey => rangeOf(tentKey).tiles;
+export const rangeTiles = (tentKey: TileKey): Set<TileKey> => rangeOf(tentKey).tiles;
 
 // Whether the tile (i, j) (any point in it) is within the range of the settlement of the tent anchored at tentKey
-export function inWorkRange(tentKey, i, j) {
+export function inWorkRange(tentKey: TileKey, i: number, j: number): boolean {
   return rangeOf(tentKey).tiles.has(keyOf(Math.floor(i), Math.floor(j)));
 }
 
 // Whether any tile of a footprint is within the range: a stockpile reached on one side counts
-export function footprintInRange(tentKey, i, j, length, depth) {
+export function footprintInRange(tentKey: TileKey, i: number, j: number, length: number, depth: number): boolean {
   for (let a = 0; a < length; a++) for (let b = 0; b < depth; b++) if (inWorkRange(tentKey, i + a, j + b)) return true;
   return false;
 }

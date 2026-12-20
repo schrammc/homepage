@@ -21,10 +21,12 @@ jobs:
           cache: npm
           cache-dependency-path: cave/package-lock.json
 
+      # Vite only strips the types, so they are checked first: a type error stops the deploy
       - name: Build the cave
         working-directory: cave
         run: |
           npm ci
+          npm run typecheck
           npm run build
 
       # Cache busting: give stylesheet and script URLs the commit hash, so

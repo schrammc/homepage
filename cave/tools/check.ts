@@ -1,16 +1,16 @@
 // Checks for the cave, run with Node and Playwright from cave/ (npm run check -- <command> does the same):
 //
-//   node tools/check.js snapshots <dir>       render fixed scenes into <dir>
-//   node tools/check.js compare <dirA> <dirB> count differing pixels between two runs
-//   node tools/check.js performance           render cost with one fire and with many,
+//   node tools/check.ts snapshots <dir>       render fixed scenes into <dir>
+//   node tools/check.ts compare <dirA> <dirB> count differing pixels between two runs
+//   node tools/check.ts performance           render cost with one fire and with many,
 //                                                       and the number of animation loops
-//   node tools/check.js balance [field] [minutes] [seed ...]
+//   node tools/check.ts balance [field] [minutes] [seed ...]
 //                                                       fast-forward the starting base, left alone
 //                                                       (or with one field added), and report where
 //                                                       the stalks and the potatoes went
-//   node tools/check.js roundtrip            save a running game, load it, and check that it goes on
+//   node tools/check.ts roundtrip            save a running game, load it, and check that it goes on
 //                                                       exactly as the game it was saved from
-//   node tools/check.js stress [size]         a large cave (168 x 168 by default) with a colony of
+//   node tools/check.ts stress [size]         a large cave (168 x 168 by default) with a colony of
 //                                                       27 tents, about 80 people and 40 stand-ins for
 //                                                       hostiles (A* and a shared flow field): simulation step times in Node, then
 //                                                       frame times and static rebuilds in the browser
@@ -24,44 +24,70 @@
 // a scaled screenshot.
 
 import { chromium } from 'playwright';
+import type { Browser, Page } from 'playwright';
 import { createServer } from 'vite';
+import type { Plugin } from 'vite';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import os from 'node:os';
+import type { AddressInfo } from 'node:net';
 import { pathToFileURL } from 'node:url';
+import type { Footprint, Patch, TileKey, World } from '../src/world.ts';
+import type { CostField } from '../src/paths.ts';
+import type { SavedGame } from '../src/save.ts';
+
+// The game's modules as types, for those imported where TypeScript can't follow the path: the copies the stress
+// check imports, and the page's imports from the dev server
+type WorldModule = typeof import('../src/world.ts');
+type SimulationModule = typeof import('../src/simulation.ts');
+type LightModule = typeof import('../src/light.ts');
+type RangeModule = typeof import('../src/range.ts');
+type PathsModule = typeof import('../src/paths.ts');
+type StaticModule = typeof import('../src/static.ts');
+type ColonyModule = typeof import('./colony.ts');
+
+// What the checks put on the page's window to measure it
+declare global {
+  interface Window {
+    pretendHidden: boolean;
+    renderTimes: number[];
+    frameCallbacks: number;
+    frameStart: number;
+    keepFiresBurning: () => void;
+  }
+}
 
 const CAVE = path.join(import.meta.dirname, '..'), SOURCE = path.join(CAVE, 'src');
 const SEED = 424242;
-// The game's modules in Node, as the browser has them: one instance of each
-const load = name => import(pathToFileURL(path.join(SOURCE, name)).href);
 
-// The cave's size is a constant in world.js. The stress check wants a larger one without a test hook in the
+// The cave's size is a constant in world.ts. The stress check wants a larger one without a test hook in the
 // game, so it rewrites that one line on the way out: in the files it serves, or in copies it imports in Node.
 const MAP_LINE = /export const MAP = \d+;/;
-function withMapSize(source, mapSize) {
-  if (!MAP_LINE.test(source)) throw new Error('world.js no longer declares MAP as the check expects');
+function withMapSize(source: string, mapSize: number): string {
+  if (!MAP_LINE.test(source)) throw new Error('world.ts no longer declares MAP as the check expects');
   return source.replace(MAP_LINE, `export const MAP = ${mapSize};`);
 }
 
 // Vite's dev server: each module is served on its own, so the checks can import the game's modules in the page
-// (`/cave/src/world.js`) and get the instances the game uses
-async function serve({ mapSize } = {}) {
-  const resize = {
+// (`/cave/src/world.ts`) and get the instances the game uses
+async function serve({ mapSize }: { mapSize?: number } = {}) {
+  const resize: Plugin = {
     name: 'map-size',
-    transform: (code, id) => mapSize && id === path.join(SOURCE, 'world.js') ? withMapSize(code, mapSize) : null,
+    transform: (code: string, id: string) => mapSize && id === path.join(SOURCE, 'world.ts') ? withMapSize(code, mapSize) : null,
   };
   const server = await createServer({
     root: CAVE, logLevel: 'error', plugins: [resize],
     server: { port: 0, host: '127.0.0.1', hmr: false, watch: null },
   });
   await server.listen();
-  return { url: `http://127.0.0.1:${server.httpServer.address().port}`, close: () => server.close() };
+  // Listening on a TCP port, so there is a server and its address is an AddressInfo, not a pipe's name
+  return { url: `http://127.0.0.1:${(server.httpServer!.address() as AddressInfo).port}`, close: () => server.close() };
 }
 
-async function openCave(browser, base, { fakeClock, seed = SEED }) {
+async function openCave(browser: Browser, base: string, { fakeClock, seed = SEED }: { fakeClock: boolean; seed?: number }) {
   const page = await browser.newPage({ viewport: { width: 1400, height: 850 } });
-  const errors = [];
+  const errors: string[] = [];
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   page.on('pageerror', error => errors.push(String(error)));
   if (fakeClock) {
@@ -93,15 +119,16 @@ async function openCave(browser, base, { fakeClock, seed = SEED }) {
   // snapshot check's random numbers again)
   await page.keyboard.press('Enter');
   await page.keyboard.press('Space');
-  const box = await page.locator('canvas.cave').boundingBox();
+  // The canvas fills the window, so it is visible and has a box
+  const box = (await page.locator('canvas.cave').boundingBox())!;
   return { page, errors, box };
 }
 
-const canvasPixels = page => page.evaluate(() => {
-  const source = document.querySelector('canvas.cave');
+const canvasPixels = (page: Page) => page.evaluate(() => {
+  const source = document.querySelector('canvas.cave') as HTMLCanvasElement;
   const copy = document.createElement('canvas');
   copy.width = source.width; copy.height = source.height;
-  const context = copy.getContext('2d');
+  const context = copy.getContext('2d')!;
   context.drawImage(source, 0, 0);
   return { data: Array.from(context.getImageData(0, 0, copy.width, copy.height).data), png: copy.toDataURL('image/png') };
 });
@@ -111,15 +138,15 @@ const canvasPixels = page => page.evaluate(() => {
 const FIRES = [[-150, 60], [150, 60], [0, -120], [-260, -40], [260, -40]];
 const TENTS = [[-60, 0], [90, 30], [-200, 90], [20, -90], [200, -100], [-120, -110]];
 
-async function snapshots(directory) {
+async function snapshots(directory: string) {
   fs.mkdirSync(directory, { recursive: true });
   const server = await serve();
   const base = server.url;
   const browser = await chromium.launch();
   const { page, errors, box } = await openCave(browser, base, { fakeClock: true });
   const middle = [box.x + box.width / 2, box.y + box.height / 2];
-  const scenes = {};
-  async function take(name) {
+  const scenes: Record<string, string> = {};
+  async function take(name: string) {
     const { data, png } = await canvasPixels(page);
     const raw = Buffer.from(data);
     fs.writeFileSync(path.join(directory, `${name}.rgba`), raw);
@@ -166,7 +193,7 @@ async function snapshots(directory) {
   if (errors.length) { console.error('Errors on the page:\n' + errors.join('\n')); process.exitCode = 1; }
 }
 
-function compare(first, second) {
+function compare(first: string, second: string) {
   let different = false;
   for (const file of fs.readdirSync(first).filter(name => name.endsWith('.rgba')).sort()) {
     const a = fs.readFileSync(path.join(first, file)), b = fs.readFileSync(path.join(second, file));
@@ -185,19 +212,20 @@ async function measurePerformance() {
   const server = await serve();
   const base = server.url;
   const browser = await chromium.launch();
-  const { page, errors, box } = await openCave(browser, base, { fakeClock: false });
+  const { page, errors } = await openCave(browser, base, { fakeClock: false });
   // Time from the start of each animation frame to the moment the picture is handed to the canvas
   await page.evaluate(() => {
     window.renderTimes = []; window.frameCallbacks = 0;
     const request = window.requestAnimationFrame.bind(window);
     window.requestAnimationFrame = callback => request(time => { window.frameCallbacks++; window.frameStart = performance.now(); callback(time); });
     const put = CanvasRenderingContext2D.prototype.putImageData;
-    CanvasRenderingContext2D.prototype.putImageData = function (...args) {
+    // Forwards whichever of putImageData's two forms the game called it with
+    CanvasRenderingContext2D.prototype.putImageData = function (this: CanvasRenderingContext2D, ...args: [ImageData, number, number] | Parameters<typeof put>) {
       window.renderTimes.push(performance.now() - window.frameStart);
-      return put.apply(this, args);
+      return put.apply(this, args as Parameters<typeof put>);
     };
   });
-  async function measure(label) {
+  async function measure(label: string) {
     await page.evaluate(() => { window.renderTimes = []; });
     await page.waitForTimeout(2000);
     const times = (await page.evaluate(() => window.renderTimes)).sort((a, b) => a - b);
@@ -208,8 +236,10 @@ async function measurePerformance() {
   await measure('1 fire');
   // Straight through the modules: the build tools only work in the light, and this wants fires everywhere
   const placed = await page.evaluate(async () => {
-    const { world, MAP, keyOf, roomFor, newFire, rebuildOccupancy } = await import('/cave/src/world.js');
-    const { buildStatic } = await import('/cave/src/static.js');
+    // From the dev server, as the game has them; paths TypeScript can't follow, so their types are named here
+    const worldPath = '/cave/src/world.ts', staticPath = '/cave/src/static.ts';
+    const { world, MAP, keyOf, roomFor, newFire, rebuildOccupancy }: WorldModule = await import(worldPath);
+    const { buildStatic }: StaticModule = await import(staticPath);
     let count = 0;
     for (let i = 2; i < MAP - 2; i += 4) for (let j = 2; j < MAP - 2; j += 4) {
       if (roomFor({ i, j, length: 1, depth: 1 })) { world.objects.set(keyOf(i, j), newFire()); count++; }
@@ -232,7 +262,7 @@ async function measurePerformance() {
     await page.waitForTimeout(1000);
     return (await page.evaluate(() => window.frameCallbacks)) - before;
   };
-  const display = await page.evaluate(() => new Promise(resolve => {
+  const display = await page.evaluate(() => new Promise<number>(resolve => {
     let count = 0; const start = performance.now();
     (function step() { count++; if (performance.now() - start < 1000) requestAnimationFrame(step); else resolve(count); })();
   }));
@@ -250,17 +280,18 @@ async function measurePerformance() {
 // Every cave starts with its base (fire, tent, half-full stockpile of stalks) by the plot of soil nearest the start,
 // and nobody builds anything.
 const BALANCE_SEEDS = [424242, 99, 7, 1, 2, 3, 4, 5, 6, 8];
-async function balance(withField, minutes, seeds) {
-  const { world, MAP, generate, fires, stock, food, keyOf, roomFor, rebuildOccupancy, newField, FIELD_SIZE, fieldOnSoil, bedsOf } = await load('world.js');
-  const { step, buildStartingBase, bedYield } = await load('simulation.js');
-  const { inWorkRange, footprintInRange } = await load('range.js'), { FUEL_PER_STALK } = await load('people.js');
+async function balance(withField: boolean, minutes: number, seeds: number[]) {
+  // The game's modules in Node, as the browser has them: one instance of each
+  const { world, MAP, generate, fires, stock, food, keyOf, roomFor, rebuildOccupancy, newField, FIELD_SIZE, fieldOnSoil, bedsOf } = await import('../src/world.ts');
+  const { step, buildStartingBase, bedYield } = await import('../src/simulation.ts');
+  const { inWorkRange, footprintInRange } = await import('../src/range.ts'), { FUEL_PER_STALK } = await import('../src/people.ts');
   // How many lit, walkable tiles can be reached from (i, j): a field that lowers it by more than its own
   // tiles has closed a passage
-  const { lightAt, fieldLight } = await load('light.js');
-  const reachable = (fromI, fromJ) => {
-    const seen = new Set([keyOf(fromI, fromJ)]), stack = [[fromI, fromJ]];
+  const { lightAt, fieldLight } = await import('../src/light.ts');
+  const reachable = (fromI: number, fromJ: number): number => {
+    const seen = new Set([keyOf(fromI, fromJ)]), stack: [number, number][] = [[fromI, fromJ]];
     while (stack.length) {
-      const [i, j] = stack.pop();
+      const [i, j] = stack.pop()!;
       for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const ni = i + a, nj = j + b, key = keyOf(ni, nj);
         if (seen.has(key)) continue;
@@ -273,17 +304,18 @@ async function balance(withField, minutes, seeds) {
   };
   // One field on soil where the light is best, within the tent's range and closing no passage, as a player might
   // place it first
-  const addField = tentKey => {
+  const addField = (tentKey: TileKey): boolean => {
     // Counted from a tile beside the tent, where its people come out (not from the fire, which isn't walkable
     // and would join both sides of a passage it stands in)
     const [ti, tj] = [Math.floor(tentKey / MAP), tentKey % MAP];
-    let startI, startJ;
+    let startI: number | undefined, startJ: number | undefined;
     for (let i = ti - 1; i <= ti + 3 && startI === undefined; i++) for (let j = tj - 1; j <= tj + 2; j++) {
       const key = keyOf(i, j);
       if (world.tiles[i][j] === 0 && !world.spires.has(key) && !world.occupied.has(key)) { startI = i; startJ = j; break; }
     }
-    const before = reachable(startI, startJ);
-    let best = null, bestLight = 0.35;
+    // A campground always has open ground beside it, where its people come out
+    const before = reachable(startI!, startJ!);
+    let best: Footprint | null = null, bestLight = 0.35;
     for (let i = 1; i < MAP - 1; i++) for (let j = 1; j < MAP - 1; j++) {
       const target = { i, j, length: FIELD_SIZE, depth: FIELD_SIZE };
       if (!roomFor(target) || !fieldOnSoil(i, j) || !inWorkRange(tentKey, i + 0.5, j + 0.5)) continue;
@@ -292,7 +324,7 @@ async function balance(withField, minutes, seeds) {
       const key = keyOf(i, j);
       world.objects.set(key, { ...newField(), settlement: 1 }); rebuildOccupancy();
       // A field also blocks the walk the range is made of: the stockpiles must stay within it
-      const closesPassage = reachable(startI, startJ) < before - FIELD_SIZE * FIELD_SIZE
+      const closesPassage = reachable(startI!, startJ!) < before - FIELD_SIZE * FIELD_SIZE
         || [...world.objects].some(([store, object]) => object.type === 'pile'
           && !footprintInRange(tentKey, Math.floor(store / MAP), store % MAP, 2, 2));
       world.objects.delete(key); rebuildOccupancy();
@@ -304,10 +336,10 @@ async function balance(withField, minutes, seeds) {
   // Soil is no longer promised at the start (December 2026): the player leads the party to a plot. The check does
   // the same, roughly: the first fire moves to open ground beside mushroom beds, as generate() chooses, but with
   // room for at least two fields on soil within 3.5 tiles, the nearest such spot to where the game starts
-  const fireBySoil = (startI, startJ) => {
-    const fieldSpots = [];
+  const fireBySoil = (startI: number, startJ: number): [number, number] => {
+    const fieldSpots: [number, number][] = [];
     for (let i = 1; i < MAP - 2; i++) for (let j = 1; j < MAP - 2; j++) if (fieldOnSoil(i, j)) fieldSpots.push([i + 1, j + 1]);
-    let best = null, bestScore = Infinity;
+    let best: [number, number] | null = null, bestScore = Infinity;
     for (let i = 3; i < MAP - 3; i++) for (let j = 3; j < MAP - 3; j++) {
       const key = keyOf(i, j);
       if (world.tiles[i][j] !== 0 || world.spires.has(key) || world.soil[key]) continue;
@@ -319,11 +351,12 @@ async function balance(withField, minutes, seeds) {
       const score = Math.hypot(i - startI, j - startJ) * 0.1 - open * 0.4 - Math.min(beds, 3) * 3;
       if (score < bestScore) { bestScore = score; best = [i, j]; }
     }
-    const fire = world.objects.get(keyOf(startI, startJ));
+    // generate() put the first fire at the start; every check cave has a spot by soil (else this throws, as it did)
+    const fire = world.objects.get(keyOf(startI, startJ))!;
     world.objects.delete(keyOf(startI, startJ));
-    world.objects.set(keyOf(best[0], best[1]), fire);
+    world.objects.set(keyOf(best![0], best![1]), fire);
     rebuildOccupancy();
-    return best;
+    return best!;
   };
   const burnsPerMinute = 60 / (240 * FUEL_PER_STALK);
   console.log(`${minutes} minutes of game time per cave, ${withField ? 'one field added at the start' : 'nothing built'}. A fire burns ${burnsPerMinute.toFixed(1)} stalks a minute.`);
@@ -339,9 +372,9 @@ async function balance(withField, minutes, seeds) {
     const fieldAdded = withField && tentKey !== undefined && addField(tentKey);
     // The starting base is the only settlement, number 1
     const startStock = stock(1), startFood = food(1);
-    let emptyAt = null;
-    let lowest = 1, total = 0, beds = [], outAt = null;
-    const everyFive = [];
+    let emptyAt: number | null = null;
+    let lowest = 1, total = 0, beds: Patch[] = [], outAt: number | null = null;
+    const everyFive: string[] = [];
     const steps = minutes * 600;
     for (let k = 1; k <= steps; k++) {
       step();
@@ -377,31 +410,32 @@ async function balance(withField, minutes, seeds) {
 const STRESS_SEED = 424242, STRESS_TENTS = 27, HOSTILES = 40;
 // A grown colony keeps its fires going. Topped up only once low, so each still shrinks below half and its light
 // changes step by step, as fires do in play.
-function keepFiresBurning(world) {
+function keepFiresBurning(world: World) {
   for (const object of world.objects.values()) if (object.type === 'fire' && object.fuel < 0.25) { object.fuel = 1; world.lightChanges++; }
 }
-const percentile = (sorted, share) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))];
-const timings = times => {
+const percentile = (sorted: number[], share: number): number => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))];
+const timings = (times: number[]): string => {
   const sorted = [...times].sort((a, b) => a - b);
   return `median ${percentile(sorted, 0.5).toFixed(2)} ms, 95th ${percentile(sorted, 0.95).toFixed(2)}, 99th ${percentile(sorted, 0.99).toFixed(2)}, max ${sorted[sorted.length - 1].toFixed(2)}`;
 };
 
 // The simulation in Node, on copies of the modules with the cave's size rewritten
-async function stressSimulation(mapSize, minutes) {
+async function stressSimulation(mapSize: number, minutes: number) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cave-stress-'));
-  for (const name of fs.readdirSync(SOURCE).filter(name => name.endsWith('.js'))) {
+  for (const name of fs.readdirSync(SOURCE).filter(name => name.endsWith('.ts'))) {
     const source = fs.readFileSync(path.join(SOURCE, name), 'utf8');
-    fs.writeFileSync(path.join(directory, name), name === 'world.js' ? withMapSize(source, mapSize) : source);
+    fs.writeFileSync(path.join(directory, name), name === 'world.ts' ? withMapSize(source, mapSize) : source);
   }
-  const loadCopy = name => import(pathToFileURL(path.join(directory, name)).href);
-  const worldModule = await loadCopy('world.js'), simulation = await loadCopy('simulation.js'), { findPath, walkingDistances, downhill } = await loadCopy('paths.js');
-  const light = await loadCopy('light.js'), range = await loadCopy('range.js'), { lightAt } = light;
-  const { buildColony } = await import(pathToFileURL(path.join(import.meta.dirname, 'colony.js')).href);
+  // Copies of the game's modules, with the types of the originals
+  const loadCopy = <Module>(name: string): Promise<Module> => import(pathToFileURL(path.join(directory, name)).href);
+  const worldModule = await loadCopy<WorldModule>('world.ts'), simulation = await loadCopy<SimulationModule>('simulation.ts'), { findPath, walkingDistances, downhill } = await loadCopy<PathsModule>('paths.ts');
+  const light = await loadCopy<LightModule>('light.ts'), range = await loadCopy<RangeModule>('range.ts'), { lightAt } = light;
+  const { buildColony } = await import('./colony.ts');
   const { world, MAP, generate, walkable } = worldModule;
 
   const [fireI, fireJ] = generate(STRESS_SEED);
   const counts = buildColony({ ...worldModule, ...light, ...range, ...simulation }, STRESS_TENTS);
-  const floor = [];
+  const floor: [number, number][] = [];
   for (let i = 0; i < MAP; i++) for (let j = 0; j < MAP; j++) if (walkable(i, j)) floor.push([i, j]);
   console.log(`Cave ${MAP} x ${MAP}, ${floor.length} open tiles; colony: ${Object.entries(counts).map(([type, count]) => `${count} ${type}s`).join(', ')}`);
 
@@ -411,7 +445,7 @@ async function stressSimulation(mapSize, minutes) {
   // this is only the searching.
   const random = (() => { let state = 1234567; return () => ((state = (state * 1103515245 + 12345) >>> 0) / 4294967296); })();
   const hostiles = Array.from({ length: HOSTILES }, (_, k) => ({ at: floor[Math.floor(random() * floor.length)], next: k * 75, toward: k % 2 === 0 }));
-  let towardLight = null, fieldUntil = 0;
+  let towardLight: CostField | null = null, fieldUntil = 0;
 
   const stepTimes = [], hostileTimes = [];
   let people = 0, mostPeople = 0;
@@ -435,7 +469,8 @@ async function stressSimulation(mapSize, minutes) {
         hostile.next = world.time + 3000;
         const [ti, tj] = floor[Math.floor(random() * floor.length)];
         findPath(i, j, (a, b) => a === ti && b === tj, ti, tj);
-      } else { hostile.next = world.time + 500; downhill(towardLight, i, j); }
+      // Worked out above in the first step, as the world's time starts at or past fieldUntil's 0
+      } else { hostile.next = world.time + 500; downhill(towardLight!, i, j); }
     }
     hostileTimes.push(performance.now() - started);
     people = world.people.length; mostPeople = Math.max(mostPeople, people);
@@ -449,7 +484,7 @@ async function stressSimulation(mapSize, minutes) {
 
 // Frames in the browser: the same colony, fast-forwarded a minute, then measured as the performance check does.
 // Also how long the static layer takes to build, and how often the simulation asks for it.
-async function stressFrames(mapSize) {
+async function stressFrames(mapSize: number) {
   const server = await serve({ mapSize });
   const base = server.url;
   const browser = await chromium.launch();
@@ -459,21 +494,26 @@ async function stressFrames(mapSize) {
     const request = window.requestAnimationFrame.bind(window);
     window.requestAnimationFrame = callback => request(time => { window.frameStart = performance.now(); callback(time); });
     const put = CanvasRenderingContext2D.prototype.putImageData;
-    CanvasRenderingContext2D.prototype.putImageData = function (...args) {
+    // Forwards whichever of putImageData's two forms the game called it with
+    CanvasRenderingContext2D.prototype.putImageData = function (this: CanvasRenderingContext2D, ...args: [ImageData, number, number] | Parameters<typeof put>) {
       window.renderTimes.push(performance.now() - window.frameStart);
-      return put.apply(this, args);
+      return put.apply(this, args as Parameters<typeof put>);
     };
   });
-  const report = await page.evaluate(async ([tents, keepFires]) => {
-    const worldModule = await import('/cave/src/world.js');
-    const simulation = await import('/cave/src/simulation.js');
-    const layer = await import('/cave/src/static.js');
-    const light = await import('/cave/src/light.js'), range = await import('/cave/src/range.js');
-    const { buildColony } = await import('/cave/tools/colony.js');
+  const report = await page.evaluate(async ([tents, keepFires]: [number, string]) => {
+    // From the dev server, as the game has them; paths TypeScript can't follow, so their types are named here
+    const worldPath = '/cave/src/world.ts', simulationPath = '/cave/src/simulation.ts', staticPath = '/cave/src/static.ts';
+    const lightPath = '/cave/src/light.ts', rangePath = '/cave/src/range.ts', colonyPath = '/cave/tools/colony.ts';
+    const worldModule: WorldModule = await import(worldPath);
+    const simulation: SimulationModule = await import(simulationPath);
+    const layer: StaticModule = await import(staticPath);
+    const light: LightModule = await import(lightPath), range: RangeModule = await import(rangePath);
+    const { buildColony }: ColonyModule = await import(colonyPath);
     const { world } = worldModule;
     world.people = [];
     buildColony({ ...worldModule, ...light, ...range, ...simulation }, tents);
-    const keepFiresBurning = new Function('world', `(${keepFires})(world)`);
+    // The function above, sent over as its source
+    const keepFiresBurning = new Function('world', `(${keepFires})(world)`) as (world: World) => void;
     window.keepFiresBurning = () => keepFiresBurning(world);
     setInterval(window.keepFiresBurning, 100);
     // Every redraw of the static layer the simulation asks for during its third minute, once the colony is busy
@@ -492,7 +532,7 @@ async function stressFrames(mapSize) {
     started = performance.now();
     for (const key of piles) { worldModule.redrawObject(key); layer.redrawAreas(world.redraw.splice(0)); }
     return { redraws, build, redraw: (performance.now() - started) / piles.length, people: world.people.length };
-  }, [STRESS_TENTS, keepFiresBurning.toString()]);
+  }, [STRESS_TENTS, keepFiresBurning.toString()] satisfies [number, string]);
   console.log(`Browser: ${report.people} people after three minutes; the static layer takes ${report.build.toFixed(1)} ms to build in full,`
     + ` ${report.redraw.toFixed(2)} ms to redraw around a stockpile; ${report.redraws} redraws asked for in the third minute`);
   // Centred on the colony, where the fires and people are
@@ -508,22 +548,23 @@ async function stressFrames(mapSize) {
 
 // Saving and loading: a game is saved, played on, then the save is loaded (after another cave was played in
 // between, so nothing left over from before can help) and played on just as long; both must come out the same.
-// Saved just after the lurkers worked out their fields (see save.js).
-async function roundtrip(seeds, minutes) {
-  const { world, generate, keyOf, tileOf, walkable, roomFor, rebuildOccupancy, newPost, newTent, TENT_LENGTH, TENT_DEPTH } = await load('world.js');
-  const { step, buildStartingBase, foundCamp } = await load('simulation.js');
-  const { litToBuild, lit } = await load('light.js');
-  const { newCaravan } = await load('caravans.js');
-  const { saveGame, loadGame } = await load('save.js');
-  const { FIELDS_PHASE } = await load('lurkers.js');
-  const { newParty, sendParty } = await load('parties.js');
-  const run = steps => { for (let k = 0; k < steps; k++) step(); };
-  const snapshot = () => { const saved = saveGame({ view: [1, 2] }); delete saved.savedAt; return JSON.stringify(saved); };
-  const firstDifference = (a, b, where = '') => {
+// Saved just after the lurkers worked out their fields (see save.ts).
+async function roundtrip(seeds: number[], minutes: number) {
+  const { world, generate, keyOf, tileOf, walkable, roomFor, rebuildOccupancy, newPost, newTent, TENT_LENGTH, TENT_DEPTH } = await import('../src/world.ts');
+  const { step, buildStartingBase, foundCamp } = await import('../src/simulation.ts');
+  const { litToBuild, lit } = await import('../src/light.ts');
+  const { newCaravan } = await import('../src/caravans.ts');
+  const { saveGame, loadGame } = await import('../src/save.ts');
+  const { FIELDS_PHASE } = await import('../src/lurkers.ts');
+  const { newParty, sendParty } = await import('../src/parties.ts');
+  const run = (steps: number) => { for (let k = 0; k < steps; k++) step(); };
+  const snapshot = () => { const saved: Partial<SavedGame> = saveGame({ view: [1, 2] }); delete saved.savedAt; return JSON.stringify(saved); };
+  const firstDifference = (a: unknown, b: unknown, where = ''): string | null => {
     if (JSON.stringify(a) === JSON.stringify(b)) return null;
     if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return `${where}: ${JSON.stringify(a)} vs ${JSON.stringify(b)}`;
     for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
-      const found = firstDifference(a[key], b[key], `${where}.${key}`);
+      // Plain objects and arrays from JSON, read by their keys
+      const found = firstDifference((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key], `${where}.${key}`);
       if (found) return found;
     }
     return where;
@@ -542,12 +583,13 @@ async function roundtrip(seeds, minutes) {
       world.parties.push(founder);
       step();
       // Named as a player would, so the name goes across the save too
-      if (!foundCamp(founder)) { world.names[founder.settlement] = 'Flintcroft'; break found; }
+      // A camp founded names its settlement on the party
+      if (!foundCamp(founder)) { world.names[founder.settlement!] = 'Flintcroft'; break found; }
       world.parties.splice(world.parties.indexOf(founder), 1);
     }
     for (const [tent, object] of [...world.objects].filter(([, object]) => object.type === 'tent')) {
       const [ti, tj] = tileOf(tent);
-      let best = null;
+      let best: (Footprint & { distance: number }) | null = null;
       for (let a = -6; a <= 6; a++) for (let b = -6; b <= 6; b++) {
         const target = { i: ti + a, j: tj + b, length: 2, depth: 2 }, distance = Math.hypot(a, b);
         if (distance > 2 && roomFor(target) && litToBuild(target) && (!best || distance < best.distance)) best = { ...target, distance };
@@ -582,7 +624,8 @@ async function roundtrip(seeds, minutes) {
     const saved = snapshot(), walkingAtSave = world.newcomers.length;
     run(steps);
     const played = snapshot();
-    const summary = `${world.people.length} people, ${world.lurkers.length} lurkers, ${world.objects.size} objects, ${world.tally.destroyed} lost, ${world.tally.partiesLost} parties lost, ${world.caravans.length} caravans (${world.caravans.map(caravan => caravan.state).join(', ')}), ${world.tally.traded} goods traded, ${world.tally.came} came (${walkingAtSave} walking at the save)`;
+    // The lurkers are placed in the first steps of a game
+    const summary = `${world.people.length} people, ${world.lurkers!.length} lurkers, ${world.objects.size} objects, ${world.tally.destroyed} lost, ${world.tally.partiesLost} parties lost, ${world.caravans.length} caravans (${world.caravans.map(caravan => caravan.state).join(', ')}), ${world.tally.traded} goods traded, ${world.tally.came} came (${walkingAtSave} walking at the save)`;
     generate(seed + 1); run(300);
     const extra = loadGame(JSON.parse(saved));
     run(steps);
@@ -595,13 +638,13 @@ async function roundtrip(seeds, minutes) {
   // What a broken or foreign save does: an error, and the world untouched
   const before = snapshot();
   for (const [label, bad] of [['not a save', { hello: 1 }], ['newer', { format: 'dark-cave', version: 99 }], ['other size', { ...JSON.parse(before), map: 3 }]]) {
-    try { loadGame(bad); console.log(`${label}: loaded, which it should not`); failed = true; } catch (error) { console.log(`${label}: refused (${error.message})`); }
+    try { loadGame(bad); console.log(`${label}: loaded, which it should not`); failed = true; } catch (error) { console.log(`${label}: refused (${(error as Error).message})`); }
   }
   if (snapshot() !== before) { console.log('a refused save changed the world'); failed = true; }
   if (failed) process.exitCode = 1;
 }
 
-async function stress(mapSize) {
+async function stress(mapSize: number) {
   await stressSimulation(mapSize, 10);
   await stressFrames(mapSize);
 }
@@ -616,4 +659,4 @@ else if (command === 'balance') {
   const withField = rest[0] === 'field', numbers = rest.slice(withField ? 1 : 0).map(Number);
   balance(withField, numbers[0] || 30, numbers.length > 1 ? numbers.slice(1) : BALANCE_SEEDS);
 }
-else { console.error('Usage: node tools/check.js snapshots <dir> | compare <dirA> <dirB> | performance | balance [field] [minutes] [seed ...] | roundtrip | stress [size]'); process.exitCode = 2; }
+else { console.error('Usage: node tools/check.ts snapshots <dir> | compare <dirA> <dirB> | performance | balance [field] [minutes] [seed ...] | roundtrip | stress [size]'); process.exitCode = 2; }

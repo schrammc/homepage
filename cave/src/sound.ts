@@ -7,40 +7,48 @@
 // Sound is on by default, but browsers only allow it after a click or a key, so it starts with the first
 // one. M or Settings in the menu turns it off, and the choice is remembered. It stops in a hidden tab.
 
-import { world, fires, seededRandom, tileOf } from './world.js';
-import { fireStrength } from './light.js';
-import { iso } from './static.js';
-import { stirring } from './blackdamp.js';
-import { camera, VIEW_W, VIEW_H } from './render.js';
+import { world, fires, seededRandom, tileOf } from './world.ts';
+import type { BuildingType } from './world.ts';
+import type { Lurker, LurkerState } from './lurkers.ts';
+import { fireStrength } from './light.ts';
+import { iso } from './static.ts';
+import { stirring } from './blackdamp.ts';
+import { camera, VIEW_W, VIEW_H } from './render.ts';
 
 // Its own random numbers: Math.random is seeded in the snapshot check, and sound must not change the picture
 const random = seededRandom(Date.now() % 2147483647);
-const between = (low, high) => low + random() * (high - low);
+const between = (low: number, high: number): number => low + random() * (high - low);
 
 const STORED = 'cave-sound';
 const MASTER_LEVEL = 0.6;
 let on = localStorage.getItem(STORED) !== 'off';
-let context = null, master = null, noise = null, drumLimiter = null;
-let crackleBed = null, cracklePan = null, rumble = null;
-let dampHum = null, dampExhale = null, dampShimmer = null, dampPan = null, exhaleBand = null;
+let context: AudioContext | null = null;
+// Made by build() along with the context, before anything reads them: everything that does runs only once the
+// context is there
+let master: GainNode, noise: AudioBuffer, drumLimiter: DynamicsCompressorNode;
+let crackleBed: GainNode, cracklePan: StereoPannerNode, rumble: GainNode;
+let dampHum: GainNode, dampExhale: GainNode, dampShimmer: GainNode, dampPan: StereoPannerNode, exhaleBand: BiquadFilterNode;
 let lastUpdate = 0;
-const lastState = new WeakMap();
+const lastState = new WeakMap<Lurker, LurkerState>();
 let nextSnarl = 0;
 // When each gnawing lurker strikes next, in cave time, so nothing is heard while the game is paused
-const nextHit = new WeakMap();
+const nextHit = new WeakMap<Lurker, number>();
 // What is made of iron rings when it is struck; everything else knocks like wood
-const IRON = new Set(['brazier', 'forge']);
+const IRON = new Set<string>(['brazier', 'forge']);
 
-export const soundOn = () => on;
+// The context, for what is only ever called once build() has made it
+const built = (): AudioContext => context!;
+
+export const soundOn = (): boolean => on;
 
 // Called on every click and key: the first one is allowed to start audio
-export function startSound() {
+export function startSound(): void {
   if (!on || document.hidden) return;
   if (!context) build();
-  if (context.state === 'suspended') context.resume();
+  if (built().state === 'suspended') built().resume();
 }
 
-export function toggleSound() {
+export function toggleSound(): void {
   on = !on;
   localStorage.setItem(STORED, on ? 'on' : 'off');
   if (on) startSound();
@@ -53,7 +61,7 @@ document.addEventListener('visibilitychange', () => {
   else if (on) context.resume();
 });
 
-function build() {
+function build(): void {
   context = new AudioContext();
   const limiter = context.createDynamicsCompressor();
   limiter.threshold.value = -12; limiter.ratio.value = 6;
@@ -86,7 +94,8 @@ function build() {
 // The fissures: a very low hum that breathes in and out, two tones that don't fit each other; at a surge a long,
 // hollow exhale of noise through a slowly moving band, and a faint shimmer of high tones that are no harmonics of
 // anything. No voices. As loud as the fissures in hearing are stirred up.
-function buildDamp() {
+function buildDamp(): void {
+  const context = built();
   dampPan = context.createStereoPanner();
   dampPan.connect(master);
   dampHum = context.createGain(); dampHum.gain.value = 0;
@@ -123,7 +132,7 @@ function buildDamp() {
 
 // The story opens on silence: the cave's own sounds wait `silence` seconds, the drum is struck out of it, and the
 // cave comes in over `fade` seconds as the text does. The drum goes past `master`, so it isn't hushed with the rest.
-export function storySound(silence, fade) {
+export function storySound(silence: number, fade: number): void {
   if (!context) return;
   const time = context.currentTime;
   master.gain.cancelScheduledValues(time);
@@ -134,7 +143,7 @@ export function storySound(silence, fade) {
 }
 
 // Skipping the story brings the cave's sounds back at once
-export function storyOver() {
+export function storyOver(): void {
   if (!context) return;
   const time = context.currentTime;
   master.gain.cancelScheduledValues(time);
@@ -144,7 +153,7 @@ export function storyOver() {
 
 // A single beat of a deep drum in a vast cave, `delay` seconds from now: a big skin struck once, its pitch sagging as
 // it rings, a soft slap of the beater and a breath of air pushed out, heard dry and then as the cave throws it back.
-function playDrum(delay) {
+function playDrum(delay: number): void {
   if (!context || !on) return;
   const time = context.currentTime + delay;
   const out = context.createGain(); out.gain.value = 0.32;
@@ -183,9 +192,10 @@ function playDrum(delay) {
 
 // The cave's answer, made once: seven seconds of noise dying away, darkening as it goes (rock swallows the highs
 // first), after a pause the size of the hall, with a few late echoes off far walls, a little different left and right
-let caveEcho = null;
-function vastCave() {
+let caveEcho: AudioBuffer | null = null;
+function vastCave(): AudioBuffer {
   if (caveEcho) return caveEcho;
+  const context = built();
   const rate = context.sampleRate, length = Math.round(rate * 7);
   caveEcho = context.createBuffer(2, length, rate);
   const before = Math.round(rate * 0.09);
@@ -207,13 +217,15 @@ function vastCave() {
   return caveEcho;
 }
 
-function filter(type, frequency, q = 1) {
+function filter(type: BiquadFilterType, frequency: number, q = 1): BiquadFilterNode {
+  const context = built();
   const node = context.createBiquadFilter();
   node.type = type; node.frequency.value = frequency; node.Q.value = q;
   return node;
 }
 
-function loopedNoise() {
+function loopedNoise(): AudioBufferSourceNode {
+  const context = built();
   const source = context.createBufferSource();
   source.buffer = noise; source.loop = true;
   source.start(0, random() * 2);
@@ -221,10 +233,11 @@ function loopedNoise() {
 }
 
 // A short piece of the noise, starting at `time`, through `chain` (a list of nodes), ending in `out`
-function burst(time, length, chain, out) {
+function burst(time: number, length: number, chain: AudioNode[], out: AudioNode): AudioBufferSourceNode {
+  const context = built();
   const source = context.createBufferSource();
   source.buffer = noise;
-  let node = source;
+  let node: AudioNode = source;
   for (const next of chain) node = node.connect(next);
   node.connect(out);
   // From anywhere in the two seconds of noise that leaves room for the whole burst
@@ -234,7 +247,7 @@ function burst(time, length, chain, out) {
 
 // How a sound at (x, y) in the static buffer is heard: loudness and pan, from where it is on screen.
 // Things just off screen are still faintly heard, so a fire doesn't fall silent the moment it leaves the view.
-function hearing(x, y) {
+function hearing(x: number, y: number): { gain: number; pan: number } {
   const middleX = camera.x + VIEW_W / 2, middleY = camera.y + VIEW_H / 2;
   const reach = Math.hypot(VIEW_W, VIEW_H) * 0.65;
   const distance = Math.hypot(x - middleX, (y - middleY) * 1.5);
@@ -242,7 +255,8 @@ function hearing(x, y) {
   return { gain: near * near, pan: Math.max(-1, Math.min(1, (x - middleX) / (VIEW_W / 2))) * 0.7 };
 }
 
-function placed(x, y, level) {
+function placed(x: number, y: number, level: number): GainNode | null {
+  const context = built();
   const { gain, pan } = hearing(x, y);
   if (gain < 0.02) return null;
   const panner = context.createStereoPanner(); panner.pan.value = pan;
@@ -253,7 +267,7 @@ function placed(x, y, level) {
 
 // ---------- Each frame: the fires' crackle and the lurkers' snarls ----------
 
-export function updateSound() {
+export function updateSound(): void {
   // Taken even when nothing is heard, or they would pile up and all crash at once when the sound comes on
   const fallen = world.fallen.splice(0);
   if (!context || !on || context.state !== 'running') return;
@@ -333,8 +347,9 @@ export function updateSound() {
 
 // A lurker at a building strikes it every second or so: a knock on wood or a clang on iron, now and then another
 // snarl. Eating potatoes out of a stockpile is quieter work and isn't heard.
-function strike(lurker, x, y) {
-  const object = world.objects.get(lurker.prey);
+function strike(lurker: Lurker, x: number, y: number): void {
+  const context = built();
+  const object = lurker.prey === null ? undefined : world.objects.get(lurker.prey);
   if (!object || (object.type === 'pile' && object.potatoes > 0)) return;
   const due = nextHit.get(lurker);
   if (due === undefined) { nextHit.set(lurker, world.time + between(150, 500)); return; }
@@ -347,7 +362,8 @@ function strike(lurker, x, y) {
   if (random() < 0.12 && context.currentTime >= nextSnarl && snarl(x, y, 0.8)) nextSnarl = context.currentTime + between(3, 6);
 }
 
-function pop(time, loudness, pan) {
+function pop(time: number, loudness: number, pan: number): void {
+  const context = built();
   const panner = context.createStereoPanner(); panner.pan.value = pan + between(-0.15, 0.15);
   const envelope = context.createGain();
   const length = between(0.004, 0.025);
@@ -359,7 +375,8 @@ function pop(time, loudness, pan) {
 }
 
 // A growl: a buzzing low voice with a wavering pitch, rough like a throat, and breath over it
-function growl(x, y, level) {
+function growl(x: number, y: number, level: number): boolean {
+  const context = built();
   const out = placed(x, y, level);
   if (!out) return false;
   const time = context.currentTime + 0.02, length = between(1.1, 1.9), base = between(70, 105);
@@ -407,7 +424,8 @@ function growl(x, y, level) {
 
 // A snarl: a lurker baring its teeth as it goes for a building. Shorter and higher than the growl, starting at once,
 // the pitch jerking up and falling, harsh with a rattle in the throat and a hiss of breath through the teeth
-function snarl(x, y, level) {
+function snarl(x: number, y: number, level: number): boolean {
+  const context = built();
   const out = placed(x, y, level);
   if (!out) return false;
   const time = context.currentTime + 0.02, length = between(0.55, 0.85), base = between(140, 190);
@@ -455,7 +473,8 @@ function snarl(x, y, level) {
 // ---------- Lurkers striking, and what they bring down ----------
 
 // Wood struck hard: a short hollow knock, the crack of the blow and a dull thud behind it
-function knock(time, out, level) {
+function knock(time: number, out: AudioNode, level: number): void {
+  const context = built();
   const envelope = context.createGain();
   envelope.gain.setValueAtTime(0.0001, time);
   envelope.gain.exponentialRampToValueAtTime(0.7 * level, time + 0.003);
@@ -471,7 +490,8 @@ function knock(time, out, level) {
 }
 
 // Iron struck: a dull clang, a few inharmonic partials ringing out over half a second
-function clang(time, out, level) {
+function clang(time: number, out: AudioNode, level: number): void {
+  const context = built();
   const base = between(380, 460);
   for (const [ratio, loudness, ring] of [[1, 0.25, 0.5], [2.76, 0.12, 0.3], [5.4, 0.06, 0.15]]) {
     const partial = context.createOscillator();
@@ -491,7 +511,8 @@ function clang(time, out, level) {
 }
 
 // Small pieces tumbling: `count` little knocks spread over `over` seconds, thinning out and growing quieter
-function debris(time, out, count, over, level, iron) {
+function debris(time: number, out: AudioNode, count: number, over: number, level: number, iron: boolean): void {
+  const context = built();
   for (let k = 0; k < count; k++) {
     const at = time + over * Math.pow(random(), 1.6), fade = 1 - (at - time) / (over * 1.2);
     const envelope = context.createGain();
@@ -504,7 +525,8 @@ function debris(time, out, count, over, level, iron) {
 }
 
 // One: timber gives way. A few splintering cracks, faster and faster, then the heavy fall and pieces bouncing.
-function timberCrash(time, out, iron) {
+function timberCrash(time: number, out: AudioNode, iron: boolean): void {
+  const context = built();
   let at = time;
   for (let k = 0; k < 4; k++) {
     const crack = context.createGain();
@@ -521,7 +543,8 @@ function timberCrash(time, out, iron) {
 }
 
 // Two: it folds up. A long tearing rip, falling in pitch and catching as it goes, poles clattering, a soft thump.
-function tearingFold(time, out, iron) {
+function tearingFold(time: number, out: AudioNode, iron: boolean): void {
+  const context = built();
   const length = 0.7;
   const sweep = filter('bandpass', 2600, 2);
   sweep.frequency.setValueAtTime(2600, time);
@@ -545,7 +568,8 @@ function tearingFold(time, out, iron) {
 }
 
 // Three: it caves in. A low rumble swelling up, a crash, and rubble rattling down long after, then settling dust.
-function rubbleCollapse(time, out, iron) {
+function rubbleCollapse(time: number, out: AudioNode, iron: boolean): void {
+  const context = built();
   const rumbleLength = 1.4;
   const envelope = context.createGain();
   envelope.gain.setValueAtTime(0.0001, time);
@@ -567,7 +591,7 @@ function rubbleCollapse(time, out, iron) {
 // ---------- Building and taking away ----------
 
 // A thud where something is built, with dust; a tent's cloth flaps, a fire catches with a whoosh
-export function playBuild(type, i, j) {
+export function playBuild(type: BuildingType | 'party', i: number, j: number): void {
   if (!context || !on) return;
   const [x, y] = iso(i, j);
   const out = placed(x, y, 1);
@@ -580,7 +604,7 @@ export function playBuild(type, i, j) {
 }
 
 // Taking something away: a quieter, falling scrape
-export function playRemove(i, j) {
+export function playRemove(i: number, j: number): void {
   if (!context || !on) return;
   const [x, y] = iso(i, j);
   const out = placed(x, y, 0.8);
@@ -598,7 +622,8 @@ export function playRemove(i, j) {
   thud(time + 0.25, out, 0.4);
 }
 
-function thud(time, out, level) {
+function thud(time: number, out: AudioNode, level: number): void {
+  const context = built();
   const body = context.createOscillator();
   body.type = 'sine';
   body.frequency.setValueAtTime(110, time);
@@ -611,7 +636,8 @@ function thud(time, out, level) {
   body.start(time); body.stop(time + 0.25);
 }
 
-function dust(time, out, level) {
+function dust(time: number, out: AudioNode, level: number): void {
+  const context = built();
   const envelope = context.createGain();
   envelope.gain.setValueAtTime(level, time);
   envelope.gain.exponentialRampToValueAtTime(0.0001, time + 0.15);
@@ -619,7 +645,8 @@ function dust(time, out, level) {
   burst(time, 0.15, [filter('lowpass', 900)], envelope);
 }
 
-function flap(time, out) {
+function flap(time: number, out: AudioNode): void {
+  const context = built();
   const envelope = context.createGain();
   envelope.gain.setValueAtTime(0.0001, time);
   envelope.gain.exponentialRampToValueAtTime(0.3, time + 0.015);
@@ -628,7 +655,8 @@ function flap(time, out) {
   burst(time, 0.08, [filter('bandpass', 1800, 0.9)], envelope);
 }
 
-function whoosh(time, out) {
+function whoosh(time: number, out: AudioNode): void {
+  const context = built();
   const sweep = filter('bandpass', 250, 1);
   sweep.frequency.setValueAtTime(250, time);
   sweep.frequency.exponentialRampToValueAtTime(1800, time + 0.45);

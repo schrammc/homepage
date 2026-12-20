@@ -6,7 +6,7 @@ This repository is public, so nothing private or work-related goes in here (see 
 ## Workflow
 
 - Commit straight to `master`. No pull requests unless asked for.
-- Every push to `master` deploys: `.github/workflows/deploy.yml` builds the cave game into `site/cave/`, then
+- Every push to `master` deploys: `.github/workflows/deploy.yml` type-checks and builds the cave game into `site/cave/`, then
   mirrors `site/` to the web host over SFTP (lftp with `--delete`, so files removed here disappear from the server too).
 - Check a deploy with `gh api repos/schrammc/homepage/actions/runs?per_page=1`.
 - One commit per change, with a message that says what changed and why.
@@ -45,7 +45,7 @@ is exactly one animation loop, including after switching tabs back and forth.
 ## Conventions
 
 - No build step, no npm dependencies, no frameworks. Plain HTML, CSS and ES modules. The cave game (`cave/`) is
-  the exception: it has a build (Vite) and its own conventions in `cave/CLAUDE.md`.
+  the exception: TypeScript with a build (Vite) and its own conventions in `cave/CLAUDE.md`.
 - Reference stylesheets and scripts as `/css/name.css?v=ASSET_VERSION`; the deploy replaces `ASSET_VERSION`
   with the commit hash, so browsers never keep stale files. Modules import each other the same way
   (`./world.js?v=ASSET_VERSION`); always with the same suffix, or the browser loads a module twice.

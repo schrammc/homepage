@@ -7,7 +7,9 @@
 // the player sees is what the rules decide. Rock casts shadows into both: a fire lights a point only if
 // the straight line from the fire to it doesn't cross tall rock; in shadow it gets a little bounced light (IN_SHADOW).
 
-import { world, MAP, WALL, FIELD_SIZE, fires, keyOf } from './world.js';
+import { world, MAP, WALL, FIELD_SIZE, fires, keyOf } from './world.ts';
+import type { Footprint } from './world.ts';
+import type { Party } from './parties.ts';
 
 export const LIGHT_RADIUS_TILES = 4.5;
 
@@ -25,7 +27,7 @@ const CUTOFF = 8;
 
 // How far a fire's light reaches, as a share of the full radius. A fire keeps its full light while it has more
 // than half its fuel, then shrinks steadily: the player sees trouble coming for a minute or two. Out at 0.
-export const fireStrength = fuel => fuel <= 0 ? 0 : Math.min(1, 0.2 + 1.6 * fuel);
+export const fireStrength = (fuel: number): number => fuel <= 0 ? 0 : Math.min(1, 0.2 + 1.6 * fuel);
 
 // The exploration party's lantern (parties.js): a smaller light than a fire's, which dims like one as it burns down
 // (`party.light`, 1 full to 0 out). At 0.6 of a fire's radius it lights the ground around the party enough to keep
@@ -33,7 +35,7 @@ export const fireStrength = fuel => fuel <= 0 ? 0 : Math.min(1, 0.2 + 1.6 * fuel
 export const PARTY_LIGHT = 0.6;
 // A newcomer's lantern: smaller still
 export const NEWCOMER_LIGHT = 0.3;
-export const partyStrength = party => PARTY_LIGHT * fireStrength(party.light);
+export const partyStrength = (party: Party): number => PARTY_LIGHT * fireStrength(party.light);
 // A magma vent glows steadily, a little less far than a fire, and never goes out
 export const VENT_LIGHT = 0.8;
 // An iron brazier burning coal lights ground enough to work in two tiles further than a fire: a fire's light falls to
@@ -47,10 +49,10 @@ export const BRAZIER_LIGHT = (LIGHT_RADIUS_TILES * Math.SQRT2 + 2) / (LIGHT_RADI
 export const DAMP_SWALLOWS = 0.75;
 // A lantern fails in it: it gives nothing where the damp is this thick, and less on the way there
 const LANTERN_FAILS_AT = 0.4;
-const lanternLeft = (i, j) => Math.max(0, 1 - (world.damp?.[keyOf(Math.floor(i), Math.floor(j))] ?? 0) / LANTERN_FAILS_AT);
+const lanternLeft = (i: number, j: number): number => Math.max(0, 1 - (world.damp?.[keyOf(Math.floor(i), Math.floor(j))] ?? 0) / LANTERN_FAILS_AT);
 
 // How much a fire lights a point at squared distance `distance2`, in units of its radius squared
-const contribution = distance2 => distance2 < CUTOFF ? 1 / (1 + distance2 * distance2) : 0;
+const contribution = (distance2: number): number => distance2 < CUTOFF ? 1 / (1 + distance2 * distance2) : 0;
 
 // The flames burn a little above the ground (see lightSources)
 const FLAME_LIFT = 1 / 3;
@@ -68,7 +70,7 @@ const sightFactor = [IN_SHADOW, 1];
 // Whether light from the point (fromI, fromJ) reaches the point (toI, toJ): the straight line between them
 // crosses no tall rock before it enters the tile it ends in. So the side of a rock facing the fire is lit,
 // and everything behind it is in its shadow. Checked eight times per tile along the line.
-function reaches(fromI, fromJ, toI, toJ) {
+function reaches(fromI: number, fromJ: number, toI: number, toJ: number): boolean {
   const endI = Math.floor(toI), endJ = Math.floor(toJ);
   const steps = Math.ceil(Math.hypot(toI - fromI, toJ - fromJ) * 8);
   for (let k = 1; k < steps; k++) {
@@ -87,8 +89,9 @@ const BRAZIER_REACH = Math.ceil(Math.sqrt(CUTOFF) * LIGHT_RADIUS_TILES * BRAZIER
 
 // What a fire at a spot can see, for the rules (one value per tile) and for the picture (one per sample),
 // over a square of its reach around it. Walls never change, so this is worked out once per spot, reach and cave.
-const sightCache = new Map();
-function sightFrom(fire) {
+interface Sight { tiles: Uint8Array; tileSize: number; samples: Uint8Array; sampleSize: number; u0: number; v0: number; reach: number }
+const sightCache = new Map<string, Sight>();
+function sightFrom(fire: { i: number; j: number; reach?: number }): Sight {
   const reach = fire.reach ?? MAX_REACH;
   const cacheKey = `${world.seed} ${keyOf(fire.i, fire.j)} ${reach}`;
   let sight = sightCache.get(cacheKey);
@@ -114,8 +117,12 @@ function sightFrom(fire) {
 // Everything that gives light: the fires and braziers, the parties', caravans' and newcomers' lanterns and the vents. Each with its tile (for what it can see), its
 // radius, its flicker's phase and where its light centres for the picture: the flames burn a little above the
 // ground, so their light centres slightly behind the fire's tile; a party walks anywhere, and its lantern is held up.
-function lightSources() {
-  const sources = fires().map(fire => ({
+interface LightSource {
+  i: number; j: number; radius: number; phase: number; reach?: number; centreI: number; centreJ: number;
+  place?: boolean; vent?: boolean;
+}
+function lightSources(): LightSource[] {
+  const sources: LightSource[] = fires().map(fire => ({
     i: fire.i, j: fire.j, radius: LIGHT_RADIUS_TILES * fireStrength(fire.fuel) * (fire.kind === 'brazier' ? BRAZIER_LIGHT : 1), phase: fire.phase,
     reach: fire.kind === 'brazier' ? BRAZIER_REACH : MAX_REACH,
     centreI: fire.i + 0.5 - FLAME_LIFT, centreJ: fire.j + 0.5 - FLAME_LIFT, place: true,
@@ -142,18 +149,18 @@ function lightSources() {
 // A test for whether tile (i, j) is lit 0.2 or more by the player's own light, not a vent's: what the player has seen
 // (explored.js). Without shadows, which only matters at the edge of a fire's light behind rock. The sources are
 // gathered once, for all the tiles one update asks about.
-export function litByThePlayer() {
+export function litByThePlayer(): (i: number, j: number) => boolean {
   const all = lightSources(), vents = all.filter(source => source.vent), sources = all.filter(source => !source.vent && source.radius > 0);
   // Away from every vent all light is the player's, which is nearly everywhere: no need to look further
   const ventReach2 = (LIGHT_RADIUS_TILES * VENT_LIGHT) ** 2 * 2;
-  const nearVent = (i, j) => vents.some(vent => (i - vent.i) ** 2 + (j - vent.j) ** 2 <= ventReach2);
-  return (i, j) => !nearVent(i, j) || sources.some(source => contribution(((i - source.i) ** 2 + (j - source.j) ** 2) / (source.radius * source.radius)) >= LIGHT_TO_WORK_IN);
+  const nearVent = (i: number, j: number): boolean => vents.some(vent => (i - vent.i) ** 2 + (j - vent.j) ** 2 <= ventReach2);
+  return (i: number, j: number) => !nearVent(i, j) || sources.some(source => contribution(((i - source.i) ** 2 + (j - source.j) ** 2) / (source.radius * source.radius)) >= LIGHT_TO_WORK_IN);
 }
 
 // Whether tile (i, j) is lit 0.2 or more by a place's own light, fires and vents, leaving out every lantern: where an
 // exploration party fills its lantern again. Lanterns don't count, or two parties side by side, or one walking with
 // a caravan, would never run out. With shadows, as the rules' light; asked once a step for each party.
-export function inPlaceLight(i, j) {
+export function inPlaceLight(i: number, j: number): boolean {
   let light = -DAMP_SWALLOWS * (world.damp?.[keyOf(i, j)] ?? 0);
   for (const source of lightSources()) {
     if (!source.place || source.radius === 0) continue;
@@ -181,7 +188,7 @@ let tileLightFor = -1;
 const placeLit = new Uint8Array(MAP * MAP);
 let placeLitChanges = 0;
 
-function updateTileLight() {
+function updateTileLight(): void {
   tileLightFor = world.lightChanges;
   tileLight.fill(0);
   placeTileLight.fill(0);
@@ -215,10 +222,10 @@ function updateTileLight() {
   if (changed) placeLitChanges++;
 }
 
-const tileValue = (i, j) => i < 0 || j < 0 || i >= MAP || j >= MAP ? 0 : tileLight[i * MAP + j];
+const tileValue = (i: number, j: number): number => i < 0 || j < 0 || i >= MAP || j >= MAP ? 0 : tileLight[i * MAP + j];
 
 // Light at a tile, without flicker. Between tiles (people walk anywhere) it is interpolated.
-export function lightAt(i, j) {
+export function lightAt(i: number, j: number): number {
   if (tileLightFor !== world.lightChanges) updateTileLight();
   const i0 = Math.floor(i), j0 = Math.floor(j), fi = i - i0, fj = j - j0;
   if (fi === 0 && fj === 0) return tileValue(i0, j0);
@@ -227,19 +234,19 @@ export function lightAt(i, j) {
 }
 
 // Whether a tile is lit enough to work in by fires and vents alone, without lanterns (whole tiles only)
-export function placeLitAt(i, j) {
+export function placeLitAt(i: number, j: number): boolean {
   if (tileLightFor !== world.lightChanges) updateTileLight();
   return i >= 0 && j >= 0 && i < MAP && j < MAP && placeLit[i * MAP + j] === 1;
 }
 
 // The light of fires, braziers and vents on every tile (by key) before the blackdamp drowned any: what thins it
-export function holdingLight() {
+export function holdingLight(): Float32Array {
   if (tileLightFor !== world.lightChanges) updateTileLight();
   return heldBy;
 }
 
 // A count that changes whenever some tile becomes lit enough to work in by fires and vents, or stops being so
-export function placeLitVersion() {
+export function placeLitVersion(): number {
   if (tileLightFor !== world.lightChanges) updateTileLight();
   return placeLitChanges;
 }
@@ -248,7 +255,7 @@ export function placeLitVersion() {
 // fire can stand at most about 6 tiles out from a burning one, so the light is pushed outward, not dropped
 // into the dark.
 export const BUILD_NEEDS_LIGHT = LIGHT_TO_WORK_IN;
-export function litToBuild(target) {
+export function litToBuild(target: Footprint): boolean {
   for (let a = 0; a < target.length; a++) for (let b = 0; b < target.depth; b++) {
     if (lightAt(target.i + a, target.j + b) < BUILD_NEEDS_LIGHT) return false;
   }
@@ -258,7 +265,7 @@ export function litToBuild(target) {
 // A fire is the one thing that may stand beyond the light: up to half a fire's radius out from ground lit enough to
 // build on, so the light can be pushed into the dark by more than the last fire's edge
 export const FIRE_BEYOND_LIGHT = LIGHT_RADIUS_TILES / 2;
-export function nearLight(i, j, within = FIRE_BEYOND_LIGHT) {
+export function nearLight(i: number, j: number, within: number = FIRE_BEYOND_LIGHT): boolean {
   const reach = Math.ceil(within);
   for (let a = -reach; a <= reach; a++) for (let b = -reach; b <= reach; b++) {
     if (a * a + b * b <= within * within && lightAt(i + a, j + b) >= BUILD_NEEDS_LIGHT) return true;
@@ -267,10 +274,10 @@ export function nearLight(i, j, within = FIRE_BEYOND_LIGHT) {
 }
 
 // Whether a footprint is lit enough at its centre for a tent
-export const lit = target => lightAt(target.i + (target.length - 1) / 2, target.j + (target.depth - 1) / 2) >= TENT_NEEDS_LIGHT;
+export const lit = (target: Footprint): boolean => lightAt(target.i + (target.length - 1) / 2, target.j + (target.depth - 1) / 2) >= TENT_NEEDS_LIGHT;
 
 // The light on a field: the mean of its tiles
-export function fieldLight(i, j) {
+export function fieldLight(i: number, j: number): number {
   let light = 0;
   for (let a = 0; a < FIELD_SIZE; a++) for (let b = 0; b < FIELD_SIZE; b++) light += lightAt(i + a, j + b);
   return light / (FIELD_SIZE * FIELD_SIZE);
@@ -287,10 +294,13 @@ export const frameDamp = new Float32Array(GRID * GRID);
 
 // Blackdamp on the samples of `region`, and the light it drowns. Only the samples around tiles where it lies are
 // touched: a scan of the region's tiles finds them. Returns the samples it covers ({ u0, u1, v0, v1 }), or null.
-const dampAt = (a, b) => (a < 0 || b < 0 || a >= MAP || b >= MAP ? 0 : world.damp[a * MAP + b]);
-function drownFrameLight({ u0: top, u1: bottom, v0: left, v1: right }) {
+// Samples of the grid, inclusive: what's on screen, or what the blackdamp covers
+export interface SampleRegion { u0: number; u1: number; v0: number; v1: number }
+
+const dampAt = (a: number, b: number): number => (a < 0 || b < 0 || a >= MAP || b >= MAP ? 0 : world.damp[a * MAP + b]);
+function drownFrameLight({ u0: top, u1: bottom, v0: left, v1: right }: SampleRegion): SampleRegion | null {
   if (!world.damp) return null;
-  const toTile = sample => Math.floor(sample / SAMPLES - MARGIN);
+  const toTile = (sample: number): number => Math.floor(sample / SAMPLES - MARGIN);
   let i0 = Infinity, i1 = -Infinity, j0 = Infinity, j1 = -Infinity;
   for (let i = Math.max(0, toTile(top)); i <= Math.min(MAP - 1, toTile(bottom)); i++) {
     for (let j = Math.max(0, toTile(left)); j <= Math.min(MAP - 1, toTile(right)); j++) {
@@ -300,7 +310,7 @@ function drownFrameLight({ u0: top, u1: bottom, v0: left, v1: right }) {
   }
   if (i0 === Infinity) return null;
   // A tile's damp reaches the samples up to its neighbours' centres
-  const bounds = {
+  const bounds: SampleRegion = {
     u0: Math.max(top, (i0 - 1 + MARGIN) * SAMPLES), u1: Math.min(bottom, (i1 + 2 + MARGIN) * SAMPLES),
     v0: Math.max(left, (j0 - 1 + MARGIN) * SAMPLES), v1: Math.min(right, (j1 + 2 + MARGIN) * SAMPLES),
   };
@@ -320,7 +330,7 @@ function drownFrameLight({ u0: top, u1: bottom, v0: left, v1: right }) {
 
 // Only the samples within `region` ({ u0, u1, v0, v1 }, inclusive) are worked out: the part of the cave on
 // screen, so the cost follows the window, not the size of the cave. Returns the samples blackdamp lies on, or null.
-export function updateFrameLight(now, steady, region) {
+export function updateFrameLight(now: number, steady: boolean, region: SampleRegion): SampleRegion | null {
   const { u0: top, u1: bottom, v0: left, v1: right } = region;
   // Whole rows in one go: a fill per row costs more than the few samples it would leave alone
   frameLight.fill(0, top * GRID, (bottom + 1) * GRID);

@@ -2,7 +2,8 @@
 // for raised things, and redrawn only where something changes (redrawAreas) or grass grows (repaintTiles).
 // The frame (render.js) copies the visible part of it each frame and lights it.
 
-import { world, MAP, WALL, WATER, campTentsOf, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, POST_SIZE, MINE_SIZE, GOODS, MINE_HOLDS, hash, keyOf, tileOf, footprint } from './world.js';
+import type { TileKey, Footprint, Fissure, Campground, Pile, Mine, MineYields } from './world.ts';
+import { world, MAP, WALL, WATER, campTentsOf, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, POST_SIZE, MINE_SIZE, GOODS, MINE_HOLDS, hash, keyOf, tileOf, footprint } from './world.ts';
 
 export const HALF_W = 12, HALF_H = 6;          // tiles are 24 x 12 pixels
 export const OX = MAP * HALF_W + 24, OY = 110;  // where tile (0, 0) sits in the static buffer
@@ -28,7 +29,7 @@ let drawingOwner = 0;
 export const behindBuffer = new Uint32Array(SW * SH);
 export const behindDepth = new Uint16Array(SW * SH);
 // Rock is about to be drawn over these pixels: keep what lies under those no rock covers yet
-function keepBehind(from, to) {
+function keepBehind(from: number, to: number): void {
   for (let index = from; index < to; index++) {
     if (ownerOf[index] !== 0) continue;
     behindBuffer[index] = staticBuffer[index];
@@ -43,15 +44,20 @@ const clip = { left: 0, top: 0, right: SW, bottom: SH };
 
 // ---------- Colours and geometry ----------
 
-export const rgb = value => [parseInt(value.slice(1, 3), 16), parseInt(value.slice(3, 5), 16), parseInt(value.slice(5, 7), 16)];
-const pack = ([r, g, b]) => ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
-const shade = (color, factor) => color.map(channel => Math.max(0, Math.min(255, Math.round(channel * factor))));
-export const iso = (i, j, z = 0) => [OX + (i - j) * HALF_W, OY + (i + j) * HALF_H - z];
-export const depthOf = (i, j) => (i + j) * 2 + 1;
-export const mix = (from, to, amount) => from.map((channel, k) => channel + (to[k] - channel) * amount);
+// A colour as red, green and blue, 0 to 255
+export type Color = readonly number[];
+// A point in the static buffer, in pixels
+export type Point = [number, number];
+
+export const rgb = (value: string): number[] => [parseInt(value.slice(1, 3), 16), parseInt(value.slice(3, 5), 16), parseInt(value.slice(5, 7), 16)];
+const pack = ([r, g, b]: Color): number => ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
+const shade = (color: Color, factor: number): number[] => color.map(channel => Math.max(0, Math.min(255, Math.round(channel * factor))));
+export const iso = (i: number, j: number, z = 0): Point => [OX + (i - j) * HALF_W, OY + (i + j) * HALF_H - z];
+export const depthOf = (i: number, j: number): number => (i + j) * 2 + 1;
+export const mix = (from: Color, to: Color, amount: number): number[] => from.map((channel, k) => channel + (to[k] - channel) * amount);
 
 // Fill a convex polygon into the static buffer, one horizontal span per row: crisp pixels, no smoothing
-function polygon(points, color) {
+function polygon(points: readonly (readonly [number, number])[], color: Color): void {
   const packed = pack(color);
   let top = Infinity, bottom = -Infinity;
   for (const [, y] of points) { top = Math.min(top, y); bottom = Math.max(bottom, y); }
@@ -81,7 +87,7 @@ function polygon(points, color) {
   }
 }
 
-function dot(x, y, color) {
+function dot(x: number, y: number, color: Color): void {
   x = Math.round(x); y = Math.round(y);
   if (x < clip.left || y < clip.top || x >= clip.right || y >= clip.bottom) return;
   if (floorOnly && depthBuffer[y * SW + x] !== 0) return;
@@ -120,7 +126,7 @@ export const stalkColors = ['#2f6a3c', '#3f8a4c', '#5aaa5e'].map(rgb), ripeBud =
 
 // ---------- Drawing the static layer ----------
 
-function drawBlock(i, j, height) {
+function drawBlock(i: number, j: number, height: number): void {
   const { tiles, heights, seed } = world;
   const variation = 0.9 + 0.2 * hash(i, j, seed + 10);
   const front = tiles[i][j + 1], right = tiles[i + 1]?.[j];
@@ -135,16 +141,16 @@ function drawBlock(i, j, height) {
     const [x0, y0] = iso(i + 0.25, j + 1, height * 0.6);
     for (let k = 0; k < 5; k++) dot(x0 + k, y0 - k * 0.5, shade(stoneLeft, 0.75));
   }
-  const vein = world.ore?.has(keyOf(i, j)) ? 'iron' : world.coal?.has(keyOf(i, j)) ? 'coal' : null;
+  const vein: MineYields | null = world.ore?.has(keyOf(i, j)) ? 'iron' : world.coal?.has(keyOf(i, j)) ? 'coal' : null;
   if (vein) drawOre(i, j, height, front !== WALL || heights[i][j + 1] < height, right !== WALL || heights[i + 1][j] < height, vein);
 }
 
 // Specks of ore on the faces that show and on the top: small clumps of two or three pixels in rust, a brighter
 // one here and there, and a glint, at points fixed to the tile so a redraw puts them in the same place
-function drawOre(i, j, height, frontShows, rightShows, vein) {
+function drawOre(i: number, j: number, height: number, frontShows: boolean, rightShows: boolean, vein: MineYields): void {
   const [glint, bright, body] = vein === 'coal' ? [coalSheen, coalDark, coalBlack] : [oreGlint, oreBright, oreRust];
   const seed = world.seed;
-  const faces = [];
+  const faces: ((u: number, v: number) => Point)[] = [];
   if (frontShows) faces.push((u, v) => iso(i + u, j + 1, height * v));
   if (rightShows) faces.push((u, v) => iso(i + 1, j + u, height * v));
   faces.push((u, v) => iso(i + u, j + v, height));
@@ -164,7 +170,7 @@ function drawOre(i, j, height, frontShows, rightShows, vein) {
 // Moss for the barren ground: what little grows off the soil is a thin film, not blades. Low, flat clumps of a
 // cool green, bluer than the grass, so the firelight's warm tint leaves it green instead of turning it yellow.
 const mossDeep = rgb('#24503a'), mossBody = rgb('#336f48'), mossSpeck = rgb('#4f9462');
-function drawMoss(i, j, stage) {
+function drawMoss(i: number, j: number, stage: number): void {
   for (let k = 0; k < stage * 2; k++) {
     const u = i + 0.28 + hash(i, j, 300 + k) * 0.6, v = j + 0.28 + hash(i, j, 320 + k) * 0.6;
     if (!dry(u, v)) continue;
@@ -179,7 +185,7 @@ function drawMoss(i, j, stage) {
 
 // Blades stay in the lower part of the tile, so they never poke into the tile behind, and out of the water
 // where a pond's rounded shore reaches into the tile. Off the soil only moss grows.
-function drawGrass(i, j, stage) {
+function drawGrass(i: number, j: number, stage: number): void {
   if (!world.soil[keyOf(i, j)]) { drawMoss(i, j, stage); return; }
   if (stage >= 2) {
     for (let k = 0; k < stage; k++) {
@@ -199,7 +205,7 @@ function drawGrass(i, j, stage) {
 }
 
 // Repaint floor tiles in place, for when their grass changes. Bare floor only, so nothing standing in front is erased.
-export function repaintTiles(keys) {
+export function repaintTiles(keys: Iterable<TileKey>): void {
   floorOnly = true;
   for (const key of keys) {
     const [i, j] = tileOf(key);
@@ -217,14 +223,14 @@ export function repaintTiles(keys) {
 // wanders. A floor tile's corner can show water and an inner corner of the pond shows earth; the rules don't change.
 // Around the water a strip of damp earth, then a strip of shallow water, then deep water dithered in further out.
 // The back bank stands a little higher than the water and shades it.
-const isWater = (i, j) => world.tiles[i]?.[j] === WATER ? 1 : 0;
-function nearWater(i, j) {
+const isWater = (i: number, j: number): number => world.tiles[i]?.[j] === WATER ? 1 : 0;
+function nearWater(i: number, j: number): boolean {
   for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (isWater(i + a, j + b)) return true;
   return false;
 }
-const smoothstep = t => t * t * (3 - 2 * t);
+const smoothstep = (t: number): number => t * t * (3 - 2 * t);
 // How wet the point (u, v), in tile coordinates, looks: 0 on dry ground, 1 in open water, the shore at 0.5
-export function wetness(u, v) {
+export function wetness(u: number, v: number): number {
   const fu = u - 0.5, fv = v - 0.5, i = Math.floor(fu), j = Math.floor(fv);
   const across = smoothstep(fu - i), down = smoothstep(fv - j);
   const back = isWater(i, j) * (1 - across) + isWater(i + 1, j) * across;
@@ -233,21 +239,21 @@ export function wetness(u, v) {
 }
 export const SHORE = 0.5;
 const DAMP_FROM = 0.32, SHALLOW_TO = 0.62;
-const dry = (u, v) => wetness(u, v) < DAMP_FROM;
+const dry = (u: number, v: number): boolean => wetness(u, v) < DAMP_FROM;
 // The tile coordinates of the middle of the static buffer's pixel (x, y), on the floor
-const floorAt = (x, y) => {
+const floorAt = (x: number, y: number): Point => {
   const across = (x + 0.5 - OX) / HALF_W, down = (y + 0.5 - OY) / HALF_H;
   return [(across + down) / 2, (down - across) / 2];
 };
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(value => (value + 0.5) / 16);
 
-function drawShore(i, j, floor) {
+function drawShore(i: number, j: number, floor: Color): void {
   const [left] = iso(i, j + 1), [right] = iso(i + 1, j), [, top] = iso(i, j), [, bottom] = iso(i + 1, j + 1);
   for (let y = Math.floor(top); y < Math.ceil(bottom); y++) for (let x = Math.floor(left); x < Math.ceil(right); x++) {
     const [u, v] = floorAt(x, y);
     if (Math.floor(u) !== i || Math.floor(v) !== j) continue;  // the tile's own pixels only
     const wet = wetness(u, v), threshold = BAYER[(y & 3) * 4 + (x & 3)];
-    let color;
+    let color: Color;
     if (wet < SHORE) color = wet < DAMP_FROM + (SHORE - DAMP_FROM) * threshold ? floor : shoreMud;  // damp earth, dithered in
     else if (wetness(...floorAt(x, y - 2)) < SHORE) color = bankShadow;  // dry ground just above: the bank's shadow
     else if (wet < SHALLOW_TO) color = waterShallow;
@@ -265,12 +271,12 @@ function drawShore(i, j, floor) {
 // Drawn like the shore: how much like soil each point looks, blended smoothly between the tiles' centres with a
 // little noise fixed to the world, so a patch has a round, wandering edge, dithered into the floor around it.
 // Dark, crumbly earth in two shades, with lighter crumbs and dark clods on it.
-const isSoil = (i, j) => i >= 0 && j >= 0 && i < MAP && j < MAP && world.soil?.[keyOf(i, j)] ? 1 : 0;
-function nearSoil(i, j) {
+const isSoil = (i: number, j: number): number => i >= 0 && j >= 0 && i < MAP && j < MAP && world.soil?.[keyOf(i, j)] ? 1 : 0;
+function nearSoil(i: number, j: number): boolean {
   for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (isSoil(i + a, j + b)) return true;
   return false;
 }
-function soilness(u, v) {
+function soilness(u: number, v: number): number {
   const fu = u - 0.5, fv = v - 0.5, i = Math.floor(fu), j = Math.floor(fv);
   const across = smoothstep(fu - i), down = smoothstep(fv - j);
   const back = isSoil(i, j) * (1 - across) + isSoil(i + 1, j) * across;
@@ -278,7 +284,7 @@ function soilness(u, v) {
   return back * (1 - down) + front * down + (hash(Math.floor(u * 3), Math.floor(v * 3), 91) - 0.5) * 0.22;
 }
 const SOIL_EDGE = 0.5, SOIL_FADE = 0.36;
-function drawSoil(i, j, floor) {
+function drawSoil(i: number, j: number, floor: Color): void {
   const [left] = iso(i, j + 1), [right] = iso(i + 1, j), [, top] = iso(i, j), [, bottom] = iso(i + 1, j + 1);
   for (let y = Math.floor(top); y < Math.ceil(bottom); y++) for (let x = Math.floor(left); x < Math.ceil(right); x++) {
     const [u, v] = floorAt(x, y);
@@ -299,7 +305,7 @@ function drawSoil(i, j, floor) {
   }
 }
 
-function drawFloor(i, j) {
+function drawFloor(i: number, j: number): void {
   const floor = hash(i, j, world.seed + 12) < 0.35 ? floorAlt : floorColor;
   if (nearWater(i, j)) drawShore(i, j, floor);
   else if (nearSoil(i, j)) drawSoil(i, j, floor);
@@ -313,8 +319,13 @@ function drawFloor(i, j) {
 // A vent: an irregular crack about 19 x 9 pixels in the middle of its tile, its shape from noise fixed to the tile.
 // `ventPixels` gives its pixels, each { dx, dy, inner } from the tile's middle on screen; the inner ones are the
 // crack itself, which render.js fills with molten rock each frame.
-const ventShapes = new Map();
-export function ventPixels(i, j) {
+export interface VentPixel {
+  dx: number;
+  dy: number;
+  inner: boolean;
+}
+const ventShapes = new Map<string, VentPixel[]>();
+export function ventPixels(i: number, j: number): VentPixel[] {
   const cacheKey = `${world.seed} ${keyOf(i, j)}`;
   let pixels = ventShapes.get(cacheKey);
   if (pixels) return pixels;
@@ -328,7 +339,7 @@ export function ventPixels(i, j) {
   ventShapes.set(cacheKey, pixels);
   return pixels;
 }
-function drawVent(i, j) {
+function drawVent(i: number, j: number): void {
   const [x, y] = iso(i + 0.5, j + 0.5);
   for (const { dx, dy, inner } of ventPixels(i, j)) dot(x + dx, y + dy, inner ? ventCrack : dy < 0 ? ventRimLight : ventRim);
 }
@@ -338,16 +349,23 @@ function drawVent(i, j) {
 // raw edge (RIFT_RIM). Each { x, y, kind, along, tile } in the static buffer, `along` in pixels from the fissure's
 // start for the glow that travels along it, `tile` the key of the tile the pixel lies on. Worked out once per fissure.
 export const RIFT_RIM = 0, RIFT_DEEP = 1, RIFT_SEAM = 2;
-const riftShapes = new Map();
-const tileUnder = (x, y) => {
+export interface RiftPixel {
+  x: number;
+  y: number;
+  kind: number;
+  along: number;
+  tile: TileKey;
+}
+const riftShapes = new Map<string, RiftPixel[]>();
+const tileUnder = (x: number, y: number): Point => {
   const a = (x + 0.5 - OX) / HALF_W, b = (y + 0.5 - OY) / HALF_H;
   return [Math.floor((a + b) / 2), Math.floor((b - a) / 2)];
 };
-export function riftPixels(fissure) {
+export function riftPixels(fissure: Fissure): RiftPixel[] {
   const cacheKey = `${world.seed} ${fissure.id} ${fissure.tiles[0]}`;
   let pixels = riftShapes.get(cacheKey);
   if (pixels) return pixels;
-  const kinds = new Map(), alongs = new Map();
+  const kinds = new Map<number, number>(), alongs = new Map<number, number>();
   fissure.lines.forEach((line, lineIndex) => {
     const points = line.map(([i, j]) => iso(i, j));
     const lengths = points.slice(1).map((point, k) => Math.hypot(point[0] - points[k][0], point[1] - points[k][1]));
@@ -372,7 +390,7 @@ export function riftPixels(fissure) {
           const kind = away <= Math.min(1.1, width * 0.4) && width > 0.9 ? RIFT_SEAM : away <= width ? RIFT_DEEP : away <= width + 1.2 + hash(px, py, 92) * 0.8 ? RIFT_RIM : -1;
           if (kind < 0) continue;
           const at = py * SW + px;
-          if (!kinds.has(at) || kinds.get(at) < kind) { kinds.set(at, kind); alongs.set(at, (lineIndex === 0 ? 0 : 6) + here); }
+          if (!kinds.has(at) || kinds.get(at)! < kind) { kinds.set(at, kind); alongs.set(at, (lineIndex === 0 ? 0 : 6) + here); }
         }
       }
       walked += length;
@@ -383,22 +401,22 @@ export function riftPixels(fissure) {
     const x = at % SW, y = Math.floor(at / SW), [i, j] = tileUnder(x, y);
     // Only on the floor: rock beside it keeps its face
     if (i < 0 || j < 0 || i >= MAP || j >= MAP || world.tiles[i][j] === WALL) continue;
-    pixels.push({ x, y, kind, along: alongs.get(at), tile: keyOf(i, j) });
+    pixels.push({ x, y, kind, along: alongs.get(at)!, tile: keyOf(i, j) });
   }
   riftShapes.set(cacheKey, pixels);
   return pixels;
 }
 
 // Every fissure's pixels by the tile they lie on, for drawing the floor tile by tile; worked out again when one opens
-let riftTiles = new Map(), riftTilesFor = '';
-function riftsByTile() {
+let riftTiles = new Map<TileKey, RiftPixel[]>(), riftTilesFor = '';
+function riftsByTile(): Map<TileKey, RiftPixel[]> {
   const signature = `${world.seed} ${world.fissures.map(fissure => fissure.id).join(',')}`;
   if (signature === riftTilesFor) return riftTiles;
   riftTiles = new Map();
   for (const fissure of world.fissures) {
     for (const pixel of riftPixels(fissure)) {
       if (!riftTiles.has(pixel.tile)) riftTiles.set(pixel.tile, []);
-      riftTiles.get(pixel.tile).push(pixel);
+      riftTiles.get(pixel.tile)!.push(pixel);
     }
   }
   riftTilesFor = signature;
@@ -410,8 +428,8 @@ function riftsByTile() {
 // small stone, lit on top and shaded below. All kept off soil and water, and stones away from the tile's edges, as
 // a tile is repainted on its own when its grass changes.
 const STONES = 0.11;
-function drawBarren(i, j) {
-  const bare = (u, v) => dry(u, v) && !(nearSoil(i, j) && soilness(u, v) >= SOIL_FADE);
+function drawBarren(i: number, j: number): void {
+  const bare = (u: number, v: number): boolean => dry(u, v) && !(nearSoil(i, j) && soilness(u, v) >= SOIL_FADE);
   const sandy = hash(Math.floor(i / 3), Math.floor(j / 3), world.seed + 18) * 0.6 + hash(i, j, world.seed + 19) * 0.4;
   const specks = 3 + Math.floor(sandy * 6);
   for (let k = 0; k < specks; k++) {
@@ -438,7 +456,7 @@ function drawBarren(i, j) {
   if (!wide) { dot(x, y, stoneLit); }
 }
 
-function drawSpire(i, j) {
+function drawSpire(i: number, j: number): void {
   const [x, y] = iso(i + 0.5, j + 0.5);
   const height = 12 + hash(i, j, world.seed + 16) * 20, width = 4 + hash(i, j, world.seed + 17) * 3;
   polygon([[x - width, y], [x + width, y], [x, y - height]], spireLight);
@@ -450,32 +468,43 @@ function drawSpire(i, j) {
 // door, drawn each frame (render.js), which takes the door's shape from campTentDoor.
 // A ridge tent of canvas, a wall tent (low walls under a pitched roof), a round tent of patched hides and a lean-to,
 // a tarp on poles sloping from a high back to the ground, open at its end.
-export const TENT_MODELS = ['ridge', 'wall', 'hide', 'lean'];
+export const TENT_MODELS = ['ridge', 'wall', 'hide', 'lean'] as const;
+export type TentModel = typeof TENT_MODELS[number];
 // Chosen by the tent's place, not stored, so a loaded game, a redraw and the candles all agree
-export const campTentModel = (i, j, k) => TENT_MODELS[Math.floor(hash(i * 3 + k, j, 4100) * TENT_MODELS.length)];
+export const campTentModel = (i: number, j: number, k: number): TentModel => TENT_MODELS[Math.floor(hash(i * 3 + k, j, 4100) * TENT_MODELS.length)];
 const CAMP_RIDGE = 13, WALL_HEIGHT = 5, WALL_PEAK = 12, HIDE_HEIGHT = 11, LEAN_HEIGHT = 12;
 const hideColors = ['#6b5040', '#5e4a3c', '#74563e'].map(rgb), hidePatch = rgb('#8a6c4e'), hideStitch = rgb('#a88a64');
 // A point on a small tent: `along` its ridge from the back end, `across` it from the far side, `up` in pixels
-function campTentPoint(tent, along, across, up = 0) {
+// A small tent where it stands: its corner in the cave (ci, cj), its i and j extent, and whether its ridge runs along j
+export interface PlacedTent {
+  ci: number;
+  cj: number;
+  length: number;
+  depth: number;
+  alongJ: boolean;
+}
+// A point on a small tent as campTentPoint gives it, for one tent
+type TentPoint = (along: number, across: number, up?: number) => Point;
+function campTentPoint(tent: PlacedTent, along: number, across: number, up = 0): Point {
   return tent.alongJ ? iso(tent.ci + across, tent.cj + along, up) : iso(tent.ci + along, tent.cj + across, up);
 }
-const tentLength = tent => (tent.alongJ ? tent.depth : tent.length), tentWidth = tent => (tent.alongJ ? tent.length : tent.depth);
+const tentLength = (tent: PlacedTent): number => (tent.alongJ ? tent.depth : tent.length), tentWidth = (tent: PlacedTent): number => (tent.alongJ ? tent.length : tent.depth);
 // The round tent's cross-section: a half ellipse over its width, sampled from the far side to the near side
 const HIDE_STEPS = 8;
-const hideProfile = width => Array.from({ length: HIDE_STEPS + 1 }, (_, n) => {
+const hideProfile = (width: number): Point[] => Array.from({ length: HIDE_STEPS + 1 }, (_, n): Point => {
   const t = n / HIDE_STEPS;
   return [t * width, HIDE_HEIGHT * Math.sqrt(Math.max(0, 1 - (2 * t - 1) ** 2))];
 });
 // The door in the near end, as a convex outline in cave pixels: it starts and ends on the ground
-export function campTentDoor(tent, model) {
+export function campTentDoor(tent: PlacedTent, model: TentModel): Point[] {
   const length = tentLength(tent), width = tentWidth(tent);
-  const at = (across, up) => campTentPoint(tent, length, across, up);
+  const at = (across: number, up: number): Point => campTentPoint(tent, length, across, up);
   if (model === 'wall') return [at(width * 0.3, 0), at(width * 0.3, WALL_HEIGHT + 1), at(width / 2, WALL_PEAK * 0.72), at(width * 0.7, WALL_HEIGHT + 1), at(width * 0.7, 0)];
   if (model === 'hide') return [at(width * 0.3, 0), at(width * 0.3, HIDE_HEIGHT * 0.45), at(width * 0.42, HIDE_HEIGHT * 0.66), at(width * 0.58, HIDE_HEIGHT * 0.66), at(width * 0.7, HIDE_HEIGHT * 0.45), at(width * 0.7, 0)];
   if (model === 'lean') return [at(width * 0.1, 0), at(width * 0.1, LEAN_HEIGHT * 0.78), at(width * 0.78, 0)];
   return [at(width * 0.28, 0), at(width / 2, CAMP_RIDGE * 0.62), at(width * 0.72, 0)];
 }
-function drawCampground(i, j, campground) {
+function drawCampground(i: number, j: number, campground: Campground): void {
   const variant = campground.variant;
   const tents = campTentsOf(campground).map((place, k) => ({ ...place, k, ci: i + place.i, cj: j + place.j }));
   // Back to front, so a tent further back never covers one in front of it (each tent's i and j extent are
@@ -484,7 +513,7 @@ function drawCampground(i, j, campground) {
   for (const tent of tents) {
     const model = campTentModel(i, j, tent.k);
     const color = model === 'hide' ? hideColors[(variant + tent.k) % hideColors.length] : canvasColors[(variant + tent.k) % canvasColors.length];
-    const at = (along, across, up) => campTentPoint(tent, along, across, up);
+    const at: TentPoint = (along, across, up) => campTentPoint(tent, along, across, up);
     const length = tentLength(tent), width = tentWidth(tent), door = campTentDoor(tent, model);
     if (model === 'ridge') drawRidgeTent(at, length, width, color);
     if (model === 'wall') drawWallTent(at, length, width, color);
@@ -493,7 +522,7 @@ function drawCampground(i, j, campground) {
     polygon(door, shade(color, model === 'lean' ? 0.3 : 0.42));
   }
 }
-function drawRidgeTent(at, length, width, color) {
+function drawRidgeTent(at: TentPoint, length: number, width: number, color: Color): void {
   const middle = width / 2;
   polygon([at(0, 0), at(length, 0), at(length, middle, CAMP_RIDGE), at(0, middle, CAMP_RIDGE)], shade(color, 0.8));
   polygon([at(0, middle, CAMP_RIDGE), at(length, middle, CAMP_RIDGE), at(length, width), at(0, width)], color);
@@ -506,7 +535,7 @@ function drawRidgeTent(at, length, width, color) {
     dot(x, y - 1, logDark); dot(x, y - 2, logDark);
   }
 }
-function drawWallTent(at, length, width, color) {
+function drawWallTent(at: TentPoint, length: number, width: number, color: Color): void {
   const middle = width / 2, eave = 0.07;
   polygon([at(0, 0, WALL_HEIGHT), at(length, 0, WALL_HEIGHT), at(length, middle, WALL_PEAK), at(0, middle, WALL_PEAK)], shade(color, 0.78));
   polygon([at(0, width, 0), at(length, width, 0), at(length, width, WALL_HEIGHT), at(0, width, WALL_HEIGHT)], shade(color, 0.9));
@@ -520,7 +549,7 @@ function drawWallTent(at, length, width, color) {
   const [cornerX, cornerY] = at(length, width + eave, WALL_HEIGHT - 1), [pegX, pegY] = at(length + 0.05, width + 0.12, 0);
   for (let t = 0; t <= 1; t += 0.15) dot(cornerX + (pegX - cornerX) * t, cornerY + (pegY - cornerY) * t, logDark);
 }
-function drawHideTent(at, length, width, color, seed) {
+function drawHideTent(at: TentPoint, length: number, width: number, color: Color, seed: number): void {
   const profile = hideProfile(width), half = HIDE_STEPS / 2;
   for (let n = 0; n < HIDE_STEPS; n++) {
     const [a0, z0] = profile[n], [a1, z1] = profile[n + 1];
@@ -543,7 +572,7 @@ function drawHideTent(at, length, width, color, seed) {
   const [x, y] = at(length, width / 2, HIDE_HEIGHT);
   dot(x - 1, y - 1, logDark); dot(x + 1, y - 1, logDark); dot(x - 2, y - 2, logDark); dot(x + 2, y - 2, logDark);
 }
-function drawLeanTo(at, length, width, color) {
+function drawLeanTo(at: TentPoint, length: number, width: number, color: Color): void {
   // The tarp, sagging a little between its poles, then the open end with the dark inside
   polygon([at(0, 0, LEAN_HEIGHT), at(length, 0, LEAN_HEIGHT), at(length, width, 0), at(0, width, 0)], color);
   for (let t = 0.12; t < 1; t += 0.1) dot(...at(length / 2, t * width, LEAN_HEIGHT * (1 - t) - 1), shade(color, 0.86));
@@ -570,10 +599,10 @@ const pennantColors = {
   coal: [rgb('#4a4650'), rgb('#26222a')],
   swords: [rgb('#c8d4e4'), rgb('#7a8aa0')], tools: [rgb('#d0904a'), rgb('#8a5a2a')],
 };
-function drawStockpile(i, j, pile) {
+function drawStockpile(i: number, j: number, pile: Pile): void {
   const bi = i + PILE_EDGE, bj = j + PILE_EDGE;
   polygon([iso(bi, bj), iso(bi + PILE_INNER, bj), iso(bi + PILE_INNER, bj + PILE_INNER), iso(bi, bj + PILE_INNER)], pileGround);
-  const post = (a, b, height = 6) => { const [x, y] = iso(bi + a, bj + b); for (let h = 0; h < height; h++) dot(x, y - h, h === height - 1 ? log : logDark); };
+  const post = (a: number, b: number, height = 6): void => { const [x, y] = iso(bi + a, bj + b); for (let h = 0; h < height; h++) dot(x, y - h, h === height - 1 ? log : logDark); };
   post(0, 0, 11); post(PILE_INNER, 0); post(0, PILE_INNER);
   // The pennant, flying from the top of the back post
   const [px, py] = iso(bi, bj), [light, dark] = pennantColors[pile.holds];
@@ -586,7 +615,7 @@ function drawStockpile(i, j, pile) {
   post(PILE_INNER, PILE_INNER);
 }
 
-function drawBundles(bi, bj, stalks) {
+function drawBundles(bi: number, bj: number, stalks: number): void {
   const start = (PILE_INNER - BUNDLE_LENGTH) / 2;
   for (const [across, layer] of pileSlots.slice(0, stalks)) {
     // A bundle lies along i: a dark underside, a lighter top, and the buds at its front end
@@ -604,7 +633,7 @@ function drawBundles(bi, bj, stalks) {
 // A field: dark, dug soil in furrows along i. The crop on it is drawn each frame (drawCrop), as it grows.
 const soil = rgb('#3a2b20'), furrow = rgb('#2a1f17'), ridgeOfSoil = rgb('#4a3829');
 const FIELD_EDGE = 0.1, FURROWS = 5;
-function drawField(i, j) {
+function drawField(i: number, j: number): void {
   const fi = i + FIELD_EDGE, fj = j + FIELD_EDGE, inner = FIELD_SIZE - 2 * FIELD_EDGE;
   polygon([iso(fi, fj), iso(fi + inner, fj), iso(fi + inner, fj + inner), iso(fi, fj + inner)], soil);
   for (let k = 0; k < FURROWS; k++) {
@@ -631,36 +660,36 @@ const potatoSlots = [
   [-0.25, 0, 2], [0.25, 0, 2],
 ];
 // Potatoes, iron bars or tools, heaped 3 x 3, 2 x 2 and 2 like potatoes; draw(x, y) draws one at its foot
-function heap(bi, bj, count, draw) {
+function heap(bi: number, bj: number, count: number, draw: (x: number, y: number) => void): void {
   const middle = PILE_INNER / 2;
   // Back to front within each layer, bottom layer first
   const shown = potatoSlots.slice(0, count).sort((p, q) => p[2] - q[2] || (p[0] + p[1]) - (q[0] + q[1]));
   for (const [a, b, layer] of shown) draw(...iso(bi + middle + a * POTATO_SPACING, bj + middle + b * POTATO_SPACING, layer * POTATO_HEIGHT + 1));
 }
-function drawPotato(x, y) {
+function drawPotato(x: number, y: number): void {
   dot(x - 1, y, potatoDark); dot(x, y, potatoDark); dot(x + 1, y, potatoDark);
   dot(x - 1, y - 1, potatoLight); dot(x, y - 1, potatoLight); dot(x + 1, y - 1, potatoDark);
 }
 // An iron bar: dark sides, a lighter top
 const ironDark = rgb('#3d3a44'), ironMid = rgb('#625e6a'), ironLight = rgb('#9a96a2');
-function drawIngot(x, y) {
+function drawIngot(x: number, y: number): void {
   for (let dx = -1; dx <= 2; dx++) dot(x + dx, y, dx === 2 ? ironDark : ironMid);
   for (let dx = -1; dx <= 1; dx++) dot(x + dx, y - 1, ironLight);
 }
 // A lump of coal: black, with a glint of sheen on top
-function drawCoalLump(x, y) {
+function drawCoalLump(x: number, y: number): void {
   dot(x - 1, y, coalBlack); dot(x, y, coalBlack); dot(x + 1, y, coalBlack);
   dot(x - 1, y - 1, coalDark); dot(x, y - 1, coalSheen); dot(x + 1, y - 1, coalDark);
 }
 // A hammer lying on its side: a wooden handle, an iron head
 const handle = rgb('#8a6a42');
-function drawTool(x, y) {
+function drawTool(x: number, y: number): void {
   dot(x - 1, y, handle); dot(x, y, handle); dot(x + 1, y - 1, handle);
   dot(x + 1, y - 2, ironLight); dot(x + 2, y - 2, ironMid); dot(x + 2, y - 1, ironDark);
 }
 // Swords laid side by side along i, in layers like bundles: a bright blade, a dark guard and a wooden grip
 const blade = rgb('#c8d4e4'), bladeShade = rgb('#7a8aa0');
-function drawSwords(bi, bj, swords) {
+function drawSwords(bi: number, bj: number, swords: number): void {
   const start = (PILE_INNER - BUNDLE_LENGTH) / 2;
   for (const [across, layer] of pileSlots.slice(0, swords)) {
     const z = layer * LAYER_HEIGHT + 1;
@@ -685,13 +714,13 @@ const shaftWall = rgb('#4a3f36'), shaftWallDeep = rgb('#2c2520'), cribLight = rg
 export const MINE_SHAFT = { a: 0.42, b: 0.42, n: 0.92, rim: 3, inset: 0.13, top: 12 };
 // Whether a cave pixel lies in the shaft's open mouth, and how far in from its back walls (in tiles): the walls
 // show at the back and the rest is dark
-export function inShaftMouth(i, j, x, y) {
+export function inShaftMouth(i: number, j: number, x: number, y: number): number {
   const { a, b, n, rim, inset } = MINE_SHAFT;
   const across = (x + 0.5 - OX) / HALF_W, down = (y + 0.5 + rim - OY) / HALF_H;
   const ti = (down + across) / 2 - i - a - inset, tj = (down - across) / 2 - j - b - inset, size = n - 2 * inset;
   return ti >= 0 && tj >= 0 && ti <= size && tj <= size ? Math.min(ti, tj) : -1;
 }
-function drawMine(i, j, mine) {
+function drawMine(i: number, j: number, mine: Mine): void {
   const { a, b, n, rim, inset, top } = MINE_SHAFT;
   const a0 = i + a, b0 = j + b, middle = b0 + n / 2;
   // The spoil heap: rubble brought up, in a low mound at the left corner, lit from the top left
@@ -702,8 +731,8 @@ function drawMine(i, j, mine) {
     dot(hx + dx, hy + dy, noise < 0.12 ? stoneLit : dx + dy * 1.4 < -3 ? stoneLit : dx - dy > 6 ? stoneShade : noise > 0.85 ? stoneShade : stoneBody);
   }
   // A post with a strut braced against it from outside, each a pair of pixels wide
-  const post = (pi, pj, height) => { const [x, y] = iso(pi, pj); for (let h = 0; h < height; h++) { dot(x, y - h, logDark); dot(x + 1, y - h, h % 5 === 2 ? logDark : log); } };
-  const strut = (from, to) => {
+  const post = (pi: number, pj: number, height: number): void => { const [x, y] = iso(pi, pj); for (let h = 0; h < height; h++) { dot(x, y - h, logDark); dot(x + 1, y - h, h % 5 === 2 ? logDark : log); } };
+  const strut = (from: [number, number, number], to: [number, number, number]): void => {
     const [x0, y0] = iso(...from), [x1, y1] = iso(...to), steps = Math.ceil(Math.hypot(x1 - x0, y1 - y0));
     for (let t = 0; t <= steps; t++) dot(x0 + (x1 - x0) * t / steps, y0 + (y1 - y0) * t / steps, logDark);
   };
@@ -714,7 +743,7 @@ function drawMine(i, j, mine) {
   for (let dx = -3; dx <= 0; dx++) dot(px + dx, py, logDark);
   dot(px - 3, py + 1, lanternFrame); dot(px - 4, py + 2, lanternFrame); dot(px - 2, py + 2, lanternFrame); dot(px - 3, py + 3, lanternFrame); dot(px - 3, py + 2, rgb('#4a3a28'));
   // The collar: logs laid round the shaft, their top as a rim, two courses showing on the near sides
-  const corner = (u, v, z) => iso(a0 + u, b0 + v, z);
+  const corner = (u: number, v: number, z: number): Point => iso(a0 + u, b0 + v, z);
   polygon([corner(0, 0, rim), corner(n, 0, rim), corner(n, n, rim), corner(0, n, rim)], log);
   polygon([corner(0, n, 0), corner(n, n, 0), corner(n, n, rim), corner(0, n, rim)], logDark);
   polygon([corner(n, 0, 0), corner(n, n, 0), corner(n, n, rim), corner(n, 0, rim)], shade(logDark, 0.8));
@@ -751,9 +780,9 @@ function drawMine(i, j, mine) {
 // and sparks are drawn each frame, see drawForgeGlow in render.js), a chimney at the back, an anvil in front
 const forgeTop = rgb('#5a5560'), forgeLeft = rgb('#3e3a44'), forgeRight = rgb('#2e2b34'), mouth = rgb('#e8742a'), mouthCore = rgb('#ffd25a');
 export const FORGE_MOUTH = { a: 0.75, b: 1.35, z: 4 };
-function drawForge(i, j) {
+function drawForge(i: number, j: number): void {
   const a0 = i + 0.15, b0 = j + 0.15, n = 1.2, h = 16;
-  const block = (u, v, size, height, z = 0) => {
+  const block = (u: number, v: number, size: number, height: number, z = 0): void => {
     polygon([iso(u, v + size, z + height), iso(u + size, v + size, z + height), iso(u + size, v + size, z), iso(u, v + size, z)], forgeLeft);
     polygon([iso(u + size, v, z + height), iso(u + size, v + size, z + height), iso(u + size, v + size, z), iso(u + size, v, z)], forgeRight);
     polygon([iso(u, v, z + height), iso(u + size, v, z + height), iso(u + size, v + size, z + height), iso(u, v + size, z + height)], forgeTop);
@@ -784,9 +813,9 @@ function drawForge(i, j) {
 const plankTop = rgb('#7a5a3a'), plankLeft = rgb('#5c3a22'), plankRight = rgb('#4a2e1c');
 const awningRed = rgb('#9a3a2c'), awningCream = rgb('#d8c8a0'), crate = rgb('#8a6a42'), crateDark = rgb('#5c4428');
 const POST_EDGE = 0.25, POST_INNER = POST_SIZE - 2 * POST_EDGE, COUNTER_HEIGHT = 6, AWNING_BACK = 19, AWNING_DROP = 3, STRIPES = 6;
-function drawPost(i, j) {
+function drawPost(i: number, j: number): void {
   const a0 = i + POST_EDGE, b0 = j + POST_EDGE, n = POST_INNER, h = COUNTER_HEIGHT;
-  const pole = (a, b, from) => { const [x, y] = iso(a0 + a, b0 + b); const top = AWNING_BACK - AWNING_DROP * (a + b) / n; for (let z = from; z < top; z++) dot(x, y - z, z % 6 === 3 ? logDark : log); };
+  const pole = (a: number, b: number, from: number): void => { const [x, y] = iso(a0 + a, b0 + b); const top = AWNING_BACK - AWNING_DROP * (a + b) / n; for (let z = from; z < top; z++) dot(x, y - z, z % 6 === 3 ? logDark : log); };
   pole(0, 0, h); pole(n, 0, h); pole(0, n, h);
   // The counter
   polygon([iso(a0, b0 + n, h), iso(a0 + n, b0 + n, h), iso(a0 + n, b0 + n, 0), iso(a0, b0 + n, 0)], plankLeft);
@@ -801,18 +830,18 @@ function drawPost(i, j) {
   for (let dx = -2; dx <= 2; dx++) for (let dy = -4; dy <= 0; dy++) dot(cx + dx, cy + dy, dy === -4 || dx === 2 ? crateDark : crate);
   for (const [u, v] of [[0.7, 0.5], [0.55, 0.75]]) {
     const [sx, sy] = iso(a0 + n * u, b0 + n * v, h);
-    for (const [dx, dy, color] of [[-1, 0, sackShade], [0, 0, sackShade], [1, 0, sackShade], [-1, -1, sackBody], [0, -1, sackBody], [1, -1, sackShade], [0, -2, sackBody]]) dot(sx + dx, sy + dy, color);
+    for (const [dx, dy, color] of [[-1, 0, sackShade], [0, 0, sackShade], [1, 0, sackShade], [-1, -1, sackBody], [0, -1, sackBody], [1, -1, sackShade], [0, -2, sackBody]] satisfies [number, number, Color][]) dot(sx + dx, sy + dy, color);
   }
   pole(n, n, 0);
   // The awning, a little wider than the poles, in stripes running down its slope
-  const over = 0.12, z = (u, v) => AWNING_BACK - AWNING_DROP * ((u - a0) + (v - b0)) / n;
+  const over = 0.12, z = (u: number, v: number): number => AWNING_BACK - AWNING_DROP * ((u - a0) + (v - b0)) / n;
   const u0 = a0 - over, u1 = a0 + n + over, v0 = b0 - over, v1 = b0 + n + over;
   for (let k = 0; k < STRIPES; k++) {
     const ua = u0 + (u1 - u0) * k / STRIPES, ub = u0 + (u1 - u0) * (k + 1) / STRIPES;
     polygon([iso(ua, v0, z(ua, v0)), iso(ub, v0, z(ub, v0)), iso(ub, v1, z(ub, v1)), iso(ua, v1, z(ua, v1))], k % 2 ? awningCream : awningRed);
   }
   // The fringe: scallops hanging from both front edges
-  const fringe = (fromU, fromV, toU, toV) => {
+  const fringe = (fromU: number, fromV: number, toU: number, toV: number): void => {
     const [x0] = iso(fromU, fromV), [x1] = iso(toU, toV), steps = Math.round(Math.abs(x1 - x0));
     for (let t = 0; t <= steps; t++) {
       const u = fromU + (toU - fromU) * t / steps, v = fromV + (toV - fromV) * t / steps, [x, y] = iso(u, v, z(u, v));
@@ -825,7 +854,7 @@ function drawPost(i, j) {
   fringe(u1, v0, u1, v1);
 }
 
-function drawFirePit(i, j) {
+function drawFirePit(i: number, j: number): void {
   const [x, y] = iso(i + 0.5, j + 0.5);
   for (let k = 0; k < 8; k++) {
     const angle = k / 8 * Math.PI * 2;
@@ -842,7 +871,7 @@ function drawFirePit(i, j) {
 export const BRAZIER_BOWL = 7;  // how high the bowl's rim stands, in pixels: the flames start there
 // Blackened iron, darker than the floor even in its own glow, so the bowl stands out against the lit ground
 const brazierIron = rgb('#1c1a20'), brazierEdge = rgb('#4a4652'), brazierRim = rgb('#7a7682');
-function drawBrazier(i, j) {
+function drawBrazier(i: number, j: number): void {
   const [x, y] = iso(i + 0.5, j + 0.5);
   // The legs: back one first, then the two in front, splayed out at the foot
   for (const [dx, dy] of [[0, -2], [-4, 1], [4, 1]]) {
@@ -859,8 +888,8 @@ function drawBrazier(i, j) {
 
 // A large object is drawn once its frontmost tile comes up, after the floor beneath it: the anchor of the
 // object to draw at each such tile
-function objectsByFrontTile() {
-  const drawAt = new Map();
+function objectsByFrontTile(): Map<TileKey, TileKey> {
+  const drawAt = new Map<TileKey, TileKey>();
   for (const [key, object] of world.objects) {
     const [length, depth] = footprint(object);
     drawAt.set(key + (length - 1) * MAP + depth - 1, key);
@@ -870,7 +899,7 @@ function objectsByFrontTile() {
 
 // Everything drawn at one tile: the wall, or the floor with its grass, a stalagmite, and the object whose
 // frontmost tile it is
-function drawTile(i, j, drawAt) {
+function drawTile(i: number, j: number, drawAt: Map<TileKey, TileKey>): void {
   const raised = depthOf(i, j), key = keyOf(i, j);
   if (world.tiles[i][j] === WALL) {
     drawingDepth = raised; drawingOwner = key + 1;
@@ -885,7 +914,7 @@ function drawTile(i, j, drawAt) {
   if (world.spires.has(key)) { drawingOwner = key + 1; drawSpire(i, j); drawingOwner = 0; }
   const anchor = drawAt.get(key);
   if (anchor === undefined) return;
-  const object = world.objects.get(anchor), [ai, aj] = tileOf(anchor);
+  const object = world.objects.get(anchor)!, [ai, aj] = tileOf(anchor);
   drawingObject = true;
   if (object.type === 'tent') drawCampground(ai, aj, object);
   if (object.type === 'fire') drawFirePit(ai, aj);
@@ -903,7 +932,7 @@ function drawTile(i, j, drawAt) {
 // Clear the clip rectangle and draw every tile whose drawing may reach into it, back to front, so nearer things
 // cover farther ones. Tiles are visited by diagonal rows (i + j, which is how far down the screen a tile sits)
 // and within a row by i - j (how far across); only rows and columns that can reach the rectangle are visited.
-function drawClipped(drawAt) {
+function drawClipped(drawAt: Map<TileKey, TileKey>): void {
   const { left, top, right, bottom } = clip, empty = pack(background);
   if (left === 0 && right === SW) {
     staticBuffer.fill(empty, top * SW, bottom * SW);
@@ -930,7 +959,7 @@ function drawClipped(drawAt) {
   }
 }
 
-export function buildStatic() {
+export function buildStatic(): void {
   Object.assign(clip, { left: 0, top: 0, right: SW, bottom: SH });
   drawClipped(objectsByFrontTile());
 }
@@ -939,7 +968,7 @@ export function buildStatic() {
 // went or changed its look: only the pixels the object could ever have drawn, but with everything else that
 // reaches into them, so the result is the same as building the whole layer again.
 const OBJECT_HEIGHT = 32;  // more than the tallest object (a tent's ridge and poles, 26 px)
-export function redrawAreas(areas) {
+export function redrawAreas(areas: Iterable<Footprint>): void {
   const drawAt = objectsByFrontTile();
   for (const { i, j, length, depth } of areas) {
     clip.left = Math.max(0, Math.floor(iso(i, j + depth)[0]) - 2);
