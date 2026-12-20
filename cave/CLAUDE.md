@@ -1148,6 +1148,26 @@ certain things. The colony stays the core of the game, and the protagonist gives
       ruins as it goes.
   - **Fire and technology:** quieter. Nothing dramatic is lost, but the path is bound to the economy: if the supply
     lines fail, so does it.
+- **Three endings (a possibility).** Each path has its own way to win, and each ends a different relationship to
+  light: up, shut, down.
+  - **Fire and technology: back to the surface.** Fire carries the light all the way to daylight. If the humans were
+    brought down long ago as the dwarves' workers, the surface is half a myth to them, and going up is going home.
+    It could start with a thin shaft of daylight found deep in the cave (see Ideas for next steps), and the way up
+    might be one the dwarves sealed, through the city's gate or the great hall. It tests what the path depends on: a
+    lit road from the camps to the way out, held long enough to bring the people up. Infrastructure, not a cutscene.
+    Hopeful.
+  - **Magic: seal the rifts,** the last of them the pit (see above). The player stays, in a cave that is now theirs.
+    A dark victory.
+  - **Symbiosis: back through the rifts,** to where the damp comes from. The rifts become doors instead of wounds.
+    The player calms the damp, the opposite of magic's escalation, until a rift (perhaps the pit, which magic seals
+    and symbiosis walks through) opens wide enough, and leads those who followed through it. Strange and bittersweet:
+    they leave the human world.
+  - **The long middle is the game.** The endings give it a direction, not a replacement. Each is built from what the
+    player already does (lit roads and supply lines, calmed ground and followers, a stronghold and its raids), with
+    no end-game minigame. The goal shows early (a shaft of daylight, the pit, a rift that is somehow different) and
+    takes most of a game to reach. It waits and doesn't push: a player who only wants to keep building can. Every
+    feature is still judged by whether it makes the colony more interesting to run. The places the endings need (a
+    shaft or a sealed stair, the pit or one special rift) would come from the seed like the ruins, far from the start.
 - **Powers, if any, come later and stay few.** Ideas so far, at most one per path to start: magic, the protagonist
   casts (costs disturbance); symbiosis, a pack of lurkers follows them (costs light: the pack scatters in it); fire,
   the protagonist carries light where there is none, such as flares or a lamp's flash (costs goods). All three prices
