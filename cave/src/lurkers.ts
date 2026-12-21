@@ -81,7 +81,7 @@ const HUNT_SPEED = 0.001, HUNTERS = 3;
 // caravans alone for CALM_SECONDS. A caravan isn't struck again within STRUCK_GAP of the last time, and never in the
 // light of a camp or vent. So a short trip through the dark is rarely touched, and a long one runs a real risk.
 const STALKS_WITHIN = 14, PACK = 3, PACK_CLOSE = 6;
-const STALK_SPEED = 0.0009, STRIKE_SPEED = 0.0016;
+const STALK_SPEED = 0.00135, STRIKE_SPEED = 0.0016;
 export const STRIKE_HARM = 0.34, STRIKE_TAKES = 0.3;
 const STRIKES_WITHIN = 0.8, STRIKE_GIVES_UP = 8000, STRUCK_GAP = 20000, CALM_SECONDS = [60, 120];
 // In the dark, or in no more light than a lantern's: where a caravan can be struck, and where a striking lurker may run

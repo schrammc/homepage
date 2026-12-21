@@ -237,14 +237,14 @@ the light pass, the halos around flames and the tent candles dithered against th
   plots of dark, crumbly earth in open ground, 4 to 6 on the cave of 168 × 168 (`SOIL_PATCHES`), ovals with a
   rough edge (`SOIL_RADII`), 23–39 tiles with room for 4 to 8 fields each, at least 32 tiles apart where that can
   be had (`SOIL_APART`), and only where most of the oval is open ground. Never on a mushroom bed, a stalagmite or
-  beside water; crumbs of fewer than 8 tiles that the rough edge cuts off are dropped. One field feeds one tent, so
+  beside water; crumbs of fewer than 8 tiles that the rough edge cuts off are dropped. One field feeds four or five people, so
   the soil sets how big a settlement can grow and where one is worth founding, and finding it is a reason to
   explore. Until December 2026 there were 8 to 14 small patches of 1 to 5 fields: a camp could be founded beside
   almost any of them, which made sprawl easy, and there was no room for farming to grow into. It is a layer over
   the floor, not a tile of its own: walking, building and light treat it as floor, and it follows from the seed, so
   saves don't store it. Nothing promises soil near the start (the first fire once always had a small patch beside
   it): the game begins with an exploration party, and finding a plot to found the first camp by is its first task
-  (8–42 tiles from the start on eleven caves; its lantern lasts for about 140 tiles of walking). The starting base
+  (8–42 tiles from the start on eleven caves; its lantern lasts for about 210 tiles of walking). The starting base
   keeps off soil unless nothing else fits. Drawn like the shore: soil blended between tile centres plus
   noise fixed to the world, dithered into the floor, in two shades with crumbs and clods; in the dark it shows as a
   darker blob.
@@ -544,7 +544,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   the last beds first; refused while it has fewer than three living there), set out from a lit tile in its range. The
   game's first party is three people from nowhere.
   Click a party to choose it (or let go of it), click a tile to send it there: it finds its own way, through the dark
-  as through the light, at 0.6 tiles a second (a lurker hunts at 1). Enter founds a camp where it stands
+  as through the light, at 0.9 tiles a second (a lurker hunts at 1; 0.6 until December 2026, which felt slow). Enter founds a camp where it stands
   (`foundCamp` in `simulation.ts`): a fire on the best open tile within two of it (open ground, beds near, as close
   as that allows, off soil), then a campground where the party's three people live, a stockpile with its 14 stalks and
   another with its 10 potatoes, placed as the starting base (`buildStartingBase` with `supplies` and `residents`); the
@@ -567,8 +567,8 @@ the light pass, the halos around flames and the tent candles dithered against th
   potatoes, so the first field is the first job (the starting base had 15).
 - **Protagonist and opening** (`protagonist.ts`, `scenes.ts`, December 2026; a first prototype of "A protagonist"
   below, without powers or path choices). The game starts with the protagonist alone where the first fire would have
-  stood, chosen: a click sends them, through the dark as through the light (0.8 tiles a second alone, a party's 0.6
-  with followers, 0.32 groping with their lantern out). Their lantern is a party's (4 minutes in the dark, filling in a
+  stood, chosen: a click sends them, through the dark as through the light (1.2 tiles a second alone, a party's 0.9
+  with followers, 0.48 groping with their lantern out). Their lantern is a party's (4 minutes in the dark, filling in a
   fire's or vent's light). With it out in the dark the lurkers hunt them like a lost party, but a catch is a blow, not
   the end: a quarter of their health (`PROTAGONIST_STRUCK`), the hunters run off, and no lurker strikes again for 15 s
   (`STRUCK_GAP`); health comes back in place light over two minutes. Four blows kill: standing still in the dark,
@@ -606,7 +606,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   or the other. A camp gives up to 20 of a kind (`STACK`), never so much that it keeps fewer than 10 (`KEEPS`), and
   never more than the other end has room for (its stockpiles for that kind). Only stalks and potatoes are kept
   back (`KEEPS` per kind); coal, iron, swords and tools go as they come. It loads what it takes
-  there from its own stores (nearest to its post first), walks at a party's pace (0.6 tiles a second) through the
+  there from its own stores (nearest to its post first), walks at a party's pace (0.9 tiles a second) through the
   dark as through the light, unloads into the other camp's stores (nearest to that post first), loads what it brings
   back by the same rules, and unloads at home. So it carries two kinds on one tour, one each way. What doesn't fit
   stays on the donkey, comes home with it, and goes in as soon as there is room; until then it doesn't set out. The
@@ -942,7 +942,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   caravan is struck (and how much was taken) or lost; its status shows its health.
   **Rest stops** (December 2026): struck down to half its health or less on the way (`REST_BELOW`), a caravan turns
   aside to the nearest lit ground of a camp that is no more than 12 steps of walking out of its way (`REST_DETOUR`:
-  the walk there and on to its goal at most that much longer than the walk to its goal; about 20 s more through the
+  the walk there and on to its goal at most that much longer than the walk to its goal; about 13 s more through the
   dark), puts out its lantern there, heals to full and goes on with the leg it broke off (`restStop`, `turnAside`,
   `goOn` in `caravans.ts`; `state: 'resting'`, `rest` names the camp and the leg). It keeps its goods: nothing is
   unloaded at a rest stop. Any camp will do, the one it just left too, when that is still within the detour. Where
@@ -953,7 +953,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   route is what keeps its caravans alive. With strikes of 25 % the rest stops made them safe everywhere (no caravan
   lost on routes of 78–106 steps with no camp between), so strikes went up to 34 %: three now kill, and the rest
   stop comes after the second.
-  Tuned with a test that runs a caravan for 40 minutes between two camps, replacing it when lost, on four caves, with
+  Tuned at the old pace of 0.6 tiles a second (at 0.9 a caravan spends a third less time in the dark, so the numbers below are now high) with a test that runs a caravan for 40 minutes between two camps, replacing it when lost, on four caves, with
   and without a third camp founded about half way: with no camp between, routes of 30–58 steps lost nothing
   (up to four strikes a round trip), 78–82 steps 7 of 30 round trips (0–60 % by cave), 99–106 steps 11 of 25 (0–71
   %); with a camp half way, none on any route. Strikes grow more frequent over a run, as the lurkers along a route

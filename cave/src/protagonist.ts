@@ -30,7 +30,7 @@ export interface Protagonist {
 }
 
 // Walking alone, a little faster than a party with its donkey; with followers, at their pace, so they keep up
-export const PROTAGONIST_SPEED = 0.0008;
+export const PROTAGONIST_SPEED = 0.0012;
 // In the dark with the lantern out they still walk, slowly, feeling their way: a lurker on the hunt is faster
 const GROPES = 0.4;
 // A lurker's strike, and how long the others leave them alone after one: four strikes kill, and between them there is

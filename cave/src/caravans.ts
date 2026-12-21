@@ -63,7 +63,7 @@ export const HEALS_SECONDS = 120;
 // Struck down to half its health or less on the way, a caravan stops at a lit camp along its way to heal to full
 // before it goes on: two more strikes on the same leg would be its end. Only a camp it reaches with at most
 // REST_DETOUR steps of walking more than the way it would have gone anyway, so it doesn't wander off its route
-// (at 0.6 tiles a second, about 20 s more through the dark); of those, the nearest. Where that is the camp it is
+// (at 0.9 tiles a second, about 13 s more through the dark); of those, the nearest. Where that is the camp it is
 // going to, it rests there: at the other post before it turns for home, at home as always.
 export const REST_BELOW = 0.5;
 const REST_DETOUR = 12;
