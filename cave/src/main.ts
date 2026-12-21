@@ -66,7 +66,7 @@ let chosenParty: Party | null = null;
 const CHOSEN_HINT = 'Click where the party should go. Enter founds a camp where it stands. Q lets go of it.';
 // Whether the protagonist is chosen: a click on the cave sends them there. They are chosen when a game starts.
 let heroChosen = false;
-const HERO_HINT = 'Click where you should go. Click yourself to let go.';
+const HERO_HINT = 'Click where you should go. Click yourself to let go. E finds you again.';
 
 
 // What each tool builds
@@ -260,6 +260,16 @@ function clickWhileInspecting(tile: TileSpot) {
 }
 
 const FOUNDED_HINT = 'a fire, a campground where the party\'s three people live, a stockpile with the 14 stalks they carried and another with their 10 potatoes. They need a field on soil before the food runs out; with food to spare and free beds, more people come in from the dark.';
+
+// E: the view jumps to the protagonist and chooses them, so they are found again after looking about the cave
+function findHero() {
+  const hero = world.protagonist;
+  if (!hero || hero.health <= 0) return;
+  selectTool('inspect', false);
+  heroChosen = true; chosenParty = null;
+  hint = HERO_HINT;
+  centerOn(hero.i - 0.5, hero.j - 0.5);
+}
 
 // Enter: the chosen party founds a camp where it stands, and the player names it
 // Enter pressed to hurry a scene along mustn't found a camp the moment it ends
@@ -1022,6 +1032,7 @@ addEventListener('keydown', event => {
   if (event.key === 'Escape') { if (openGroup()) closeGroup(); else if (objectMenu !== null) objectMenu = null; else openMenu('main'); return; }
   if (event.key === 'Enter') found();
   if (event.key === 'q' || event.key === 'Q') selectTool('inspect');
+  if (event.key === 'e' || event.key === 'E') findHero();
   if ((event.key === 'r' || event.key === 'R') && tool === 'tent') tentTurned = !tentTurned;
   if (event.key === 'f' || event.key === 'F') toggleSpeed();
   const entry = canBuild() ? TOOL_KEYS.get(event.key) : undefined;

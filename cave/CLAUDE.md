@@ -574,7 +574,8 @@ the light pass, the halos around flames and the tent candles dithered against th
   (`STRUCK_GAP`); health comes back in place light over two minutes. Four blows kill: standing still in the dark,
   about 70 s after the lantern went out on three caves. Their death ends the game. Drawn as a person a pixel taller in
   a hooded moss-green cloak, holding the lantern out on the side they face; hovering or choosing them shows bars for
-  the lantern and health. They don't gather, carry or build, and stay a unit of their own after founding.
+  the lantern and health. E centres the view on them and chooses them (with Inspect), wherever the player has
+  been looking. They don't gather, carry or build, and stay a unit of their own after founding.
   **The opening** (`placeOpening`, from random numbers of its own, so nothing else moved): the survivors' fire on open
   floor 22–32 steps of walking from the start (`FIRE_AT`), and on the way there, 8–12 steps out, a dead man on his side
   with his lantern out, his donkey beside him (`DEAD_AT`). The fire burns at 0.16 (`OPENING_FIRE_FUEL`), a small circle
