@@ -113,7 +113,7 @@ export interface Patch { i: number; j: number; dots: [number, number][]; green: 
 // A shore tile the red horns grow on, and where each horn stands within it
 export interface ShoreCap { i: number; j: number; size: number; flip: boolean; from: number }
 export interface ShoreTile { i: number; j: number; key: TileKey; caps: ShoreCap[] }
-export interface Fissure { id: number; lines: [number, number][][]; tiles: TileKey[]; surge: { start: number } }
+export interface Fissure { id: number; lines: [number, number][][]; tiles: TileKey[]; surge: { start: number; push: number } }
 
 export type Tally = Record<'harvested' | 'burned' | 'wasted' | 'stored' | 'fetched' | 'carriedInside' | 'dug' | 'eaten'
   | 'came' | 'left' | 'newcomersTaken' | 'peopleLost' | 'lurkersAte' | 'destroyed' | 'partiesLost' | 'traded' | 'mined'
@@ -125,7 +125,7 @@ const newTally = (): Tally => ({ harvested: 0, burned: 0, wasted: 0, stored: 0, 
 export interface Fallen {
   type: BuildingType | 'surge' | 'rift' | 'rest' | 'newcomer' | 'struck' | 'caravan' | 'left' | 'came';
   i: number; j: number;
-  settlement?: number; post?: TileKey; why?: string; taken?: number; leaving?: boolean;
+  settlement?: number; post?: TileKey; why?: string; taken?: number; leaving?: boolean; fires?: number;
 }
 
 export interface World {
@@ -916,7 +916,7 @@ export function growFissure(random: Random, i: number, j: number, firstSurge: nu
     id: world.nextFissure++,
     lines: lines.map(line => line.map(([a, b]): [number, number] => [round(a), round(b)])),
     tiles: [...taken],
-    surge: { start: firstSurge },
+    surge: { start: firstSurge, push: 0 },
   };
 }
 

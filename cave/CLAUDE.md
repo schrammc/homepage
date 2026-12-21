@@ -986,6 +986,15 @@ the light pass, the halos around flames and the tent candles dithered against th
   thins it by 0.1 a second (`THINS`): one fire's middle, about 1, barely holds back a surge; two fires overlapping
   do. A camp hears of a surge that can reach within 4 steps of its light when it starts to gather: "Blackdamp is
   rising near Mossnook" (the camp's name).
+  **Big camps draw it on** (December 2026, Christof): many fires close together held off any surge, so a big camp
+  was safe for good. Now a surge that starts to gather near a camp (lit ground within its reach and the warning's 4
+  steps) burning more than 10 fires and braziers (`PUSH_ABOVE`) is pushed by one for each past ten, at most 20
+  (`PUSH_MOST`): each reaches 3 % further (`REACH_PER_FIRE`) and rolls in 5 % faster (`RISE_PER_FIRE`, against the
+  light's thinning), fixed for that surge in `fissure.surge.push` and worked out again at the next one. Where camps
+  meet, the one burning most pushes. Its warning says so: "drawn on by its 16 fires". With a camp 9 steps from a
+  fissure at full reach, its fires kept full, on seed 424242 the surge took 69, 73 and 67 lit tiles from camps of
+  12, 16 and 20 fires, against 63, 49 and 37 without the push, so a bigger camp no longer loses less; on seed 7 47
+  and 54 against 34 and 17; on seed 99 rock kept the surge from reaching further either way.
   **What it does:** where it lies, 0.75 × its density of the summed light is gone (`DAMP_SWALLOWS` in `light.ts`,
   subtracted in `updateTileLight` and `inPlaceLight` and for the picture in `drownFrameLight`), so a tile counts as lit
   for every rule (work, building, growing, range, tents' 0.45, the lurkers' ground, a party's lantern filling) only if
@@ -1071,7 +1080,7 @@ the light pass, the halos around flames and the tent candles dithered against th
   the lurkers (their calm included), the fissures (new ones open during a game) with when the next opens, the
   blackdamp on every tile, the camps' names, the tally and what has been seen; about 390 KB, nearly all of it grass and blackdamp. Derived
   things (occupancy, light, ranges, the lurkers' fields, the static layer) are worked out again. A save names its
-  format (`dark-cave`) and version (`SAVE_VERSION`, 20 since the forge's two models, its `coal` and `vent`; 19 brought the protagonist and
+  format (`dark-cave`) and version (`SAVE_VERSION`, 21 since a surge's push; 20 brought the forge's `coal` and `vent`, 19 the protagonist and
   the opening, which are saved as they are). Since December 2026 only a save of the current version loads:
   saves aren't kept anywhere yet, so a change to the state raises `SAVE_VERSION` without steps to bring older saves
   up to date (until then there were such steps, from version 1 to 11). A save that isn't one, is of another

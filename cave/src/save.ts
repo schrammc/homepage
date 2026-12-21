@@ -27,7 +27,7 @@ import type { Newcomer } from './newcomers.ts';
 import type { Lurker } from './lurkers.ts';
 
 export const SAVE_FORMAT = 'dark-cave';
-export const SAVE_VERSION = 20;
+export const SAVE_VERSION = 21;
 
 // What isn't the world's but is saved with it, such as where the camera looks
 export type SaveExtra = Record<string, unknown>;

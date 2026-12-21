@@ -12,7 +12,7 @@
 //
 // Nothing here touches pixels: the fog and the fissures are drawn in static.js and render.js.
 
-import { world, MAP, WALL, keyOf, tileOf, walkable, growFissure, riftAllowed, rebuildRifts, rebuildOccupancy } from './world.ts';
+import { world, MAP, WALL, fires, keyOf, tileOf, walkable, growFissure, riftAllowed, rebuildRifts, rebuildOccupancy } from './world.ts';
 import type { Fissure, TileKey } from './world.ts';
 import { walkingDistances } from './paths.ts';
 import { holdingLight, placeLitAt } from './light.ts';
@@ -42,6 +42,13 @@ const THINS = 0.1;
 const OPENS_EVERY = [10, 15], OPENS_FROM = [10, 22], OPENS_APART = 12, MOST_FISSURES = 14;
 // A camp hears of a surge when it can reach this many steps past the camp's light
 const WARNS_WITHIN = 4;
+// Big camps draw it on (December 2026): a surge that starts near a camp burning more than PUSH_ABOVE fires and
+// braziers is pushed, by one for each fire past that (at most PUSH_MOST). Each reaches REACH_PER_FIRE further and
+// rolls in RISE_PER_FIRE faster, so a camp of many fires close together, whose light used to hold off any surge, has
+// to keep growing its light to hold it. Fixed when the surge starts to gather, in `surge.push`, so it doesn't jump.
+const PUSH_ABOVE = 10, PUSH_MOST = 20, REACH_PER_FIRE = 0.03, RISE_PER_FIRE = 0.05;
+// How far any surge can ever reach: what the spreads are worked out to
+const REACH_MOST = Math.ceil(REACH_AT_LAST * (1 + REACH_PER_FIRE * PUSH_MOST));
 
 const lerp = (from: number, to: number, share: number): number => from + (to - from) * share;
 const grown = (time: number): number => Math.min(1, time / GROWS_FOR);
@@ -55,7 +62,7 @@ export type SurgePhase = 'quiet' | 'gathering' | 'swelling' | 'holding' | 'ebbin
 export interface Surge { phase: SurgePhase; strength: number; gathering: number; reach: number; until?: number }
 
 export function surgeOf(fissure: Fissure, time: number = world.time): Surge {
-  const since = time - fissure.surge.start, reach = surgeReach(fissure.surge.start);
+  const since = time - fissure.surge.start, reach = surgeReach(fissure.surge.start) * (1 + REACH_PER_FIRE * fissure.surge.push);
   if (since < 0) return { phase: 'quiet', strength: 0, gathering: 0, reach, until: -since };
   if (since < GATHERS) return { phase: 'gathering', strength: 0, gathering: since / GATHERS, reach };
   if (since < GATHERS + SWELLS) return { phase: 'swelling', strength: smooth((since - GATHERS) / SWELLS), gathering: 1, reach };
@@ -76,7 +83,7 @@ function spreadOf(fissure: Fissure): Spread {
   const cacheKey = `${world.seed} ${fissure.id} ${fissure.tiles[0]}`;
   let spread = spreads.get(cacheKey);
   if (spread) return spread;
-  const { cost, reached } = walkingDistances(fissure.tiles, REACH_AT_LAST + 1, open);
+  const { cost, reached } = walkingDistances(fissure.tiles, REACH_MOST + 1, open);
   spread = { keys: Int32Array.from(reached), distances: Float32Array.from(reached, key => cost[key]) };
   spreads.set(cacheKey, spread);
   return spread;
@@ -96,7 +103,8 @@ function touchedTiles(): Int32Array {
 
 // ---------- Each second ----------
 
-const breathed = new Float32Array(MAP * MAP);
+// What the fissures breathe out on each tile, and how fast the damp rises there (faster under a pushed surge)
+const breathed = new Float32Array(MAP * MAP), rises = new Float32Array(MAP * MAP);
 
 export function updateBlackdamp(): void {
   if (!world.fissures || Math.round(world.time / 100) % EVERY !== OFFSET) return;
@@ -113,9 +121,12 @@ function scheduleSurges(): void {
     if (since >= SURGE_LASTS) {
       const [low, high] = QUIET_AT_FIRST.map((first, k) => lerp(first, QUIET_AT_LAST[k], grown(world.time)));
       fissure.surge.start += SURGE_LASTS + (low + world.random() * (high - low)) * 60000;
+      fissure.surge.push = 0;
     } else if (since >= 0 && since < EVERY * 100) {
-      const camp = campWithin(fissure, surgeReach(fissure.surge.start) + WARNS_WITHIN);
-      if (camp !== null) world.fallen.push({ type: 'surge', settlement: camp, ...middleOf(fissure) });
+      const pushing = pushingCamp(fissure);
+      fissure.surge.push = pushing ? pushing.push : 0;
+      const camp = pushing?.settlement ?? campWithin(fissure, surgeOf(fissure).reach + WARNS_WITHIN);
+      if (camp !== null) world.fallen.push({ type: 'surge', settlement: camp, ...middleOf(fissure), ...(pushing ? { fires: pushing.fires } : {}) });
     }
   }
 }
@@ -132,26 +143,43 @@ function campWithin(fissure: Fissure, steps: number): number | null {
   return null;
 }
 
+// The camp near a fissure (lit ground within its surge's reach and the warning's) that pushes its surge hardest, with
+// its fires and braziers burning and the push, or null where no camp near burns more than PUSH_ABOVE
+function pushingCamp(fissure: Fissure): { settlement: number; fires: number; push: number } | null {
+  const { keys, distances } = spreadOf(fissure), steps = surgeReach(fissure.surge.start) + WARNS_WITHIN;
+  let best: { settlement: number; fires: number; push: number } | null = null;
+  for (const settlement of livingSettlements()) {
+    const burning = fires().filter(fire => fire.settlement === settlement && fire.fuel > 0).length;
+    if (burning <= PUSH_ABOVE || (best && burning <= best.fires)) continue;
+    const lit = settlementLit(settlement);
+    for (let k = 0; k < keys.length; k++) if (distances[k] <= steps && lit.has(keys[k])) {
+      best = { settlement, fires: burning, push: Math.min(PUSH_MOST, burning - PUSH_ABOVE) };
+      break;
+    }
+  }
+  return best;
+}
+
 // What every fissure breathes out now, then the damp on each tile follows it, and the light thins it
 function spreadDamp(seconds: number): void {
   const tiles = touchedTiles(), damp = world.damp;
-  for (const key of tiles) breathed[key] = 0;
+  for (const key of tiles) { breathed[key] = 0; rises[key] = RISES; }
   for (const fissure of world.fissures) {
-    const { strength, reach } = surgeOf(fissure), front = reach * strength;
+    const { strength, reach } = surgeOf(fissure), front = reach * strength, rise = RISES * (1 + RISE_PER_FIRE * fissure.surge.push);
     const { keys, distances } = spreadOf(fissure);
     for (let k = 0; k < keys.length; k++) {
       const distance = distances[k];
       let thickness = distance < HAZE_REACH ? HAZE * (1 - distance / HAZE_REACH) : 0;
       // A surge is thick most of the way out and thins at its edge
       if (distance < front) thickness = Math.max(thickness, Math.min(1, 1.4 * Math.sqrt(1 - distance / front)));
-      if (thickness > breathed[keys[k]]) breathed[keys[k]] = thickness;
+      if (thickness > breathed[keys[k]]) { breathed[keys[k]] = thickness; rises[keys[k]] = rise; }
     }
   }
   const held = holdingLight();
   let changed = false;
   for (const key of tiles) {
     const before = damp[key], goal = breathed[key];
-    let now = before < goal ? Math.min(goal, before + RISES * seconds) : Math.max(goal, before - CLEARS * seconds);
+    let now = before < goal ? Math.min(goal, before + rises[key] * seconds) : Math.max(goal, before - CLEARS * seconds);
     now = Math.max(0, now - THINS * held[key] * seconds);
     if (now < 0.005) now = 0;
     if (now !== before) { damp[key] = now; changed = true; }

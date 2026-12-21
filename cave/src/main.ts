@@ -842,7 +842,7 @@ function followParties() {
 // A caravan struck or brought down by lurkers since the last frame, from the simulation's notes, which the sound
 // takes after the frame is drawn
 function followCaravans() {
-  for (const { type, post, taken, settlement, leaving, why } of world.fallen) {
+  for (const { type, post, taken, settlement, leaving, why, fires } of world.fallen) {
     const name = postName(post) ?? 'a trading post';
     if (type === 'struck' && why === 'protagonist') hint = 'Lurkers struck you in the dark. Get to the light: it heals you and fills your lantern.';
     else if (type === 'struck' && why === 'protagonist-dead') hint = 'The lurkers struck you down in the dark.';
@@ -854,7 +854,7 @@ function followCaravans() {
     if (type === 'left') hint = `Someone left ${campName(settlement!)} for the dark: ${why === 'hungry' ? 'there was no food' : 'their tent is gone, and no other bed was free'}.`;
     // The blackdamp
     if (type === 'rift') hint = 'A rift has opened in the dark. Blackdamp breathes out of it.';
-    if (type === 'surge') hint = `Blackdamp is rising near ${campName(settlement!)}. Fires close together hold it back.`;
+    if (type === 'surge') hint = fires ? `Blackdamp is rising near ${campName(settlement!)}, drawn on by its ${fires} fires: the more past ten, the harder it pushes.` : `Blackdamp is rising near ${campName(settlement!)}. Fires close together hold it back.`;
     if (type === 'newcomer') hint = leaving ? `Lurkers took someone who was leaving ${campName(settlement!)}.` : `Lurkers took someone on the way to ${campName(settlement!)}.`;
   }
 }
