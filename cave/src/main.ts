@@ -806,10 +806,13 @@ function groupHint() {
   return `${toolHint(open.tools[open.highlight])} ${entry.key} again for the next, wait to choose it, or click one. Escape closes.`;
 }
 
+// Nothing can be built before the first camp: the HUD shows no tools and their keys do nothing until then
+const canBuild = () => world.objects.size > 0;
+
 // The HUD lies over the cave: what is under the pointer there is the HUD's, not the cave's
 function hudUnder(event: PointerEvent) {
   const { x, y } = viewAt(event.clientX, event.clientY);
-  return (objectMenu !== null && objectMenuAt(x, y, menuModel(objectMenu), VIEW_W)) || hudAt(x, y, VIEW_W, VIEW_H, openGroup());
+  return (objectMenu !== null && objectMenuAt(x, y, menuModel(objectMenu), VIEW_W)) || hudAt(x, y, VIEW_W, VIEW_H, openGroup(), canBuild());
 }
 
 // While inspecting, the hint line tells about the hovered object
@@ -937,7 +940,7 @@ const drawGame = (pixels: Uint8ClampedArray, width: number, height: number) => {
   drawBarkOver(pixels, width, height);
   followCaravans();
   const settlement = settlementShown();
-  drawHud(pixels, width, height, { tool, people: settlement === null ? null : bedsOf(settlement), stock: settlement === null ? 0 : stock(settlement), food: settlement === null ? 0 : food(settlement), settlement, name: settlement === null ? null : campName(settlement), costs: COSTS, foodCosts: FOOD_COSTS, tools: settlement === null ? 0 : goodsIn(settlement, 'tools'), toolCosts: TOOL_COSTS, hint: openGroup() ? groupHint() : inspected ?? hint, fast, hovered: dragging ? null : hudHover, open: openGroup(), waited: groupWaited(performance.now()) });
+  drawHud(pixels, width, height, { tool, people: settlement === null ? null : bedsOf(settlement), stock: settlement === null ? 0 : stock(settlement), food: settlement === null ? 0 : food(settlement), settlement, name: settlement === null ? null : campName(settlement), costs: COSTS, foodCosts: FOOD_COSTS, tools: settlement === null ? 0 : goodsIn(settlement, 'tools'), toolCosts: TOOL_COSTS, hint: openGroup() ? groupHint() : inspected ?? hint, fast, hovered: dragging ? null : hudHover, open: openGroup(), waited: groupWaited(performance.now()), building: canBuild() });
   if (objectMenu !== null && !WITH_MENU.includes(world.objects.get(objectMenu)?.type)) objectMenu = null;
   if (objectMenu !== null) drawObjectMenu(pixels, width, height, menuModel(objectMenu), hudHover);
   if (naming) drawNameBox(pixels, width, height, { ...naming, now: performance.now() });
@@ -1025,7 +1028,7 @@ addEventListener('keydown', event => {
   if (event.key === 'q' || event.key === 'Q') selectTool('inspect');
   if ((event.key === 'r' || event.key === 'R') && tool === 'tent') tentTurned = !tentTurned;
   if (event.key === 'f' || event.key === 'F') toggleSpeed();
-  const entry = TOOL_KEYS.get(event.key);
+  const entry = canBuild() ? TOOL_KEYS.get(event.key) : undefined;
   if (entry?.group) pressGroup(entry, performance.now());
   else if (entry) selectTool(entry.tool!);
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's'].includes(event.key)) {

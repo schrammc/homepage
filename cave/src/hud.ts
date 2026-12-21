@@ -425,11 +425,13 @@ interface HudLayout {
   buttons: PanelButton[];
   stack: { panel: Box; items: HudButton[] } | null;
 }
-function layout(viewWidth: number, viewHeight: number, open: OpenGroupView | null = null): HudLayout {
-  const panelW = PAD * 2 + STOCK_W + GAP + TOOLS.length * (BUTTON.w + GAP) + LAST_W;
+// Before the first camp there is nothing to build with and nowhere to build (`building` false): the panel holds only
+// Inspect and the speed, without the stock and the tools
+function layout(viewWidth: number, viewHeight: number, open: OpenGroupView | null = null, building = true): HudLayout {
+  const panelW = PAD * 2 + (building ? STOCK_W + GAP + TOOLS.length * (BUTTON.w + GAP) : 0) + LAST_W;
   const panel = { x: Math.round((viewWidth - panelW) / 2), y: viewHeight - BUTTON.h - PAD * 2 - 6 * UI, w: panelW, h: BUTTON.h + PAD * 2 };
-  let x = panel.x + PAD + STOCK_W + GAP;
-  const buttons: PanelButton[] = TOOLS.map(entry => {
+  let x = panel.x + PAD + (building ? STOCK_W + GAP : 0);
+  const buttons: PanelButton[] = (building ? TOOLS : []).map(entry => {
     const button: PanelButton = { ...entry, x, y: panel.y + PAD, w: BUTTON.w, h: BUTTON.h };
     x += BUTTON.w + GAP;
     return button;
@@ -451,8 +453,8 @@ const inside = (box: Box, x: number, y: number): boolean => x >= box.x && x < bo
 // What is at (x, y) in the frame: { tool }, { action: 'speed' }, { panel: true } for the panel's background, or
 // null for the cave
 // `open` is the open group, if any (groups.js); a tool in its stack comes back with `stacked` and its `index`
-export function hudAt(x: number, y: number, viewWidth: number, viewHeight: number, open: OpenGroupView | null = null): HudSpot | null {
-  const { panel, buttons, stack } = layout(viewWidth, viewHeight, open);
+export function hudAt(x: number, y: number, viewWidth: number, viewHeight: number, open: OpenGroupView | null = null, building = true): HudSpot | null {
+  const { panel, buttons, stack } = layout(viewWidth, viewHeight, open, building);
   if (stack) {
     for (const item of stack.items) if (inside(item, x, y)) return item;
     if (inside(stack.panel, x, y)) return { panel: true };
@@ -480,10 +482,13 @@ export interface HudState {
   hovered: HudSpot | null;
   open: OpenGroupView | null;
   waited?: number;
+  // Whether anything can be built yet: false before the first camp, which hides the stock and the tools
+  building?: boolean;
 }
 export function drawHud(frame: Uint8ClampedArray, viewWidth: number, viewHeight: number, state: HudState): void {
   out = frame; width = viewWidth; height = viewHeight;
-  const { panel, buttons, stack } = layout(width, height, state.open);
+  const building = state.building ?? true;
+  const { panel, buttons, stack } = layout(width, height, state.open, building);
   const isHovered = (box: Box): boolean | null => state.hovered && state.hovered.x === box.x && state.hovered.y === box.y;
 
   // Which settlement the stock below is for, top left: settlements keep their stocks apart. Beside its name, its
@@ -501,8 +506,9 @@ export function drawHud(frame: Uint8ClampedArray, viewWidth: number, viewHeight:
     }
   }
 
-  // The hint, above the panel (above an open group's stack), wrapped to the panel's width or the window's
-  const lines = wrap(state.hint, Math.min(width, panel.w) / UI - 16), hintFoot = stack ? stack.panel.y : panel.y;
+  // The hint, above the panel (above an open group's stack), wrapped to the full panel's width or the window's, so it
+  // reads the same before the first camp, when the panel is narrow
+  const lines = wrap(state.hint, Math.min(width, layout(width, height).panel.w) / UI - 16), hintFoot = stack ? stack.panel.y : panel.y;
   lines.forEach((line, k) => {
     const lineY = hintFoot - (lines.length - k) * 8 * UI - 2 * UI;
     text(line, Math.round((width - textWidth(line) * UI) / 2), lineY, colors.dim, 1, true);
@@ -512,10 +518,12 @@ export function drawHud(frame: Uint8ClampedArray, viewWidth: number, viewHeight:
   block(panel.x, panel.y, panel.w, panel.h, colors.panel, 0.88);
   frameAround(panel.x, panel.y, panel.w, panel.h, colors.edge);
   const stockX = panel.x + PAD + 3 * UI;
-  stockIcon('stalks', stockX, panel.y + PAD + 3 * UI);
-  text(String(state.stock), stockX + 9 * UI, panel.y + PAD + 3 * UI, colors.stalks, 2);
-  stockIcon('potatoes', stockX, panel.y + PAD + 16 * UI);
-  text(String(state.food), stockX + 9 * UI, panel.y + PAD + 16 * UI, state.food ? colors.potatoes : colors.short, 2);
+  if (building) {
+    stockIcon('stalks', stockX, panel.y + PAD + 3 * UI);
+    text(String(state.stock), stockX + 9 * UI, panel.y + PAD + 3 * UI, colors.stalks, 2);
+    stockIcon('potatoes', stockX, panel.y + PAD + 16 * UI);
+    text(String(state.food), stockX + 9 * UI, panel.y + PAD + 16 * UI, state.food ? colors.potatoes : colors.short, 2);
+  }
 
   for (const button of buttons) {
     // The speed is lit like a chosen tool while the game runs at twice its pace; a group while it is open or one of

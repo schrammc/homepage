@@ -473,6 +473,8 @@ the light pass, the halos around flames and the tent candles dithered against th
   with
   icon, key and cost (green, red when the stock is short; the party's 20 also when the potatoes are short), then a column of two half-height buttons: Inspect (Q)
   over the speed (F, "Speed 1x" or "Speed 2x", lit turquoise while fast). With the Tent tool, R turns the campground.
+  Before the first camp there is nothing to build with, so the panel holds only Inspect and the speed: no stock, no
+  tools, and their keys do nothing (`building` in `HudState`; the hint keeps the full panel's width).
   **Tool groups** (`groups.ts`, December 2026): a button can stand for several tools, so the bar doesn't grow with
   every one (a tenth button wouldn't fit 1400 pixels). A group is an entry in `TOOLS` (`hud.ts`) with `group`, its
   label, key and icon, and its `tools`; nothing else names its tools. Clicking the button or pressing its key opens
