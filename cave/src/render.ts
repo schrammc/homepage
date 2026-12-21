@@ -1368,11 +1368,13 @@ function drawFissure(fissure: Fissure, now: number) {
 // rolling over each other rather than a flat tint. The density (frameDamp) sets how thick it is: dark at the core,
 // fraying at the edge. Their crests catch a little cold grey, so the fog shows even in the dark. Blue ripples spread
 // out through it from the rifts, the rift's glow showing through: a wave that follows the rift's shape, leaving its
-// edge and widening as it fades, one with each flash of a quiet fissure and one every RIPPLE_EVERY while a surge
-// stirs it. In dithered steps like the light. With reduced motion it stands still and doesn't ripple.
+// edge and widening as it fades, one with each flash of a quiet fissure and about one every RIPPLE_EVERY while a
+// surge stirs it. In dithered steps like the light. With reduced motion it stands still and doesn't ripple.
 const fogAmount = new Float32Array(GRID * GRID), fogCrest = new Float32Array(GRID * GRID), fogBlue = new Float32Array(GRID * GRID);
 const fogDark = rgb('#08090f'), fogLight = rgb('#262c3c'), fogRipple = rgb('#3cb4d8');
-const RIPPLE_LIFE = 2600, RIPPLE_SPEED = 2.6, RIPPLE_WIDTH = 0.26, RIPPLE_EVERY = 1800, RIPPLE_STIRRED = 0.3;
+// Slow: they were 2.6 tiles a second over 2.6 s, every 1.8 s like a clock, and looked hurried
+const RIPPLE_LIFE = 4400, RIPPLE_SPEED = 1.3, RIPPLE_WIDTH = 0.3, RIPPLE_EVERY = 2600, RIPPLE_SKIPS = 0.25;
+const RIPPLE_BENDS = 1.1, RIPPLE_STIRRED = 0.3;
 
 // Smooth noise from 0 to 1 over a lattice of whole numbers
 function valueNoise(x: number, y: number, salt: number) {
@@ -1383,47 +1385,61 @@ function valueNoise(x: number, y: number, salt: number) {
   return top + (bottom - top) * sy;
 }
 
-// The waves out of each fissure near the view this frame: its tiles' centres and the ages of its waves (0 to 1), or
-// none. A wave leaves with each flash (flashOf's slots, before its own reduced-motion check), and while the fissure
-// is stirred enough, one every RIPPLE_EVERY.
-interface RippleSource { centres: [number, number][]; ages: number[] }
+// The waves out of each fissure near the view this frame: its tiles' centres and its waves, or none. A wave leaves
+// with each flash (flashOf's slots, before its own reduced-motion check), and while the fissure is stirred enough,
+// about one every RIPPLE_EVERY: one in each such slot at a random moment in it, now and then none, so they don't
+// come like a clock. Each wave has a pace and strength of its own (from its hash), so they don't march out in step.
+interface Wave { age: number; pace: number; strength: number; salt: number }
+interface RippleSource { centres: [number, number][]; waves: Wave[] }
+function wave(fissure: Fissure, when: number, salt: number, age: number): Wave {
+  return {
+    age, salt: when * 7 + salt,
+    pace: 0.7 + 0.6 * hash(fissure.id, when, salt + 1),
+    strength: 0.6 + 0.4 * hash(fissure.id, when, salt + 2),
+  };
+}
 function rippleSources(now: number, view: { i0: number; i1: number; j0: number; j1: number }): RippleSource[] {
   const sources: RippleSource[] = [];
   for (const fissure of world.fissures) {
     const centres = fissure.tiles.map((key): [number, number] => { const [i, j] = tileOf(key); return [i + 0.5, j + 0.5]; });
     if (!centres.some(([i, j]) => i > view.i0 && i < view.i1 && j > view.j0 && j < view.j1)) continue;
-    const ages: number[] = [];
+    const waves: Wave[] = [];
     const flashSlot = Math.floor(now / FLASH_SLOT);
     for (let back = 0; back * FLASH_SLOT < RIPPLE_LIFE + FLASH_SLOT; back++) {
       const when = flashSlot - back;
       if (hash(fissure.id, when, 91) >= FLASH_CHANCE) continue;
       const age = (now - when * FLASH_SLOT - hash(fissure.id, when, 92) * (FLASH_SLOT - 100)) / RIPPLE_LIFE;
-      if (age >= 0 && age < 1) ages.push(age);
+      if (age >= 0 && age < 1) waves.push(wave(fissure, when, 93, age));
     }
     if (stirring(fissure) >= RIPPLE_STIRRED) {
-      for (let back = 0; back * RIPPLE_EVERY < RIPPLE_LIFE; back++) {
-        const age = ((now % RIPPLE_EVERY) + back * RIPPLE_EVERY) / RIPPLE_LIFE;
-        if (age < 1) ages.push(age);
+      const slot = Math.floor(now / RIPPLE_EVERY);
+      for (let back = 0; back * RIPPLE_EVERY < RIPPLE_LIFE + RIPPLE_EVERY; back++) {
+        const when = slot - back;
+        if (hash(fissure.id, when, 96) < RIPPLE_SKIPS) continue;
+        const age = (now - (when + hash(fissure.id, when, 97)) * RIPPLE_EVERY) / RIPPLE_LIFE;
+        if (age >= 0 && age < 1) waves.push(wave(fissure, when, 98, age));
       }
     }
-    if (ages.length) sources.push({ centres, ages });
+    if (waves.length) sources.push({ centres, waves });
   }
   return sources;
 }
 
 // How strongly the waves light world point (i, j): a ring at a distance from the rift's edge that grows with the
-// wave's age, fading as it goes
-const RIPPLE_REACH = 0.1 + RIPPLE_SPEED * RIPPLE_LIFE / 1000 + RIPPLE_WIDTH;
+// wave's age, fading as it goes. Slow noise fixed to the cave bends each ring, a little differently for every wave,
+// so a wave runs ahead in one place and lags in another instead of following the rift's shape exactly.
+const RIPPLE_REACH = 0.1 + RIPPLE_SPEED * 1.3 * RIPPLE_LIFE / 1000 + RIPPLE_WIDTH + RIPPLE_BENDS / 2;
 function rippleAt(i: number, j: number, sources: RippleSource[]) {
   let strongest = 0;
-  for (const { centres, ages } of sources) {
+  for (const { centres, waves } of sources) {
     let nearest = Infinity;
     for (const [ci, cj] of centres) nearest = Math.min(nearest, (i - ci) ** 2 + (j - cj) ** 2);
     const fromEdge = Math.max(0, Math.sqrt(nearest) - 0.45);
     if (fromEdge > RIPPLE_REACH) continue;
-    for (const age of ages) {
-      const ring = Math.abs(fromEdge - (0.1 + RIPPLE_SPEED * age * RIPPLE_LIFE / 1000));
-      if (ring < RIPPLE_WIDTH) strongest = Math.max(strongest, (1 - age) ** 1.5 * (1 - ring / RIPPLE_WIDTH) * 0.6);
+    for (const { age, pace, strength, salt } of waves) {
+      const bend = (valueNoise(i * 0.6, j * 0.6, salt) - 0.5) * RIPPLE_BENDS * Math.min(1, age * 3);
+      const ring = Math.abs(fromEdge + bend - (0.1 + RIPPLE_SPEED * pace * age * RIPPLE_LIFE / 1000));
+      if (ring < RIPPLE_WIDTH) strongest = Math.max(strongest, strength * (1 - age) ** 1.5 * (1 - ring / RIPPLE_WIDTH) * 0.6);
     }
   }
   return strongest;

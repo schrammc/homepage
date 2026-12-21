@@ -1024,9 +1024,12 @@ the light pass, the halos around flames and the tent candles dithered against th
   the unknown's fog) is two layers of slow noise fixed to the cave, drifting at different speeds and directions, over
   the density, so banks of it roll over each other, thick at the core and fraying at the edge; the crests catch a
   little cold grey, so it shows in the dark; blue ripples spread out through it from the rifts (`rippleSources`, `rippleAt`): a wave that
-  follows the rift's shape, leaving its edge and widening at 2.6 tiles a second as it fades over 2.6 s, one with each
-  flash of a quiet fissure and one every 1.8 s while a surge stirs it (0.3 and more); they show only where the fog is
-  thick enough. Until December 2026 they were small rings at random places in the fog, which looked like drips. In dithered steps fixed to the cave. Only the samples and
+  roughly follows the rift's shape, leaving its edge and widening at about 1.3 tiles a second (each wave its own pace,
+  0.7–1.3 times that, and strength) as it fades over 4.4 s, bent by slow noise fixed to the cave, differently for
+  each wave, so it runs ahead in one place and lags in another; one with each flash of a quiet fissure and, while a
+  surge stirs it (0.3 and more), one at a random moment in each 2.6 s, skipping a quarter of them; they show only
+  where the fog is thick enough. Until December 2026 they went at 2.6 tiles a second over 2.6 s, every 1.8 s like a
+  clock, and Christof found them too fast. Until December 2026 they were small rings at random places in the fog, which looked like drips. In dithered steps fixed to the cave. Only the samples and
   screen rows near tiles with damp are worked: a frame with a full surge on screen took the same 13–14 ms, and the
   stress check's frames stayed at 15–16 ms. With reduced motion the fog stands still, doesn't ripple and the seam
   doesn't breathe, spark, flash, shed motes or smoke. Hovering a fissure says what it is doing (quiet, gathering, surging and how far, ebbing),
