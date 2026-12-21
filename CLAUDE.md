@@ -6,8 +6,9 @@ This repository is public, so nothing private or work-related goes in here (see 
 ## Workflow
 
 - Commit straight to `master`. No pull requests unless asked for.
-- Every push to `master` deploys: `.github/workflows/deploy.yml` type-checks and builds the cave game into `site/cave/`, then
-  mirrors `site/` to the web host over SFTP (lftp with `--delete`, so files removed here disappear from the server too).
+- Every push to `master` deploys: `.github/workflows/deploy.yml` mirrors `site/` to the web host over SFTP (lftp with
+  `--delete`, so files removed here disappear from the server too), except `/cave/`, which the cave game's own
+  repository deploys and this deploy must never touch.
 - Check a deploy with `gh api repos/schrammc/homepage/actions/runs?per_page=1`.
 - One commit per change, with a message that says what changed and why.
 - When asked for feedback on wording or design, give the feedback first and wait; don't commit it unasked.
@@ -17,9 +18,6 @@ This repository is public, so nothing private or work-related goes in here (see 
 ```sh
 python3 -m http.server --directory site 8000
 ```
-
-The cave game has its own dev server (`cd cave && npm install && npm run dev`, then `/cave/`); the static server
-above only shows it after `npm run build` in `cave/`.
 
 Before committing a visual change, look at it: Playwright screenshots at a desktop size (e.g. 1400 × 850)
 and a phone size (390 × 844), and check the console for errors. For animations, also check that there
@@ -31,11 +29,9 @@ is exactly one animation loop, including after switching tabs back and forth.
   resume (older roles in a collapsible), publications, footer with the ensō.
 - `site/haiku/` – hidden haiku pages, reached only by clicking the ensō in the footer.
   `/haiku/` redirects to a random poem; each poem has its own page and scene.
-- `cave/` – a hidden game, Dark Cave, served at `/cave/`. Its own project, soon to move into its own repository
-  under its own domain: a Vite project with its page, sources in `src/`, checks in `tools/` and notes in
-  `cave/CLAUDE.md`. The deploy builds it into `site/cave/`, which is not in git (`.gitignore`). Nothing outside
-  `cave/` uses it and it uses nothing outside (it has its own copy of the favicon), so it can be removed in one go
-  (the folder, the build step in the deploy workflow, the line in `.gitignore`).
+- `/cave/` on the web host – a hidden game, Dark Cave. It lived here in `cave/` until December 2026 and is now a
+  private repository of its own, which deploys it to `/cave/` until it has its own domain. Nothing here builds or
+  serves it, and nothing here links to it; the root `.htaccess` (`no-cache` for HTML) applies to it too.
 - `site/legal/`, `site/privacy/` – imprint and privacy policy (German law requires them).
 - `site/css/`, `site/js/` – one stylesheet and script per page or feature, no shared framework.
 - `site/fonts/` – self-hosted fonts (Poppins, Cormorant Garamond). Don't load fonts from Google or other third parties.
@@ -44,8 +40,7 @@ is exactly one animation loop, including after switching tabs back and forth.
 
 ## Conventions
 
-- No build step, no npm dependencies, no frameworks. Plain HTML, CSS and ES modules. The cave game (`cave/`) is
-  the exception: TypeScript with a build (Vite) and its own conventions in `cave/CLAUDE.md`.
+- No build step, no npm dependencies, no frameworks. Plain HTML, CSS and ES modules.
 - Reference stylesheets and scripts as `/css/name.css?v=ASSET_VERSION`; the deploy replaces `ASSET_VERSION`
   with the commit hash, so browsers never keep stale files. Modules import each other the same way
   (`./world.js?v=ASSET_VERSION`); always with the same suffix, or the browser loads a module twice.
@@ -59,7 +54,7 @@ is exactly one animation loop, including after switching tabs back and forth.
 - Mood: smooth, professional, modern, a technologist's site, with subtle details that breathe
   (the dot grid, the pulsing dot on the current job, the ensō). Calm over flashy.
 - Dark background, accent `#5CC8CC`. Body text in Poppins, left-aligned below 1000 px and justified above.
-- **Never add sound**, with one exception: the cave game (`cave/`) has sound, on by default.
+- **Never add sound**, with one exception: the cave game (`/cave/`) has sound, on by default.
   Everywhere else on the site: no sound effects, no audio that plays unprompted.
 - Respect `prefers-reduced-motion`, pause animations in hidden tabs, cap canvas animations at 30 fps.
 - Pixel art (haiku scenes, cave) is drawn at low resolution and scaled up with `image-rendering: pixelated`.
