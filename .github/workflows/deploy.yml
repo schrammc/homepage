@@ -38,8 +38,8 @@ jobs:
           # --delete removes remote files that are no longer in the build,
           # replacing the separate wipe step so the site is never left empty.
           # CLAUDE.md files are notes for working on the code, not part of the site.
-          # cave/ is the cave game's, deployed from its own repository: excluded, so
-          # --delete leaves it alone.
+          # cave/ is deployed to the host from elsewhere: excluded, so --delete
+          # leaves it alone.
           # Written with '=' because the action splits options on spaces and would
           # otherwise turn the pattern itself into a flag.
           options: '--verbose --delete --exclude-glob=CLAUDE.md --exclude-glob=*/CLAUDE.md --exclude-glob=cave/'

@@ -7,8 +7,8 @@ This repository is public, so nothing private or work-related goes in here (see 
 
 - Commit straight to `master`. No pull requests unless asked for.
 - Every push to `master` deploys: `.github/workflows/deploy.yml` mirrors `site/` to the web host over SFTP (lftp with
-  `--delete`, so files removed here disappear from the server too), except `/cave/`, which the cave game's own
-  repository deploys and this deploy must never touch.
+  `--delete`, so files removed here disappear from the server too). It excludes `cave/`, which is deployed to the
+  host from elsewhere: keep that exclude, or the next deploy deletes it.
 - Check a deploy with `gh api repos/schrammc/homepage/actions/runs?per_page=1`.
 - One commit per change, with a message that says what changed and why.
 - When asked for feedback on wording or design, give the feedback first and wait; don't commit it unasked.
@@ -29,9 +29,6 @@ is exactly one animation loop, including after switching tabs back and forth.
   resume (older roles in a collapsible), publications, footer with the ensō.
 - `site/haiku/` – hidden haiku pages, reached only by clicking the ensō in the footer.
   `/haiku/` redirects to a random poem; each poem has its own page and scene.
-- `/cave/` on the web host – a hidden game, Dark Cave. It lived here in `cave/` until December 2026 and is now a
-  private repository of its own, which deploys it to `/cave/` until it has its own domain. Nothing here builds or
-  serves it, and nothing here links to it; the root `.htaccess` (`no-cache` for HTML) applies to it too.
 - `site/legal/`, `site/privacy/` – imprint and privacy policy (German law requires them).
 - `site/css/`, `site/js/` – one stylesheet and script per page or feature, no shared framework.
 - `site/fonts/` – self-hosted fonts (Poppins, Cormorant Garamond). Don't load fonts from Google or other third parties.
@@ -47,17 +44,16 @@ is exactly one animation loop, including after switching tabs back and forth.
 - Names are written out in full: `fireflies`, `buildStatic`, `TENT_LENGTH`, not `ff`, `bs`, `TL`.
 - Comments explain why, not what.
 - Hidden pages carry `<meta name="robots" content="noindex">` and are not linked from anywhere except where
-  stated (the ensō leads to `/haiku/`; `/cave/` is linked from nowhere).
+  stated (the ensō leads to `/haiku/`).
 
 ## Design
 
 - Mood: smooth, professional, modern, a technologist's site, with subtle details that breathe
   (the dot grid, the pulsing dot on the current job, the ensō). Calm over flashy.
 - Dark background, accent `#5CC8CC`. Body text in Poppins, left-aligned below 1000 px and justified above.
-- **Never add sound**, with one exception: the cave game (`/cave/`) has sound, on by default.
-  Everywhere else on the site: no sound effects, no audio that plays unprompted.
+- **Never add sound**: no sound effects, no audio that plays unprompted.
 - Respect `prefers-reduced-motion`, pause animations in hidden tabs, cap canvas animations at 30 fps.
-- Pixel art (haiku scenes, cave) is drawn at low resolution and scaled up with `image-rendering: pixelated`.
+- Pixel art (haiku scenes) is drawn at low resolution and scaled up with `image-rendering: pixelated`.
   Snap camera and sprite positions to whole pixels together, or sprites jitter. Ordered (Bayer) dithering
   for gradients and light. Anchor dither and noise patterns to world coordinates, not the screen, in
   anything that scrolls.
