@@ -1048,12 +1048,14 @@ function tick(now: number) {
   if (keys.has('ArrowUp') || keys.has('w')) camera.y -= speed;
   if (keys.has('ArrowDown') || keys.has('s')) camera.y += speed;
   if (keys.size) clampCamera();
-  // The camera keeps its pace; only the cave runs faster
-  unsimulated += fast && screen === 'game' ? 2 * delta : delta;
+  // The camera keeps its pace; only the cave runs faster. The start screen's cave plays on behind the menu; a game is
+  // paused while the menu, the story or a scene is open. Paused, the time not yet simulated stands still too: it says
+  // how far between their last two steps everyone is drawn, and while it grew and was thrown away every step, all
+  // that moved jumped back and forth by a pixel three times a second.
+  const paused = (screen === 'menu' && inGame) || screen === 'story' || screen === 'scene';
+  if (!paused) unsimulated += fast && screen === 'game' ? 2 * delta : delta;
   while (unsimulated >= STEP) {
     unsimulated -= STEP;
-    // The start screen's cave plays on behind the menu; a game is paused while the menu is open
-    if ((screen === 'menu' && inGame) || screen === 'story' || screen === 'scene') { unsimulated = 0; break; }
     if (!inGame) keepFiresBurning();
     repaintTiles(step());
   }

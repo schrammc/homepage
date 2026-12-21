@@ -398,7 +398,9 @@ the light pass, the halos around flames and the tent candles dithered against th
   top, depth-tested so tents and walls hide what stands behind them. 30 fps, paused in hidden tabs.
 - **Simulation:** fixed steps of 100 ms (ten a second), independent of the display's frame rate; grass every
   tenth step. Its random numbers are seeded from the cave. People are drawn interpolated between their last
-  two positions, so they walk smoothly at 30 fps.
+  two positions, so they walk smoothly at 30 fps. While the game is paused (the menu over it, the story, a scene)
+  how far between them stands still: until December 2026 it kept growing and was thrown away every 100 ms, so
+  everything that had been moving jumped back and forth by a pixel three times a second.
 - **Light:** every fire and brazier lights the area around it (and every exploration party's lantern, travelling
   caravan's and newcomer's, each a smaller light, and every magma vent) with an inverse-fourth falloff over about 4.5
   tiles, with a slight flicker. Tall rock blocks it: what lies behind rock is in shadow (see Shadows). Blackdamp
