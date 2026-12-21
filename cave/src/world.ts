@@ -32,12 +32,16 @@ export type GoodsCounts = Record<Goods, number>;
 export const FIELD_SIZE = 2;
 // A trading post covers 2 x 2 tiles, one to a settlement, with its caravan (caravans.js)
 export const POST_SIZE = 2;
-// A mine stands beside a vein of iron ore or a seam of coal and digs what it stands by; a forge stands over a magma
-// vent. Each 2 x 2 (people.js has their work).
+// A mine stands beside a vein of iron ore or a seam of coal and digs what it stands by. A forge stands anywhere in the
+// light and burns a coal for each piece it makes; over a magma vent it is an anvil by the trench and burns nothing
+// (December 2026; until then it could only stand over a vent, and iron and coal were of no use to most camps). Each
+// 2 x 2 (people.js has their work).
 export const MINE_SIZE = 2, FORGE_SIZE = 2;
 export const MINE_HOLDS = 10;          // iron or coal waiting at a mine to be carried to a stockpile, at most
 export const FORGE_HOLDS_IRON = 6;     // iron a forge keeps at hand
 export const FORGE_HOLDS = 6;          // swords and tools waiting at a forge, together, at most
+export const FORGE_HOLDS_COAL = 4;     // coal a forge without a vent keeps at hand
+export const COAL_PER_PIECE = 1;       // what such a forge burns for each piece
 export const FORGE_MAKES = ['tools', 'swords'] as const;
 export type ForgeMakes = typeof FORGE_MAKES[number];
 export type MineYields = 'iron' | 'coal';
@@ -95,7 +99,8 @@ export interface Pile extends BuildingBase, GoodsCounts { type: 'pile'; holds: G
 export interface Field extends BuildingBase { type: 'field'; crop: Crop; planted: boolean; growth: number; stage: number }
 export interface Post extends BuildingBase { type: 'post' }
 export interface Mine extends BuildingBase { type: 'mine'; yields: MineYields; iron: number; coal: number; progress: number }
-export interface Forge extends BuildingBase { type: 'forge'; makes: ForgeMakes; iron: number; swords: number; tools: number; progress: number }
+// `vent`: built over a magma vent, whose heat is its fire; otherwise it burns `coal`
+export interface Forge extends BuildingBase { type: 'forge'; makes: ForgeMakes; iron: number; coal: number; vent: boolean; swords: number; tools: number; progress: number }
 export interface Campground extends BuildingBase {
   type: 'tent'; variant: number; turned: boolean; nextSpawn: number; nextMeal: number; hungrySince: number | null;
   beds: (Resident | null)[];
@@ -303,7 +308,7 @@ export const newPost = (): Post => ({ type: 'post' });
 export const newMine = (yields: MineYields = 'iron'): Mine => ({ type: 'mine', yields, iron: 0, coal: 0, progress: 0 });
 // An iron brazier, full: it comes with its first load of coal, as a fire comes with its first stalks
 export const newBrazier = (): Brazier => ({ type: 'brazier', phase: Math.random() * 100, fuel: 1 });
-export const newForge = (makes: ForgeMakes = 'tools'): Forge => ({ type: 'forge', makes, iron: 0, swords: 0, tools: 0, progress: 0 });
+export const newForge = (makes: ForgeMakes = 'tools', vent = false): Forge => ({ type: 'forge', makes, iron: 0, coal: 0, vent, swords: 0, tools: 0, progress: 0 });
 // A campground: three small tents, a bed each. `beds` holds who lives in each (their looks), or null for a free one;
 // `arriving` marks a newcomer still on the way in from the dark (newcomers.js). Its residents eat from the stockpiles
 // near it; `hungrySince` is when it last found none (null while fed).

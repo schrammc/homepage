@@ -2,10 +2,10 @@
 // for raised things, and redrawn only where something changes (redrawAreas) or grass grows (repaintTiles).
 // The frame (render.js) copies the visible part of it each frame and lights it.
 
-import type { TileKey, Footprint, Fissure, Campground, Pile, Mine, MineYields } from './world.ts';
+import type { TileKey, Footprint, Fissure, Campground, Pile, Mine, MineYields, Forge } from './world.ts';
 import type { Ruin, WallSide, DebrisKind, ColumnKind, Gate } from './ruins.ts';
 import { ruinWindows, wallTop, fullHeight, wallLength, bricked, WALL_SIDES, WALL_STEP, WALL_THICKNESS, PAVED, PAVED_DRUM, RUBBLE } from './ruins.ts';
-import { world, MAP, WALL, WATER, campTentsOf, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, POST_SIZE, MINE_SIZE, GOODS, MINE_HOLDS, hash, keyOf, tileOf, footprint } from './world.ts';
+import { world, MAP, WALL, WATER, campTentsOf, PILE_SIZE, PILE_HOLDS, FIELD_SIZE, POST_SIZE, MINE_SIZE, FORGE_SIZE, GOODS, MINE_HOLDS, ventUnder, hash, keyOf, tileOf, footprint } from './world.ts';
 
 export const HALF_W = 12, HALF_H = 6;          // tiles are 24 x 12 pixels
 export const OX = MAP * HALF_W + 24, OY = 110;  // where tile (0, 0) sits in the static buffer
@@ -1447,41 +1447,109 @@ function drawMine(i: number, j: number, mine: Mine): void {
   }
 }
 
-// A forge over a magma vent: a furnace of rough stone over the crack, its mouth glowing toward the front (the glow
-// and sparks are drawn each frame, see drawForgeGlow in render.js), a chimney at the back, an anvil in front
-const forgeTop = rgb('#5a5560'), forgeLeft = rgb('#3e3a44'), forgeRight = rgb('#2e2b34'), mouth = rgb('#e8742a'), mouthCore = rgb('#ffd25a');
-export const FORGE_MOUTH = { a: 0.75, b: 1.35, z: 4 };
-function drawForge(i: number, j: number): void {
-  const a0 = i + 0.15, b0 = j + 0.15, n = 1.2, h = 16;
-  const block = (u: number, v: number, size: number, height: number, z = 0): void => {
-    polygon([iso(u, v + size, z + height), iso(u + size, v + size, z + height), iso(u + size, v + size, z), iso(u, v + size, z)], forgeLeft);
-    polygon([iso(u + size, v, z + height), iso(u + size, v + size, z + height), iso(u + size, v + size, z), iso(u + size, v, z)], forgeRight);
-    polygon([iso(u, v, z + height), iso(u + size, v, z + height), iso(u + size, v + size, z + height), iso(u, v + size, z + height)], forgeTop);
-  };
-  block(a0, b0, n, h);
-  // Courses of stone on the two front faces
-  for (const z of [4, 8, 12]) {
-    const [x0, y0] = iso(a0, b0 + n, z), [x1] = iso(a0 + n, b0 + n, z);
-    for (let x = Math.ceil(x0); x < x1; x += 1) if ((x + z) % 7) dot(x, y0 + (x - x0) / 2, shade(forgeLeft, 0.7));
-    const [x2, y2] = iso(a0 + n, b0 + n, z), [x3] = iso(a0 + n, b0, z);
-    for (let x = Math.ceil(x2); x < x3; x += 1) if ((x + z) % 6) dot(x, y2 - (x - x2) / 2, shade(forgeRight, 0.7));
-  }
-  // The mouth, an arch in the face toward the front left
-  const [mx, my] = iso(a0 + FORGE_MOUTH.a - 0.15, b0 + n, 0);
-  for (let dx = -2; dx <= 2; dx++) for (let dz = 1; dz <= 5 - (Math.abs(dx) === 2 ? 1 : 0); dz++) dot(mx + dx, my + dx / 2 - dz, dz <= 2 && Math.abs(dx) <= 1 ? mouthCore : mouth);
-  // The chimney at the back corner
-  block(a0 + 0.1, b0 + 0.1, 0.45, 10, h);
-  // An anvil on the front tile
-  const [ax, ay] = iso(i + 1.6, j + 1.55);
+// Planks, for the smithy's hut and the trading post's counter
+const plankTop = rgb('#7a5a3a'), plankLeft = rgb('#5c3a22'), plankRight = rgb('#4a2e1c');
+
+// A forge has two models. Burning coal it is a smithy: a hut of planks under a roof of boards, a stone chimney at its
+// back, the hearth's opening in its left face (dark here: render.ts lights it while there is coal), an anvil in front.
+// Over a magma vent it is no building at all: the crack stays open, the trench is its hearth, and beside it stand an
+// anvil on a block of stone, a rack of tongs and hammers and a quench barrel.
+const forgeTop = rgb('#5a5560'), forgeLeft = rgb('#3e3a44'), forgeRight = rgb('#2e2b34'), hearthDark = rgb('#1a1210');
+const roofFront = rgb('#4a3424'), roofBack = rgb('#5e4430'), roofBoard = rgb('#33241a'), barrelWood = rgb('#6b4b2e'), barrelHoop = rgb('#3d3a44'), quench = rgb('#1c2a30');
+const COAL_ANVIL = (i: number, j: number): [number, number] => [i + 1.6, j + 1.55];
+const HUT_EDGE = 0.15, HUT_SIZE = 1.2, HUT_WALL = 11, HUT_RIDGE = 19, HUT_CHIMNEY = 27, HUT_EAVES = 0.1;
+// The hearth's opening, in the hut's left face (render.ts draws its glow there)
+export const forgeHearth = (i: number, j: number): [number, number] => [i + HUT_EDGE + 0.6, j + HUT_EDGE + HUT_SIZE];
+export const forgeChimney = (i: number, j: number): [number, number, number] => [i + HUT_EDGE + 0.32, j + HUT_EDGE + 0.32, HUT_CHIMNEY];
+// Where a forge's anvil stands: before the hut, or beside the vent on the tile across from it
+export function forgeAnvil(i: number, j: number, forge: Forge): [number, number] {
+  const vent = forge.vent ? ventUnder({ i, j, length: FORGE_SIZE, depth: FORGE_SIZE }) : null;
+  if (vent === null) return COAL_ANVIL(i, j);
+  const [vi, vj] = tileOf(vent), oi = 2 * i + 1 - vi, oj = 2 * j + 1 - vj;
+  return [vi + 0.5 + (oi - vi) * 0.85, vj + 0.5 + (oj - vj) * 0.85];
+}
+function stoneBlock(u: number, v: number, size: number, height: number, z = 0): void {
+  polygon([iso(u, v + size, z + height), iso(u + size, v + size, z + height), iso(u + size, v + size, z), iso(u, v + size, z)], forgeLeft);
+  polygon([iso(u + size, v, z + height), iso(u + size, v + size, z + height), iso(u + size, v + size, z), iso(u + size, v, z)], forgeRight);
+  polygon([iso(u, v, z + height), iso(u + size, v, z + height), iso(u + size, v + size, z + height), iso(u, v + size, z + height)], forgeTop);
+}
+function drawAnvil(a: number, b: number, z = 0): void {
+  const [ax, ay] = iso(a, b, z);
   for (let dx = -2; dx <= 2; dx++) dot(ax + dx, ay - 4, ironLight);
-  for (let dx = -2; dx <= 3; dx++) dot(ax + dx, ay - 3, dx === 3 ? ironMid : ironMid);
+  for (let dx = -2; dx <= 3; dx++) dot(ax + dx, ay - 3, ironMid);
   dot(ax, ay - 2, ironDark); dot(ax, ay - 1, ironDark);
   for (let dx = -1; dx <= 1; dx++) dot(ax + dx, ay, ironDark);
+}
+function drawForge(i: number, j: number, forge: Forge): void {
+  if (forge.vent) drawVentForge(i, j, forge);
+  else drawCoalForge(i, j);
+}
+function drawCoalForge(i: number, j: number): void {
+  const a0 = i + HUT_EDGE, b0 = j + HUT_EDGE, n = HUT_SIZE, h = HUT_WALL, mid = b0 + n / 2, e = HUT_EAVES;
+  // The back slope of the roof, seen over the ridge
+  polygon([iso(a0 - e, b0 - e, h - 1), iso(a0 + n + e, b0 - e, h - 1), iso(a0 + n + e, mid, HUT_RIDGE), iso(a0 - e, mid, HUT_RIDGE)], roofBack);
+  // The chimney at the back corner, through the back slope
+  const [ca, cb] = forgeChimney(i, j);
+  stoneBlock(ca - 0.17, cb - 0.17, 0.34, HUT_CHIMNEY);
+  // The walls: planks, a seam every few pixels
+  polygon([iso(a0 + n, b0, h), iso(a0 + n, b0 + n, h), iso(a0 + n, b0 + n, 0), iso(a0 + n, b0, 0)], plankRight);
+  polygon([iso(a0 + n, b0, h), iso(a0 + n, mid, HUT_RIDGE), iso(a0 + n, b0 + n, h)], plankRight);
+  polygon([iso(a0, b0 + n, h), iso(a0 + n, b0 + n, h), iso(a0 + n, b0 + n, 0), iso(a0, b0 + n, 0)], plankLeft);
+  for (const z of [4, 8]) {
+    const [x0, y0] = iso(a0, b0 + n, z), [x1] = iso(a0 + n, b0 + n, z);
+    for (let x = Math.ceil(x0); x < x1; x++) dot(x, y0 + (x - x0) / 2, logDark);
+    const [x2, y2] = iso(a0 + n, b0 + n, z), [x3] = iso(a0 + n, b0, z);
+    for (let x = Math.ceil(x2); x < x3; x++) dot(x, y2 - (x - x2) / 2, roofBoard);
+  }
+  // The hearth's opening: a dark arch, lit each frame while the forge has coal
+  const [hx, hy] = iso(...forgeHearth(i, j), 0);
+  for (let dx = -2; dx <= 2; dx++) for (let dz = 1; dz <= 6 - (Math.abs(dx) === 2 ? 1 : 0); dz++) dot(hx + dx, hy + dx / 2 - dz, hearthDark);
+  // The front slope of the roof, its boards running down it
+  polygon([iso(a0 - e, mid, HUT_RIDGE), iso(a0 + n + e, mid, HUT_RIDGE), iso(a0 + n + e, b0 + n + e, h - 1), iso(a0 - e, b0 + n + e, h - 1)], roofFront);
+  for (let k = 1; k < 6; k++) {
+    const u = a0 - e + (n + 2 * e) * k / 6, [x0, y0] = iso(u, mid, HUT_RIDGE), [x1, y1] = iso(u, b0 + n + e, h - 1), steps = Math.round(Math.abs(y1 - y0) + Math.abs(x1 - x0));
+    for (let t = 0; t <= steps; t++) dot(x0 + (x1 - x0) * t / steps, y0 + (y1 - y0) * t / steps, roofBoard);
+  }
+  drawAnvil(...COAL_ANVIL(i, j));
+}
+// Two posts and a bar with tongs and hammers hanging from it, at (a, b), running along a
+function drawToolRack(a: number, b: number): void {
+  const [x0, y0] = iso(a - 0.25, b), [x1, y1] = iso(a + 0.25, b);
+  for (let z = 0; z < 12; z++) { dot(x0, y0 - z, z % 5 === 2 ? logDark : log); dot(x1, y1 - z, z % 5 === 2 ? logDark : log); }
+  const steps = Math.round(x1 - x0);
+  for (let t = 0; t <= steps; t++) dot(x0 + t, y0 + (y1 - y0) * t / steps - 11, plankTop);
+  // Hanging from the bar: tongs, a hammer, tongs
+  for (const [t, kind] of [[0.25, 'tongs'], [0.5, 'hammer'], [0.75, 'tongs']] as const) {
+    const x = Math.round(x0 + (x1 - x0) * t), y = Math.round(y0 + (y1 - y0) * t) - 10;
+    if (kind === 'hammer') { for (let k = 0; k < 4; k++) dot(x, y + k, log); dot(x - 1, y + 4, ironMid); dot(x, y + 4, ironLight); dot(x + 1, y + 4, ironMid); }
+    else for (let k = 0; k < 5; k++) { dot(x - (k > 2 ? 1 : 0), y + k, ironDark); dot(x + (k > 2 ? 1 : 0), y + k, k < 2 ? ironMid : ironDark); }
+  }
+}
+// A barrel of water to quench the iron in: staves lit on the left, shaded on the right, two hoops, dark water in its rim
+function drawQuenchBarrel(a: number, b: number): void {
+  const [x, y] = iso(a, b);
+  for (let dx = -2; dx <= 2; dx++) for (let dy = 0; dy < 6; dy++) {
+    if (Math.abs(dx) === 2 && (dy === 0 || dy === 5)) continue;
+    dot(x + dx, y - dy, dy === 1 || dy === 4 ? barrelHoop : dx > 0 ? logDark : barrelWood);
+  }
+  for (let dx = -1; dx <= 1; dx++) { dot(x + dx, y - 7, logDark); dot(x + dx, y - 6, quench); }
+  dot(x - 2, y - 6, barrelWood); dot(x + 2, y - 6, logDark);
+}
+function drawVentForge(i: number, j: number, forge: Forge): void {
+  const vent = ventUnder({ i, j, length: FORGE_SIZE, depth: FORGE_SIZE });
+  const [vi, vj] = vent === null ? [i, j] : tileOf(vent), oi = 2 * i + 1 - vi, oj = 2 * j + 1 - vj;
+  const [aa, ab] = forgeAnvil(i, j, forge);
+  // Back to front, so nothing in front is covered by what stands behind it
+  const pieces: [number, () => void][] = [
+    [vi + oj, () => drawToolRack(vi + 0.5, oj + 0.5)],
+    [oi + vj, () => drawQuenchBarrel(oi + 0.5, vj + 0.5)],
+    [aa + ab - 1, () => { stoneBlock(aa - 0.13, ab - 0.13, 0.26, 3); drawAnvil(aa, ab, 3); }],
+  ];
+  for (const [, draw] of pieces.sort((p, q) => p[0] - q[0])) draw();
 }
 
 // A trading post: a counter of planks with goods on it, under an awning striped red and cream on four poles,
 // sloping down towards the front, with a fringe along its front edges
-const plankTop = rgb('#7a5a3a'), plankLeft = rgb('#5c3a22'), plankRight = rgb('#4a2e1c');
 const awningRed = rgb('#9a3a2c'), awningCream = rgb('#d8c8a0'), crate = rgb('#8a6a42'), crateDark = rgb('#5c4428');
 const POST_EDGE = 0.25, POST_INNER = POST_SIZE - 2 * POST_EDGE, COUNTER_HEIGHT = 6, AWNING_BACK = 19, AWNING_DROP = 3, STRIPES = 6;
 function drawPost(i: number, j: number): void {
@@ -1609,7 +1677,7 @@ function drawTile(i: number, j: number, drawAt: Map<TileKey, TileKey>): void {
   if (object.type === 'pile') drawStockpile(ai, aj, object);
   if (object.type === 'post') drawPost(ai, aj);
   if (object.type === 'mine') drawMine(ai, aj, object);
-  if (object.type === 'forge') drawForge(ai, aj);
+  if (object.type === 'forge') drawForge(ai, aj, object);
   if (object.type === 'brazier') drawBrazier(ai, aj);
   drawingObject = false;
   // A field lies flat: no ghost, nothing hides behind it. Its depth is 1 rather than 0 so that grass

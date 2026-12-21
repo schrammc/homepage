@@ -18,7 +18,7 @@ import { updateExplored } from './explored.ts';
 import { lightAt, LIGHT_TO_WORK_IN, updateFrameLight, frameLight, frameDamp, fireStrength, SAMPLES, MARGIN, GRID } from './light.ts';
 import { stirring } from './blackdamp.ts';
 import { ruinWindows } from './ruins.ts';
-import { ventPixels, riftPixels, RIFT_SEAM, RIFT_DEEP, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, behindBuffer, behindDepth, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, FORGE_MOUTH, BRAZIER_BOWL, MINE_SHAFT, inShaftMouth, campTentModel, campTentDoor, wetness, SHORE, facePoint } from './static.ts';
+import { ventPixels, riftPixels, RIFT_SEAM, RIFT_DEEP, HALF_W, HALF_H, OX, OY, SW, SH, staticBuffer, depthBuffer, objectDepth, ownerOf, behindBuffer, behindDepth, rgb, iso, depthOf, mix, stalkColors, ripeBud, ripeBudShadow, potatoLight, cropSpots, forgeHearth, forgeChimney, forgeAnvil, BRAZIER_BOWL, MINE_SHAFT, inShaftMouth, campTentModel, campTentDoor, wetness, SHORE, facePoint } from './static.ts';
 
 // The picture's size in game pixels: as much as fills the window at PIXEL_SIZE (set in fitToWindow)
 export let VIEW_W = 480, VIEW_H = 270;
@@ -533,11 +533,14 @@ export function render(now: number, overlay: Overlay | null, between: number, dr
   // the other way round
   const moving = [
     ...fires().map(fire => ({ depth: depthOf(fire.i, fire.j), draw: () => drawFlames(fire, now) })),
-    // A vent under a forge shows through the forge's mouth and chimney instead of its open crack
+    // A forge by a vent leaves the crack open: the vent is its hearth
     ...[...world.vents].map(key => {
-      const [i, j] = tileOf(key), forge = world.occupied.get(key);
-      if (forge !== undefined && world.objects.get(forge)?.type === 'forge') { const [fi, fj] = tileOf(forge); return { depth: depthOf(fi + 1, fj + 1), draw: () => drawForgeGlow(forge, now) }; }
+      const [i, j] = tileOf(key);
       return { depth: depthOf(i, j), draw: () => drawVent(i, j, now) };
+    }),
+    ...[...world.objects].filter(([, object]) => object.type === 'forge').map(([key]) => {
+      const [i, j] = tileOf(key);
+      return { depth: depthOf(i + 1, j + 1), draw: () => drawForgeWork(key, now) };
     }),
     ...[...world.objects].filter(([, object]) => object.type === 'mine').map(([key]) => {
       const [i, j] = tileOf(key);
@@ -1134,28 +1137,32 @@ const emberSpeck = rgb('#ffb85c');
 // The molten rock in a vent's crack, in three heats that shift slowly, a red glow over it, and sparks and wisps of
 // smoke rising. Drawn over the light pass, like flames: it glows whatever the light around it.
 const magmaColors = [rgb('#8a1e08'), rgb('#d2471a'), rgb('#ff8a2a'), rgb('#ffd27a')], magmaGlow = rgb('#ff5a1e'), smoke = rgb('#6a625e');
-// A forge: its mouth glows with the vent's heat, smoke rises from its chimney, and while its crew smiths sparks fly
-// from the anvil
-function drawForgeGlow(key: TileKey, now: number) {
+// A forge at work. A coal forge's hearth glows through its opening while it has coal, brighter while its crew smiths,
+// and smoke rises from its chimney; a forge by a vent has the vent's own glow (drawVent). While the crew smiths, sparks
+// fly from the anvil.
+function drawForgeWork(key: TileKey, now: number) {
   const [i, j] = tileOf(key), forge = world.objects.get(key);
   if (forge?.type !== 'forge') return;  // never: it is drawn only for a forge's tile
-  const [x, y] = iso(i + 0.15 + FORGE_MOUTH.a - 0.15, j + 0.15 + 1.2, 0);
-  const sx = Math.round(x - camera.x), sy = Math.round(y - camera.y);
-  if (sx < -40 || sy < -60 || sx > VIEW_W + 40 || sy > VIEW_H + 20) return;
+  const [cx, cy] = iso(i + 1, j + 1);
+  if (cx - camera.x < -60 || cy - camera.y < -70 || cx - camera.x > VIEW_W + 60 || cy - camera.y > VIEW_H + 30) return;
   const depth = depthOf(i + 1, j + 1) + 1, time = reducedMotion ? 0 : now;
-  const pulse = 0.08 * Math.sin(time * 0.0021 + i);
-  glow(sx, sy - 3, magmaGlow, 20, 0.25 + pulse, depth);
-  glow(sx, sy - 3, magmaColors[2], 6, 0.5 + pulse, depth);
-  if (reducedMotion) return;
-  const [cx, cy] = iso(i + 0.15 + 0.32, j + 0.15 + 0.32, 26);
-  for (let k = 0; k < 3; k++) {
-    const life = (now * 0.00018 + hash(i, j, 420 + k) * 10) % 1;
-    const wx = Math.round(cx - camera.x) + Math.sin(life * 4 + k) * 3, wy = Math.round(cy - camera.y) - life * 30;
-    put(wx, wy, smoke, 0.25 * (1 - life), depth); put(wx + 1, wy, smoke, 0.18 * (1 - life), depth);
+  const smithing = canWork(forge) && world.people.filter(person => person.station === key && person.task === 'manning').length >= FORGE_CREW;
+  if (!forge.vent && forge.coal > 0) {
+    const [hx, hy] = iso(...forgeHearth(i, j), 0), sx = Math.round(hx - camera.x), sy = Math.round(hy - camera.y);
+    const flicker = 0.06 * Math.sin(time * 0.013 + i) + 0.04 * Math.sin(time * 0.031 + j), heat = smithing ? 1 : 0.55;
+    glow(sx, sy - 3, fireGlow, smithing ? 16 : 10, (0.22 + flicker) * heat, depth);
+    for (let dx = -1; dx <= 1; dx++) for (let dz = 1; dz <= 4; dz++) put(sx + dx, sy + dx / 2 - dz, dz <= 2 ? emberBright : ember, (dz <= 2 ? 0.95 : 0.7) * heat, depth);
+    if (!reducedMotion) {
+      const [ca, cb, cz] = forgeChimney(i, j), [mx, my] = iso(ca, cb, cz);
+      for (let k = 0; k < 3; k++) {
+        const life = (now * 0.00018 + hash(i, j, 420 + k) * 10) % 1;
+        const wx = Math.round(mx - camera.x) + Math.sin(life * 4 + k) * 3, wy = Math.round(my - camera.y) - life * 30;
+        put(wx, wy, smoke, 0.25 * (1 - life) * heat, depth); put(wx + 1, wy, smoke, 0.18 * (1 - life) * heat, depth);
+      }
+    }
   }
-  const smiths = world.people.filter(person => person.station === key && person.task === 'manning').length;
-  if (smiths < FORGE_CREW || !canWork(forge)) return;
-  const [ax, ay] = iso(i + 1.6, j + 1.55);
+  if (!smithing || reducedMotion) return;
+  const [aa, ab] = forgeAnvil(i, j, forge), [ax, ay] = iso(aa, ab, forge.vent ? 3 : 0);
   const anvilX = Math.round(ax - camera.x), anvilY = Math.round(ay - camera.y) - 5;
   // A strike about every 0.6 s, its sparks flying out and falling
   const since = (now % 600) / 600;

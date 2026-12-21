@@ -6,7 +6,7 @@
 // carry iron, coal and wares, work in a mine or forge crew, harvest for a stockpile, wander.
 // Where they may go is their settlement's range, its light (range.js).
 
-import { world, TENT_LENGTH, TENT_DEPTH, CROPS, keyOf, tileOf, footprint, walkable, redrawObject, fires, roomIn, toClear, MINE_HOLDS, FORGE_HOLDS, FORGE_HOLDS_IRON, FORGE_MAKES, IRON_PER_PIECE } from './world.ts';
+import { world, TENT_LENGTH, TENT_DEPTH, CROPS, keyOf, tileOf, footprint, walkable, redrawObject, fires, roomIn, toClear, MINE_HOLDS, FORGE_HOLDS, FORGE_HOLDS_IRON, FORGE_HOLDS_COAL, COAL_PER_PIECE, FORGE_MAKES, IRON_PER_PIECE } from './world.ts';
 import { lightAt, lit, fieldLight, LIGHT_TO_WORK_IN, GRASS_GROWS_ABOVE } from './light.ts';
 import { findPath, waypoints } from './paths.ts';
 import { inWorkRange, footprintInRange } from './range.ts';
@@ -177,11 +177,12 @@ function placesNear<T extends BuildingType>(person: Person, type: T, wanted: (ob
 // be full (or empty) once they are done isn't one more worker's goal
 const BRINGING: (Task | null)[] = ['store', 'storing', 'bring', 'bringing'];
 const TAKING: (Task | null)[] = ['fetch', 'fetching', 'stoke', 'stoking', 'clear', 'clearing', 'haul', 'hauling', 'supply', 'supplying'];
-function onTheWay(person: Person, key: TileKey): { bringing: number; taking: number } {
+// `kind`, if given, counts only what is carried of that kind (a forge takes iron and coal, and wants each apart)
+function onTheWay(person: Person, key: TileKey, kind?: Goods): { bringing: number; taking: number } {
   let bringing = 0, taking = 0;
   for (const other of world.people) {
     if (other === person || other.store !== key) continue;
-    if (BRINGING.includes(other.task)) bringing += other.carrying;
+    if (BRINGING.includes(other.task) && (kind === undefined || other.load === kind)) bringing += other.carrying;
     if (TAKING.includes(other.task)) taking += FETCH_AT_ONCE;
   }
   return { bringing, taking };
@@ -233,12 +234,11 @@ function deliver(person: Person): boolean {
   // Only someone carrying something delivers, and whoever carries something has a load
   const load = person.load!;
   // Iron goes to a forge in reach that wants it, before a stockpile
-  if (person.load === 'iron') {
-    const forge = walkBeside(person, placesNear(person, 'forge', (forge, i, j) => ironWanted(person, forge, i, j) > 0));
-    if (forge !== null) { person.task = 'bring'; person.store = forge; return true; }
-  }
+  if (load === 'iron' && bringToForge(person, 'iron')) return true;
   const kind = KIND_FED_BY[load];
   if (kind && !allFiresWellFed(person, kind) && feedFire(person, kind)) return true;
+  // Coal to a forge only once the braziers are well fed: light comes before tools
+  if (load === 'coal' && bringToForge(person, 'coal')) return true;
   const store = walkBeside(person, placesNear(person, 'pile', hasRoom(person, load)));
   if (store !== null) { person.task = 'store'; person.store = store; return true; }
   return kind ? feedFire(person, kind) : false;
@@ -328,8 +328,8 @@ function goToField(person: Person, wanted: (field: Field, i: number, j: number) 
 // gives one iron every MINE_MILLISECONDS, a forge turns IRON_PER_PIECE iron into a sword or a set of tools (what it
 // makes) every SMITH_MILLISECONDS. A crew member stays for a shift and then chooses again, so the fires still come
 // first. Others carry the iron from the mine to a stockpile (or straight to a forge in reach), iron from a stockpile
-// to a forge, and what the forge made to a stockpile. Mines and forges stand far apart (the ore lies 40 tiles and
-// more from the vents), so iron usually travels between camps by caravan.
+// (and coal, for a forge without a vent) to a forge, and what the forge made to a stockpile. Coal goes to the braziers
+// first: a forge gets it only once they are well fed.
 export const MINE_CREW = 3, FORGE_CREW = 2;
 export const MINE_MILLISECONDS = 20000, SMITH_MILLISECONDS = 30000;
 const SHIFT_MILLISECONDS = 30000;
@@ -342,17 +342,28 @@ const made = (forge: Forge): number => FORGE_MAKES.reduce((sum, kind) => sum + f
 
 // Whether a mine or forge can go on working: room for what it makes, and for a forge the iron for it
 export const canWork = (object: Mine | Forge): boolean => (object.type === 'mine' ? object[object.yields] < MINE_HOLDS
-  : made(object) < FORGE_HOLDS && object.iron >= IRON_PER_PIECE);
+  : made(object) < FORGE_HOLDS && object.iron >= IRON_PER_PIECE && (object.vent || object.coal >= COAL_PER_PIECE));
 
 // Who works at a mine or forge, or is on the way to: its crew
 export const crewOf = (key: TileKey): Person[] => world.people.filter(person => person.station === key && (person.task === 'crew' || person.task === 'manning'));
 
-// The iron a forge can still take once what is carried to it has arrived
-const ironWanted = (person: Person, forge: Forge, i: number, j: number): number => FORGE_HOLDS_IRON - forge.iron - onTheWay(person, keyOf(i, j)).bringing;
+// What a forge takes: iron, and coal unless it stands over a vent
+type ForgeTakes = 'iron' | 'coal';
+const FORGE_TAKES: readonly ForgeTakes[] = ['iron', 'coal'];
+const forgeHolds = (forge: Forge, kind: ForgeTakes): number => (kind === 'iron' ? FORGE_HOLDS_IRON : forge.vent ? 0 : FORGE_HOLDS_COAL);
+// The iron (coal) a forge can still take once what is carried to it has arrived
+const forgeWants = (person: Person, forge: Forge, i: number, j: number, kind: ForgeTakes): number => forgeHolds(forge, kind) - forge[kind] - onTheWay(person, keyOf(i, j), kind).bringing;
+const forgesWanting = (person: Person, kind: ForgeTakes) => placesNear(person, 'forge', (forge, i, j) => forgeWants(person, forge, i, j, kind) > 0);
+function bringToForge(person: Person, kind: ForgeTakes): boolean {
+  const forge = walkBeside(person, forgesWanting(person, kind));
+  if (forge === null) return false;
+  person.task = 'bring'; person.store = forge;
+  return true;
+}
 
-// Somewhere to put goods of a kind: a stockpile with room, for iron a forge that wants it, for coal a brazier
+// Somewhere to put goods of a kind: a stockpile with room, for iron or coal a forge that wants it, for coal a brazier
 const placeFor = (person: Person, kind: Goods): boolean => storeRoomAfterOthers(person, kind) > 0
-  || (kind === 'iron' && placesNear(person, 'forge', (forge, i, j) => ironWanted(person, forge, i, j) > 0).length > 0)
+  || ((kind === 'iron' || kind === 'coal') && forgesWanting(person, kind).length > 0)
   || (kind === 'coal' && firesToFeed(person, 'brazier').length > 0);
 
 // Goods of a kind this person couldn't deliver a short while ago (a stockpile in range, but no lit way to it):
@@ -374,13 +385,17 @@ function haul(person: Person): boolean {
   return true;
 }
 
-// Fetch iron from a stockpile for a forge in reach that wants it
+// Fetch iron, or coal, from a stockpile for a forge in reach that wants it. Coal for the braziers is fetched before
+// this in the work order (stoke), so the forge gets what they leave.
+const supplyKinds = (person: Person): ForgeTakes[] => FORGE_TAKES.filter(kind => forgesWanting(person, kind).length > 0);
 function supply(person: Person): boolean {
-  if (!placesNear(person, 'forge', (forge, i, j) => ironWanted(person, forge, i, j) > 0).length) return false;
-  const store = walkBeside(person, placesNear(person, 'pile', (pile, i, j) => left(person, pile, i, j, 'iron') > 0));
-  if (store === null) return false;
-  person.task = 'supply'; person.store = store;
-  return true;
+  for (const kind of supplyKinds(person)) {
+    const store = walkBeside(person, placesNear(person, 'pile', (pile, i, j) => left(person, pile, i, j, kind) > 0));
+    if (store === null) continue;
+    person.task = 'supply'; person.store = store;
+    return true;
+  }
+  return false;
 }
 
 // Join the crew of a mine or forge in reach that can work and isn't fully manned, as long as the settlement has
@@ -405,7 +420,10 @@ export function updateWorks(delta: number) {
     if (object.progress < 1) continue;
     object.progress = 0;
     if (object.type === 'mine') { object[object.yields]++; if (object.yields === 'coal') world.tally.coalMined++; else world.tally.mined++; }
-    else { object.iron -= IRON_PER_PIECE; object[object.makes]++; world.tally.smithed++; }
+    else {
+      object.iron -= IRON_PER_PIECE; object[object.makes]++; world.tally.smithed++;
+      if (!object.vent) { object.coal -= COAL_PER_PIECE; world.tally.coalBurned += COAL_PER_PIECE; }
+    }
     redrawObject(key);
   }
 }
@@ -493,15 +511,19 @@ function finishWork(person: Person) {
     }
   }
   if (person.task === 'supplying' && store?.type === 'pile') {
-    const forge = placesNear(person, 'forge')[0]?.object, wanted = forge ? FORGE_HOLDS_IRON - forge.iron : FETCH_AT_ONCE;
-    const moved = Math.min(store.iron, FETCH_AT_ONCE, Math.max(1, wanted));
-    store.iron -= moved;
-    person.carrying = moved; person.load = 'iron'; person.from = person.store;
-    redrawObject(person.store!);
+    // What a forge in reach still wants and the pile still has, iron first
+    const kind = supplyKinds(person).find(wanted => store[wanted] > 0);
+    if (kind) {
+      const forge = forgesWanting(person, kind)[0];
+      const moved = Math.min(store[kind], FETCH_AT_ONCE, Math.max(1, forge ? forgeWants(person, forge.object, forge.i, forge.j, kind) : FETCH_AT_ONCE));
+      store[kind] -= moved;
+      person.carrying = moved; person.load = kind; person.from = person.store;
+      redrawObject(person.store!);
+    }
   }
-  if (person.task === 'bringing' && store?.type === 'forge' && person.load === 'iron') {
-    const moved = Math.min(person.carrying, FORGE_HOLDS_IRON - store.iron);
-    store.iron += moved;
+  if (person.task === 'bringing' && store?.type === 'forge' && (person.load === 'iron' || person.load === 'coal')) {
+    const kind = person.load, moved = Math.min(person.carrying, forgeHolds(store, kind) - store[kind]);
+    store[kind] += moved;
     person.carrying -= moved;
     redrawObject(person.store!);
   }
@@ -519,7 +541,7 @@ function finishWork(person: Person) {
 
 // Something to do, in this order: deliver what you carry; harvest stalks if a fire needs them; fetch from a
 // stockpile if a fire needs stalks and nothing is ripe; fetch coal from one if a brazier needs it; dig up a ripe field; plant a bare one; clear a stockpile
-// switched to another kind; carry away what a mine or forge made; bring iron to a forge; join a mine's or forge's
+// switched to another kind; carry away what a mine or forge made; bring iron (and coal) to a forge; join a mine's or forge's
 // crew; harvest stalks for a stockpile with room; or else wander to a lit, open spot near the tent, at most a short walk away.
 // The fires come first, as without light nothing else works; then food; the stock of stalks last.
 function chooseTask(person: Person) {

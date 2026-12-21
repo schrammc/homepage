@@ -256,8 +256,8 @@ the light pass, the halos around flames and the tent candles dithered against th
   near it grow; nothing can be built on the vent itself, nor walked over. Its glow doesn't reveal the fog: the
   player finds a vent by lighting it with a fire or a party's lantern (`litByThePlayer` in `light.ts`, used by
   `explored.ts`). Drawn as a crack 19 × 9 pixels with a dark rim in the static layer (`ventPixels`), and per frame
-  molten pixels that seethe, a wide red glow, embers and smoke (`drawVent` in `render.ts`). A forge is built over a
-  vent (see Mines and forges); under a forge the vent is drawn as the forge's glow instead.
+  molten pixels that seethe, a wide red glow, embers and smoke (`drawVent` in `render.ts`). A forge built over a
+  vent burns no coal (see Mines and forges); its crack stays open, the forge's hearth.
 - **Ruins** (`ruins.ts`, December 2026): what is left of the dwarves the story tells of. Each cave has one kind, chosen
   from random numbers of its own (`STYLE_CHANCES`): several outposts (about half the caves, 3–5 sites of 11 × 11), one or
   two settlements (a third, 19 × 19) or one or two cities (the rest, 31 × 31), at least 26 tiles from the first fire and
@@ -359,8 +359,8 @@ the light pass, the halos around flames and the tent candles dithered against th
 - **Iron ore** (`world.ore`, `generateOre` in `world.ts`, `drawOre` in `static.ts`, December 2026): veins in the
   rock, four to seven clusters of a few tall wall tiles each (8–19 tiles on ten caves), always walls that show a face
   to the floor, so someone can stand in front of them. At least 40 tiles from every vent (relaxed step by step where
-  that can't be had; 42–96 on ten caves), so iron will have to be carried to the smithy, and at least 12 from the
-  first fire. From the vents' random numbers, after them. Drawn as clumps of rust-coloured specks with a glint now
+  that can't be had; 42–96 on ten caves), so a forge by a vent needs its iron carried there (a coal forge can stand
+  by the mine), and at least 12 from the first fire. From the vents' random numbers, after them. Drawn as clumps of rust-coloured specks with a glint now
   and then on the faces and the top. A mine is built beside it (see Mines and forges).
 - **Coal** (`world.coal`, `generateCoal` in `world.ts`, December 2026): seams in the rock like the ore, five to eight
   clusters of three to six wall tiles that show a face to the floor, at least 12 tiles from the first fire and 3 from
@@ -379,8 +379,9 @@ the light pass, the halos around flames and the tent candles dithered against th
   counts as a fire everywhere a fire does (`fires()` lists both, with `kind`): range, building beside the light
   (it may stand 2.25 tiles beyond it like a fire), shrinking below half, the lurkers (150 s to gnaw down), sound.
   It keeps 11 tiles from another settlement's light instead of 9, as its light reaches two further. Workers fill it
-  from a coal pile (`stoke`), carry coal from a mine straight to it when it is below 75 % (else to a pile), and
-  harvest no stalks for it. Drawn as blackened iron in the static layer (`drawBrazier`; plain iron gray vanished into
+  from a coal pile (`stoke`), carry coal from a mine straight to it when it is below 75 % (else to a coal forge that
+  wants it, else to a pile), and harvest no stalks for it. The braziers come first: a coal forge gets coal only once
+  every brazier in reach is above 75 %. Drawn as blackened iron in the static layer (`drawBrazier`; plain iron gray vanished into
   the floor in its own glow), with the glowing coal and a flame in its bowl each frame.
 - **Ponds** (`drawShore` in `static.ts`): water is a tile rule, but the tiles at a pond are drawn pixel by pixel
   from how wet each point looks: the tiles' water blended smoothly between their centres (rounding the corners)
@@ -748,27 +749,35 @@ the light pass, the halos around flames and the tent candles dithered against th
   (`FETCH_AT_ONCE`), from a pile. Workers use a pile within their camp's range that has a lit
   tile beside it.
 - **Mines and forges** (December 2026): the first goods beyond fuel and food. Both are in the Mine group (8, see Tool groups): the Forge
-  tool snaps its footprint over a magma vent when the pointer is within a tile of one (`forgeTarget` in `main.ts`;
-  `roomFor(target, true)` allows the vent under it) and builds nowhere else (`overVent`); the Mine tool needs a tile of ore
+  tool builds anywhere in the light, and snaps its footprint over a magma vent when the pointer is within a tile of one
+  (`forgeTarget` in `main.ts`; `roomFor(target, true)` allows the vent under it); the Mine tool needs a tile of ore
   right beside its footprint (`besideVein`; beside coal it digs coal, see Coal). Both 2 × 2, a mine 8 stalks, a forge 12, built in the light like
   anything else. The goods are coal, iron, swords and tools (`GOODS`); a stockpile can be set to store any of them, and a
   caravan carries any of them.
   A mine digs only while its whole crew of three stands at it (`MINE_CREW`), a forge works only with its crew of two
   (`FORGE_CREW`): a mine gives an iron bar every 20 s of crew work and holds up to 10 (`MINE_HOLDS`); a forge turns 2
-  iron into a sword or a set of tools every 30 s, holds up to 6 iron and 6 pieces, and needs no fuel (the vent is
-  its fire). What it makes is chosen in its menu (click it; it opens when one is built): tools or swords, and
+  iron and a coal into a sword or a set of tools every 30 s and holds up to 6 iron, 4 coal (`FORGE_HOLDS_COAL`) and
+  6 pieces. **Two models** (December 2026, `forge.vent`, set when it is built): a coal forge, anywhere, burns a coal
+  for each piece (`COAL_PER_PIECE`, counted in `coalBurned`); a forge built over a vent burns none and takes none, the
+  vent's heat is its fire. Until then a forge could only stand over a vent, and as ore lies far from the vents and
+  vents are few, most camps had no use for iron or coal. Coal for a forge comes after the braziers: carried from a
+  mine to it only when the braziers in reach are well fed, and fetched from a pile (`supply`, after `stoke`) only once
+  no brazier below 75 % is waiting for it. What it makes is chosen in its menu (click it; it opens when one is built): tools or swords, and
   changing it starts the piece in hand anew. Crew is a job in the work order, after the fires and food: a worker joins
   a mine or forge in reach that can work and lacks people, as long as the settlement has enough people out to
   complete the crew (two would otherwise stand at a mine for ever waiting for a third), and stays for a shift of 30 s
   before choosing again, so a dying fire still gets fed. `updateWorks` (each step, after the people) moves on what
   is fully manned. Others haul: iron from a mine to a stockpile for iron (or straight to a forge in reach that
-  wants it), iron from a stockpile to a forge (`supply`), and what a forge made to a stockpile for it, each up to 4
+  wants it; coal the same way once the braziers are fed), iron and coal from a stockpile to a forge (`supply`, iron
+  first), and what a forge made to a stockpile for it, each up to 4
   at a time and counted as on its way like any other job. Someone holding goods that can't go anywhere (a pile in
   range but no lit way to it) carries them back where they came from and leaves that kind alone for a minute
   (`giveBack`, `stuck`); before that, one worker with an iron bar took no other work for the rest of the game.
-  Ore lies 40 tiles and more from the vents, so iron usually travels between camps by caravan: on seed 424242 a
-  mine camp and a forge camp with a route for iron mined 52 bars in 24 minutes, the caravan carried 45 and the forge
-  made 16 swords, which filled a stockpile. Tools build iron braziers; swords are only goods yet.
+  Ore lies 40 tiles and more from the vents, so iron for a vent forge usually travels between camps by caravan: on
+  seed 424242 a mine camp and a forge camp with a route for iron mined 52 bars in 24 minutes, the caravan carried 45
+  and the forge made 16 swords, which filled a stockpile. A coal forge with its coal fed in at a mine's pace (3 a
+  minute) made 21 tools in 20 minutes on seed 99, its two braziers kept between 0.73 and 0.9; with coal at 0.5 a
+  minute every lump went to the braziers and the forge made nothing. Tools build iron braziers; swords are only goods yet.
   Drawn in the static layer: a mine is a shaft in a collar of timber cribbing, its rock walls dithered down into the dark,
   under a windlass on two braced posts, with a spoil heap at its left corner and ore lumps at the front (`drawMine`,
   geometry in `MINE_SHAFT`; until December 2026 a black square under four posts). Its rope, bucket, crank and lantern
@@ -776,9 +785,13 @@ the light pass, the halos around flames and the tent candles dithered against th
   down the shaft, fading into the dark below the rim, and comes up with a lump of iron or coal about every 4 s
   (`MINE_CYCLE`), the crank winding with the rope, dust drifting up out of the mouth and the lantern on the back post
   lit; short of hands, or full, the bucket hangs still under the drum and the lantern is dark. With reduced motion a
-  working mine's bucket hangs half way down with the lantern lit; a forge a stone block with a chimney, a glowing mouth and an anvil (`drawForge`), and per frame the
-  vent's glow in its mouth, smoke from the chimney and sparks while its crew works (`drawForgeGlow` in
-  `render.ts`). A stockpile shows what lies in it: iron as ingots, tools heaped, swords laid across. Hovering
+  working mine's bucket hangs half way down with the lantern lit; a coal forge is a smithy, a hut of planks under a roof of boards with a stone chimney at its back, the
+  hearth's opening in its left face and an anvil before it (`drawCoalForge`); a vent forge no building at all, the
+  crack left open and beside it an anvil on a block of stone on the tile across from the vent, a rack of tongs and a
+  hammer and a quench barrel on the other two (`drawVentForge`, `forgeAnvil`). Per frame (`drawForgeWork` in
+  `render.ts`) a coal forge's hearth glows while it has coal, brighter while its crew works, and smokes; a vent
+  forge has the vent's own glow; sparks fly from the anvil while the crew works. Until December 2026 the forge was a
+  stone furnace over the vent with the vent's glow in its mouth. A stockpile shows what lies in it: iron as ingots, tools heaped, swords laid across. Hovering
   either says who is at work, what it holds and why it waits; a bar shows a mine's iron and a forge's piece in hand.
   `world.tally` counts `mined` and `smithed` (and `coalMined`, `coalBurned`).
 - **Fields:** 2 × 2 tiles of dug soil in furrows, only where all four tiles are soil, with a `crop` (only `potato` so far, see `CROPS`, so other crops
@@ -798,11 +811,12 @@ the light pass, the halos around flames and the tent candles dithered against th
   eat in the dark as well. Until December 2026 a tent ate a potato a minute however many lived in it, and one without
   food for three minutes was abandoned for good, drawn faded to gray.
 - **Work order, with food:** deliver what you carry (stalks to a fire or stockpile, potatoes to a stockpile, iron to
-  a forge that wants it or else a stockpile, other goods to a stockpile); goods from a mine, forge or stockpile that
+  a forge that wants it or else a stockpile, coal to a brazier below 75 %, else a coal forge that wants it, else a
+  stockpile, other goods to a stockpile); goods from a mine, forge or stockpile that
   can't be delivered go back where they came from; harvest
   stalks if a fire near the tent is below 90 %; fetch from a stockpile if a fire is below 75 % and nothing is ripe; fetch coal for a brazier below 75 %;
   dig up a ripe field if a stockpile for potatoes has room; plant a bare field; clear a stockpile switched to
-  another kind; haul what a mine or forge made; supply a forge with iron from a stockpile; join a mine's or forge's
+  another kind; haul what a mine or forge made; supply a forge with iron, or coal, from a stockpile; join a mine's or forge's
   crew; harvest stalks for a stockpile with room; wander.
   Light first, then food, then the stock of stalks. A field, like a stockpile, is only worked by people whose
   camp's range covers it and who can stand on a lit tile beside it.
@@ -1057,8 +1071,8 @@ the light pass, the halos around flames and the tent candles dithered against th
   the lurkers (their calm included), the fissures (new ones open during a game) with when the next opens, the
   blackdamp on every tile, the camps' names, the tally and what has been seen; about 390 KB, nearly all of it grass and blackdamp. Derived
   things (occupancy, light, ranges, the lurkers' fields, the static layer) are worked out again. A save names its
-  format (`dark-cave`) and version (`SAVE_VERSION`, 19 since the protagonist and the opening, which are saved as
-  they are). Since December 2026 only a save of the current version loads:
+  format (`dark-cave`) and version (`SAVE_VERSION`, 20 since the forge's two models, its `coal` and `vent`; 19 brought the protagonist and
+  the opening, which are saved as they are). Since December 2026 only a save of the current version loads:
   saves aren't kept anywhere yet, so a change to the state raises `SAVE_VERSION` without steps to bring older saves
   up to date (until then there were such steps, from version 1 to 11). A save that isn't one, is of another
   version, or is for another cave size is refused before anything is touched ("This game was saved by an older

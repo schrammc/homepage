@@ -7,7 +7,7 @@
 // people.js and their range in range.js; the static layer is drawn in static.js and each
 // frame in render.js, the sound made in sound.js. It opens on the menu (title.js), which Escape brings back.
 
-import { world, seededRandom, newLooks, PILE_HOLDS, COSTS as BUILDING_COSTS, FOOD_COSTS as BUILDING_FOOD_COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newTent, newPost, newMine, newForge, newBrazier, besideVein, goodsIn, TOOL_COSTS as BUILDING_TOOL_COSTS, FORGE_SIZE, MINE_HOLDS, FORGE_HOLDS_IRON, FORGE_MAKES, IRON_PER_PIECE, stock, food, pay, fieldOnSoil, walkable, toClear, redrawObject, bedsOf, BEDS_PER_TENT, campName, suggestName, NAME_LONGEST } from './world.ts';
+import { world, seededRandom, newLooks, PILE_HOLDS, COSTS as BUILDING_COSTS, FOOD_COSTS as BUILDING_FOOD_COSTS, keyOf, tileOf, footprint, rebuildOccupancy, roomFor, generate, newFire, newPile, newField, newTent, newPost, newMine, newForge, newBrazier, besideVein, ventUnder, goodsIn, TOOL_COSTS as BUILDING_TOOL_COSTS, FORGE_SIZE, MINE_HOLDS, FORGE_HOLDS_IRON, FORGE_HOLDS_COAL, COAL_PER_PIECE, FORGE_MAKES, IRON_PER_PIECE, stock, food, pay, fieldOnSoil, walkable, toClear, redrawObject, bedsOf, BEDS_PER_TENT, campName, suggestName, NAME_LONGEST } from './world.ts';
 import { lit, litToBuild, inPlaceLight, nearLight, fieldLight, GRASS_GROWS_ABOVE, FIRE_BEYOND_LIGHT } from './light.ts';
 import { STEP, step, foundCamp, FIRST_LEAVES_AFTER, EATS_EVERY, residentsIn } from './simulation.ts';
 import { rehome, takeResidents, anyoneLeft, FOOD_PER_HEAD } from './newcomers.ts';
@@ -97,8 +97,8 @@ function targetOf(tile: TileSpot): Target {
   return { i: tile.i, j: tile.j, length, depth, type: tool };
 }
 
-// A forge stands over a magma vent: near one, its footprint snaps over it; anywhere else it is where the pointer is,
-// and can't be built (`overVent`)
+// A forge stands anywhere, but near a magma vent its footprint snaps over it: the vent's heat is a fire that needs
+// no coal
 function forgeTarget(tile: TileSpot): Target {
   for (const key of world.vents) {
     const [vi, vj] = tileOf(key);
@@ -107,10 +107,6 @@ function forgeTarget(tile: TileSpot): Target {
   }
   return { i: tile.i, j: tile.j, length: FORGE_SIZE, depth: FORGE_SIZE, type: 'forge' };
 }
-const overVent = (target: Footprint) => [...world.vents].some(key => {
-  const [vi, vj] = tileOf(key);
-  return vi >= target.i && vi < target.i + target.length && vj >= target.j && vj < target.j + target.depth;
-});
 
 // Which settlement a build here would belong to, and be paid by: the one whose range (its light) covers it, or for
 // a fire reaches close enough, or null
@@ -138,7 +134,6 @@ function canPlace(target: Target) {
   if (type === 'field' && !fieldOnSoil(target.i, target.j)) return false;
   if (type === 'post' && postOf(owner) !== null) return false;
   if (type === 'mine' && !besideVein(target)) return false;
-  if (type === 'forge' && !overVent(target)) return false;
   if (tooClose(target, owner)) return false;
   return type === 'tent' ? lit(target) : true;
 }
@@ -150,7 +145,6 @@ const costOf = (name: string) => `${NAMES[name]} costs ${COSTS[name] || 'nothing
 function whyNot(target: Target) {
   const owner = ownerOf(target), type = target.type!;
   if (type === 'mine' && !besideVein(target)) return 'A mine stands right beside a vein of iron ore (rust-flecked rock) or a seam of coal (black rock).';
-  if (type === 'forge' && !overVent(target)) return 'A forge stands over a magma vent: its heat is the forge\'s fire.';
   if (owner === null) return 'Out of reach. You can only build in a settlement\'s light, the lit ground its people can walk to from its fires.';
   if (stock(owner) < COSTS[type]!) return `Not enough stalks. ${costOf(type)}, and this settlement's stockpiles hold ${stock(owner)}.`;
   if (goodsIn(owner, 'tools') < (TOOL_COSTS[type] ?? 0)) return `Not enough tools. ${costOf(type)}, and this settlement's stockpiles hold ${goodsIn(owner, 'tools')}. A forge makes them.`;
@@ -175,7 +169,7 @@ const BUILT: Partial<Record<string, string>> = {
   post: 'A trading post, with a caravan. Click the post to give the caravan a route.',
   mine: `A mine. It digs only while a crew of ${MINE_CREW} works there; others carry what it digs to a stockpile for it.`,
   brazier: `An iron brazier, full of coal. It lights two tiles further than a fire and burns half an hour on a full load; workers feed it coal from a stockpile for coal. One coal mine keeps three burning.`,
-  forge: `A forge over the vent's heat. With a crew of ${FORGE_CREW} it turns ${IRON_PER_PIECE} iron into a sword or a set of tools; choose which in its menu.`,
+  forge: `A forge. With a crew of ${FORGE_CREW} it turns ${IRON_PER_PIECE} iron and ${COAL_PER_PIECE} coal into a sword or a set of tools; choose which in its menu.`,
 };
 
 function useTool(tile: TileSpot) {
@@ -212,7 +206,7 @@ function useTool(tile: TileSpot) {
     if (COSTS[type]) pay(COSTS[type], ...middle, owner);
     if (TOOL_COSTS[type]) pay(TOOL_COSTS[type], ...middle, owner, 'tools');
     // A mine digs whatever it stands beside
-    world.objects.set(keyOf(target.i, target.j), { ...(type === 'mine' ? newMine(besideVein(target)!) : BUILD[type]!()), settlement: owner });
+    world.objects.set(keyOf(target.i, target.j), { ...(type === 'mine' ? newMine(besideVein(target)!) : type === 'forge' ? newForge('tools', ventUnder(target) !== null) : BUILD[type]!()), settlement: owner });
     shownSettlement = owner;
     playBuild(type, middleI, middleJ);
     hint = BUILT[type] ?? 'You can only build in the light.';
@@ -389,10 +383,12 @@ function worksStatus(key: TileKey, object: Mine | Forge) {
     return (working >= needed ? `Its crew digs: next ${kind} ${progress}.` : `Crew ${working} of ${needed}: it digs only with all ${needed}.`) + waiting;
   }
   const wares = FORGE_MAKES.filter(kind => object[kind]).map(kind => `${object[kind]} ${GOOD_NAMES[kind]}`).join(' and ');
-  if (object.iron < IRON_PER_PIECE && !wares) return `Holds ${object.iron} iron: it needs ${IRON_PER_PIECE} for each piece, fetched from a stockpile for iron in reach.`;
+  const coal = object.vent ? '' : ` Coal ${object.coal} of ${FORGE_HOLDS_COAL}.`;
+  if (object.iron < IRON_PER_PIECE && !wares) return `Holds ${object.iron} iron: it needs ${IRON_PER_PIECE} for each piece, fetched from a stockpile for iron in reach.${coal}`;
   const state = object.iron < IRON_PER_PIECE ? `Waits for iron (${object.iron} of ${IRON_PER_PIECE}).`
+    : !object.vent && object.coal < COAL_PER_PIECE ? 'Waits for coal: the braziers get theirs first.'
     : working >= needed ? `Its crew smiths: next piece ${progress}.` : `Crew ${working} of ${needed}: it smiths only with both.`;
-  return `${state} Iron ${object.iron} of ${FORGE_HOLDS_IRON}.${wares ? ` ${capital(wares)} wait to be carried away.` : ''}`;
+  return `${state} Iron ${object.iron} of ${FORGE_HOLDS_IRON}.${coal}${wares ? ` ${capital(wares)} wait to be carried away.` : ''}`;
 }
 
 // The menu of a trading post, a stockpile or a forge, as hud.js draws it
@@ -602,7 +598,7 @@ function describe(object: Building, i: number, j: number) {
   if (object.type === 'fire') return `A fire, ${Math.round(object.fuel * 100)} % fuel.${smothered(i, j)}`;
   if (object.type === 'brazier') return `An iron brazier, ${Math.round(object.fuel * 100)} % coal. It burns only coal.${smothered(i, j)}`;
   if (object.type === 'mine') return `A mine at a ${object.yields === 'coal' ? 'seam of coal' : 'vein of iron ore'}. ${worksStatus(keyOf(i, j), object)}`;
-  if (object.type === 'forge') return `A forge over a magma vent, making ${GOOD_NAMES[object.makes]}. ${worksStatus(keyOf(i, j), object)} Click it to choose what it makes.`;
+  if (object.type === 'forge') return `${object.vent ? 'A forge by a magma vent, whose heat is its fire' : 'A coal forge'}, making ${GOOD_NAMES[object.makes]}. ${worksStatus(keyOf(i, j), object)} Click it to choose what it makes.`;
   if (object.type === 'pile') return `A stockpile for ${GOOD_NAMES[object.holds]}. ${pileStatus(object)} Click it to choose what it stores.`;
   if (object.type === 'field') {
     if (object.planted) return `Potatoes, ${object.growth === 1 ? 'ripe, to be dug up' : `${Math.floor(object.growth * 100)} % grown`}.`;
@@ -794,7 +790,7 @@ function toolHint(name: ToolName) {
   if (name === 'post') hint = `${costOf(name)}, one to a settlement. Its caravans carry goods to other trading posts and back, on routes you give them.`;
   if (name === 'brazier') hint = `${costOf(name)}, taken from the stockpiles. It burns coal, lights two tiles further than a fire and burns half an hour when full; one coal mine keeps three going. It can stand up to ${FIRE_BEYOND_LIGHT} tiles beyond a settlement's light.`;
   if (name === 'mine') hint = `${costOf(name)}. It stands right beside a vein of iron ore (rust-flecked rock) or a seam of coal (black rock) and digs it, with a crew of ${MINE_CREW}.`;
-  if (name === 'forge') hint = `${costOf(name)}. It stands over a magma vent and turns iron into tools or swords, with a crew of ${FORGE_CREW}.`;
+  if (name === 'forge') hint = `${costOf(name)}. It turns ${IRON_PER_PIECE} iron and ${COAL_PER_PIECE} coal into tools or swords, with a crew of ${FORGE_CREW}. Built at a magma vent it burns no coal: the vent's heat is its fire.`;
   if (name === 'tent') hint = `${costOf(name)}: three small tents, a bed in each. People come in from the dark to free beds while the camp has potatoes to spare, ${FOOD_PER_HEAD} for each of its people, and leave when the food runs out. R turns it.`;
   if (name === 'pile') hint = `Free. Holds up to ${PILE_HOLDS} of one kind of goods, stalks or potatoes; its menu opens once it stands, to choose which.`;
   return hint;
