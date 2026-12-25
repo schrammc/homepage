@@ -26,7 +26,7 @@ is exactly one animation loop, including after switching tabs back and forth.
 ## Structure
 
 - `site/index.html` – the homepage: hero with a dot-grid background and a typing subtitle, about me,
-  resume (older roles in a collapsible), side project (Cavern Shine, his game at cavernshine.com), publications, footer with the ensō.
+  resume (older roles in a collapsible), publications, side projects (Cavern Shine, his game at cavernshine.com), footer with the ensō.
 - `site/haiku/` – hidden haiku pages, reached only by clicking the ensō in the footer.
   `/haiku/` redirects to a random poem; each poem has its own page and scene.
 - `site/legal/`, `site/privacy/` – imprint and privacy policy (German law requires them).

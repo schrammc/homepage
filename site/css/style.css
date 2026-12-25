@@ -475,7 +475,11 @@ h1 {
     padding-bottom: 0;
 }
 
-/* Side project: a screenshot across the text's full width, like the name above it a link to the game */
+/* Side projects: a screenshot across the text's full width, like the name above it a link to the game */
+
+.project-name {
+    margin: 0 0 0.8em;
+}
 
 .project-picture {
     display: block;
