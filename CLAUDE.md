@@ -26,13 +26,13 @@ is exactly one animation loop, including after switching tabs back and forth.
 ## Structure
 
 - `site/index.html` – the homepage: hero with a dot-grid background and a typing subtitle, about me,
-  resume (older roles in a collapsible), publications, footer with the ensō.
+  resume (older roles in a collapsible), side project (Cavern Shine, his game at cavernshine.com), publications, footer with the ensō.
 - `site/haiku/` – hidden haiku pages, reached only by clicking the ensō in the footer.
   `/haiku/` redirects to a random poem; each poem has its own page and scene.
 - `site/legal/`, `site/privacy/` – imprint and privacy policy (German law requires them).
 - `site/css/`, `site/js/` – one stylesheet and script per page or feature, no shared framework.
 - `site/fonts/` – self-hosted fonts (Poppins, Cormorant Garamond). Don't load fonts from Google or other third parties.
-- `site/static/img/` – favicon, icons, the ensō, the Open Graph image.
+- `site/static/img/` – favicon, the side project's screenshot, icons, the ensō, the Open Graph image.
 - `site/.htaccess` – `ErrorDocument 404`, and `Cache-Control: no-cache` for HTML.
 
 ## Conventions
